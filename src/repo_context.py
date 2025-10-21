@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final, Iterable, Optional, List, Dict
 
-from url_router import UrlRouter, UrlType
+from src.url_router import UrlRouter, UrlType
 
 
 @dataclass(frozen=True)

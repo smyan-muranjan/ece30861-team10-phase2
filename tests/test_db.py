@@ -1,13 +1,14 @@
-import pytest
-from src.db import open_db, upsert_resource, link_resources, upsert_metric, resource_id_by_key, latest_metric
+from src.db import open_db, upsert_resource, link_resources, \
+    upsert_metric, resource_id_by_key, latest_metric
 import sqlite3
-from pathlib import Path
+
 
 def test_open_db(tmp_path):
     db_path = tmp_path / "test.sqlite"
     conn = open_db(db_path)
     assert isinstance(conn, sqlite3.Connection)
     conn.close()
+
 
 def test_upsert_and_resource_id(tmp_path):
     db_path = tmp_path / "test.sqlite"
@@ -21,6 +22,7 @@ def test_upsert_and_resource_id(tmp_path):
     assert found_id == rid
     conn.close()
 
+
 def test_link_resources(tmp_path):
     db_path = tmp_path / "test.sqlite"
     conn = open_db(db_path)
@@ -29,9 +31,13 @@ def test_link_resources(tmp_path):
     rid2 = upsert_resource(conn, category="DATASET", canonical_key="b", base=base)
     link_resources(conn, rid1, rid2, "MODEL_TO_DATASET")
     # Check that the link exists
-    row = conn.execute("SELECT * FROM links WHERE src_resource_id=? AND dst_resource_id=?", (rid1, rid2)).fetchone()
+    row = conn.execute(
+        "SELECT * FROM links WHERE src_resource_id=? AND dst_resource_id=?", 
+        (rid1, rid2)
+    ).fetchone()
     assert row is not None
     conn.close()
+
 
 def test_upsert_metric_and_latest(tmp_path):
     db_path = tmp_path / "test.sqlite"

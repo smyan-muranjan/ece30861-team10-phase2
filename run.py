@@ -3,6 +3,7 @@ import subprocess
 import sys
 import re
 
+
 def main():
     # Run pytest with coverage
     result = subprocess.run([
@@ -38,7 +39,10 @@ def main():
     # Check requirements
     success = True
     if total_tests < 20:
-        print(f"Test suite has only {total_tests} test cases (minimum 20 required).", file=sys.stderr)
+        print(
+            f"Test suite has only {total_tests} test cases (minimum 20 required).", 
+            file=sys.stderr
+        )
         success = False
     if coverage < 80:
         print(f"Line coverage is only {coverage}% (minimum 80% required).", file=sys.stderr)
@@ -46,6 +50,7 @@ def main():
     if not success:
         sys.exit(1)
     sys.exit(0)
+
 
 if __name__ == "__main__":
     main()

@@ -5,18 +5,14 @@ Unit tests for RepoContext class (updated for current implementation).
 import sys
 import os
 from pathlib import Path
-import pytest
-from unittest.mock import patch
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from repo_context import RepoContext, FileInfo
 
+
 # --- Guard: fail tests if using MagicMock for core classes ---
-
-
-
 class TestRepoContext:
     """Test suite for RepoContext class."""
 
@@ -165,6 +161,3 @@ class TestRepoContext:
         assert key4 == "https://github.com/someone/thing"
 
     # ------- New coverage for code-link hydration / discovery -------
-
-
-

@@ -80,7 +80,6 @@ class TestAppCLI:
             for url_tuple in urls:
                 assert url_tuple[0] != ""
 
-
     @patch('app.read_urls')
     @patch('src.handlers.build_model_context')
     def test_main_function_success(self, mock_build_model_context, mock_read_urls):
@@ -91,7 +90,7 @@ class TestAppCLI:
         mock_build_model_context.return_value = mock_context
         with patch('app._build_context_for_url') as mock_build_context, \
              patch('app.persist_context') as mock_persist, \
-             patch('app._evaluate_and_persist') as mock_evaluate, \
+             patch('app._evaluate_and_persist') as _, \
              patch('app._resolve_db_path') as mock_db_path, \
              patch('app._ensure_path_secure'):
             mock_db_path.return_value = "mock_db_path"
@@ -101,7 +100,6 @@ class TestAppCLI:
                 with pytest.raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 1 or exc_info.value.code == 0
-
 
     @patch('app.read_urls')
     @patch('src.handlers.build_model_context')
@@ -117,7 +115,7 @@ class TestAppCLI:
         mock_build_model_context.side_effect = [mock_context1, mock_context2]
         with patch('app._build_context_for_url') as mock_build_context, \
              patch('app.persist_context') as mock_persist, \
-             patch('app._evaluate_and_persist') as mock_evaluate, \
+             patch('app._evaluate_and_persist') as _, \
              patch('app._resolve_db_path') as mock_db_path, \
              patch('app._ensure_path_secure'):
             mock_db_path.return_value = "mock_db_path"
@@ -268,7 +266,6 @@ class TestAppCLIFunctions:
 
         result = _canon_for(mock_ctx, "MODEL")
         assert result == ""  # empty string when no identifiers
-
 
     def test_find_project_root_no_git(self):
         """Test finding project root when no .git directory exists."""
@@ -464,10 +461,10 @@ class TestAppCLIFunctions:
         """Test main function with all URLs succeeding."""
         with patch('app.read_urls') as mock_read_urls, \
              patch('app._resolve_db_path') as mock_db_path, \
-             patch('app._ensure_path_secure') as mock_ensure_path_secure, \
+             patch('app._ensure_path_secure') as _, \
              patch('app._build_context_for_url') as mock_build_context, \
              patch('app.persist_context') as mock_persist, \
-             patch('app._evaluate_and_persist') as mock_evaluate, \
+             patch('app._evaluate_and_persist') as _, \
              patch('sys.argv', ['app.py', 'test_urls.txt']), \
              patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_dummy_token"}):
             mock_read_urls.return_value = [
@@ -735,7 +732,6 @@ class TestAppEvaluationAndPersistenceFixed:
             mock_conn.commit.assert_called_once()
             mock_conn.close.assert_called_once()
 
-
     @patch('app.init_metrics')
     @patch('app.init_weights')
     @patch('app.MetricEval')
@@ -781,6 +777,7 @@ class TestAppEvaluationAndPersistenceFixed:
 
             assert mock_evaluator.aggregateScores.called
             assert mock_conn.commit.called
+
 
 class TestPersistContext:
     """Test suite for persist_context function."""
@@ -907,7 +904,6 @@ class TestPathHelpers:
 
     def teardown_method(self):
         self._env_patch.stop()
-
 
     def test_find_project_root_no_git(self):
         """Test finding project root when .git doesn't exist."""

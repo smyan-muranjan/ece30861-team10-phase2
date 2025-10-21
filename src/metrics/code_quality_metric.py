@@ -15,11 +15,11 @@ from dataclasses import dataclass
 import json
 from typing import Any, Dict, List, Tuple
 
-from repo_context import RepoContext
+from src.repo_context import RepoContext
 from .base_metric import BaseMetric
 
 try:
-    from api.llm_client import LLMClient
+    from src.api.llm_client import LLMClient
 except Exception:  # pragma: no cover - environment-dependent
     LLMClient = None  # type: ignore[assignment]
 

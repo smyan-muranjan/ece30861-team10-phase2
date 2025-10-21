@@ -1,6 +1,6 @@
-import pytest
-from src.api.hf_client import HFClient, HFFileInfo
+from src.api.hf_client import HFClient
 from unittest.mock import patch, MagicMock
+
 
 def make_fake_api():
     api = MagicMock()
@@ -15,6 +15,7 @@ def make_fake_api():
     api.get_paths_info.return_value = [info1, info2]
     return api
 
+
 def test_list_files_with_sizes(monkeypatch):
     client = HFClient()
     monkeypatch.setattr(client, "api", make_fake_api())
@@ -24,6 +25,7 @@ def test_list_files_with_sizes(monkeypatch):
     assert files[0].size == 123
     assert files[1].path == "file2.bin"
     assert files[1].size == 456
+
 
 def test_list_files_no_sizes(monkeypatch):
     api = MagicMock()
@@ -36,17 +38,20 @@ def test_list_files_no_sizes(monkeypatch):
     assert files[0].path == "file1.txt"
     assert files[0].size is None
 
+
 def test_api_model_json(monkeypatch):
     client = HFClient()
     with patch("src.api.hf_client._json_get", return_value={"id": "foo"}):
         data = client._api_model_json("foo")
         assert data == {"id": "foo"}
 
+
 def test_api_dataset_json(monkeypatch):
     client = HFClient()
     with patch("src.api.hf_client._json_get", return_value={"id": "bar"}):
         data = client._api_dataset_json("bar")
         assert data == {"id": "bar"}
+
 
 def test_api_tree_json_success(monkeypatch):
     client = HFClient()
@@ -56,6 +61,7 @@ def test_api_tree_json_success(monkeypatch):
     monkeypatch.setattr(client._session, "get", lambda url: fake_resp)
     data = client._api_tree_json("models/foo")
     assert data == [{"file": "a"}]
+
 
 def test_api_tree_json_fail(monkeypatch):
     client = HFClient()

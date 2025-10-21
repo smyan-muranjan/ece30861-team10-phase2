@@ -20,7 +20,8 @@ def _clamp01(x: float) -> float:
 
 
 _LFS_PTR_RE = re.compile(
-    r"^\s*version\s+https?://git-lfs\.github\.com/spec/v1\s*$|^\s*oid\s+sha256:[0-9a-f]{64}\s*$|^\s*size\s+(\d+)\s*$",
+    r"^\s*version\s+https?://git-lfs\.github\.com/spec/v1\s*$|"
+    r"^\s*oid\s+sha256:[0-9a-f]{64}\s*$|^\s*size\s+(\d+)\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
 

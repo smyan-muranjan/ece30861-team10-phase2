@@ -1,6 +1,6 @@
-import pytest
 from src.api.hf_client import HFClient
 from unittest.mock import patch, MagicMock
+
 
 def test_hfclient_list_models(monkeypatch):
     with patch('src.api.hf_client.HfApi') as mock_hfapi:
@@ -12,6 +12,7 @@ def test_hfclient_list_models(monkeypatch):
         assert len(models) == 2
         assert models[0].modelId == 'm1'
 
+
 def test_hfclient_list_datasets(monkeypatch):
     with patch('src.api.hf_client.HfApi') as mock_hfapi:
         mock_api = MagicMock()
@@ -22,10 +23,21 @@ def test_hfclient_list_datasets(monkeypatch):
         assert len(datasets) == 2
         assert datasets[0].datasetId == 'd1'
 
+
 def test_hfclient_get_model_info(monkeypatch):
     with patch('src.api.hf_client.HfApi') as mock_hfapi:
         mock_api = MagicMock()
-        mock_api.model_info.return_value = MagicMock(modelId='m1', tags=['tag'], likes=1, downloads=2, cardData={'license': 'mit'}, createdAt='2020', lastModified='2021', gated=False, private=False)
+        mock_api.model_info.return_value = MagicMock(
+            modelId='m1', 
+            tags=['tag'], 
+            likes=1, 
+            downloads=2, 
+            cardData={'license': 'mit'}, 
+            createdAt='2020', 
+            lastModified='2021', 
+            gated=False, 
+            private=False
+        )
         mock_hfapi.return_value = mock_api
         client = HFClient()
         info = client.api.model_info('m1')

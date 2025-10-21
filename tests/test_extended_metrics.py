@@ -1,100 +1,13 @@
-# --- RampUpTimeMetric: direct and edge/branch tests for coverage ---
-class DummyLLM:
-    def __init__(self, ok=True, data=None, error=None):
-        self.provider = True
-        self._ok = ok
-        self._data = data or {
-            "quickstart_clarity": 0.8,
-            "examples_quality": 0.7,
-            "docs_depth": 0.6,
-            "external_docs_quality": 0.5,
-            "setup_friction": 0.4,
-            "confidence": 0.9,
-        }
-        self._error = error
-    def ask_json(self, sys_msg, prompt, max_tokens=700):
-        class Result:
-            pass
-        r = Result()
-        r.ok = self._ok
-        r.data = self._data
-        r.error = self._error
-        return r
-
-def test_rampup_readme_signal_score_cases():
-    m = RampUpTimeMetric(use_llm=False)
-    # All signals present
-    repo_context = {"readme_text": "pip install\n```python\nusage\napi reference\nconfiguration\nreadthedocs"}
-    score = m._readme_signal_score(repo_context, None)
-    assert 0.0 <= score <= 1.0
-    # Only install
-    repo_context = {"readme_text": "pip install"}
-    score = m._readme_signal_score(repo_context, None)
-    assert 0.0 <= score <= 1.0
-    # Only code fence
-    repo_context = {"readme_text": "```python"}
-    score = m._readme_signal_score(repo_context, None)
-    assert 0.0 <= score <= 1.0
-    # Empty
-    repo_context = {"readme_text": ""}
-    score = m._readme_signal_score(repo_context, None)
-    assert 0.0 <= score <= 1.0
-
-def test_rampup_context_floor_cases():
-    m = RampUpTimeMetric()
-    class Ctx:
-        def __init__(self, code_src=None, data_src=None, downloads=0, likes=0):
-            self.linked_code = code_src or []
-            self.linked_datasets = data_src or []
-            self.downloads_all_time = downloads
-            self.likes = likes
-    class Obj:
-        def __init__(self, src):
-            self.__dict__ = {"_link_source": src}
-    # Both explicit
-    ctx = Ctx([Obj("explicit")], [Obj("explicit")])
-    assert m._context_floor(ctx) == 0.9
-    # One explicit
-    ctx = Ctx([Obj("explicit")], [])
-    assert m._context_floor(ctx) == 0.7
-    # Readme code
-    ctx = Ctx([Obj("readme")], [])
-    assert m._context_floor(ctx) == 0.5
-    # Popularity
-    ctx = Ctx([], [], downloads=2_000_000)
-    assert m._context_floor(ctx) == 0.9
-    ctx = Ctx([], [], likes=300)
-    assert m._context_floor(ctx) == 0.82
-    # None
-    assert m._context_floor(None) == 0.0
-
-def test_rampup_llm_view_and_exceptions(monkeypatch):
-    m = RampUpTimeMetric(use_llm=True)
-    m._llm = DummyLLM()
-    repo_context = {"readme_text": "pip install\nusage\napi reference"}
-    ctx = None
-    doc, conf, parts = m._llm_view(repo_context, ctx)
-    assert 0.0 <= doc <= 1.0
-    assert 0.0 <= conf <= 1.0
-    assert parts["any_signal"]
-    # Exception path
-    m._llm = DummyLLM(ok=False, data=None, error="fail")
-    with pytest.raises(RuntimeError):
-        m._llm_view(repo_context, ctx)
-
-def test_rampup_bound_and_clip01():
-    m = RampUpTimeMetric()
-    assert m._bound(5, 0, 1) == 1
-    assert m._bound(-2, 0, 1) == 0
-    assert m._bound(0.5, 0, 1) == 0.5
-    assert m._clip01(1.5) == 1.0
-    assert m._clip01(-1) == 0.0
-    assert m._clip01("bad") == 0.0
 """Unit tests for Extended Metrics (Size, License, RampUp, etc.)."""
-import pytest
-from unittest.mock import MagicMock, patch
-import sys
+
+import importlib
 import os
+import sys
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+# Add paths for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -137,13 +50,13 @@ except ImportError as e:
 
 
 # Patch _HAS_DULWICH and required helpers for all tests
-import importlib
-import types
 mod = importlib.import_module("src.metrics.bus_factor_metric")
 if not hasattr(mod, "_HAS_DULWICH"):
     setattr(mod, "_HAS_DULWICH", False)
 if not hasattr(mod, "_dulwich_stats"):
     setattr(mod, "_dulwich_stats", lambda url, cache_dir=None: {"ok": True})
+
+
 if not hasattr(mod, "_cache_dir"):
     def _cache_dir(url):
         # Simulate a cache dir with a hex suffix
@@ -179,9 +92,6 @@ if not hasattr(mod, "_c01"):
         except Exception:
             return 0.0
     setattr(mod, "_c01", _c01)
-
-
-
 from pathlib import Path
 
 # SUT
@@ -609,6 +519,7 @@ class TestLicenseMetric:
 
     def test_license_metric_license_file_with_content(self):
         metric = LicenseMetric()
+        
         class MockFile:
             path = "LICENSE"
             text = "MIT License"
@@ -880,7 +791,12 @@ def test_readme_signal_score_all_branches():
     metric = RampUpTimeMetric(use_llm=False)
     ctx = None
     # All signals present
-    repo_context = {"readme_text": "pip install quickstart usage ``` colab demo api reference configuration troubleshooting docs/ readthedocs"}
+    repo_context = {
+        "readme_text": (
+            "pip install quickstart usage ``` colab demo api reference "
+            "configuration troubleshooting docs/ readthedocs"
+        )
+    }
     score = metric._readme_signal_score(repo_context, ctx)
     assert score > 0.8
     # Only install
@@ -896,8 +812,10 @@ def test_readme_signal_score_all_branches():
     score = metric._readme_signal_score(repo_context, ctx)
     assert 0.0 < score < 1.0
 
+
 def test_context_floor_branches():
     metric = RampUpTimeMetric(use_llm=False)
+    
     class Dummy:
         def __init__(self, linked_code=None, linked_datasets=None, downloads=0, likes=0):
             self.linked_code = linked_code or []
@@ -924,6 +842,7 @@ def test_context_floor_branches():
     # High downloads/likes
     ctx = Dummy([], [], downloads=2_000_000, likes=2_000)
     assert 0.0 <= metric._context_floor(ctx) <= 1.0
+
 
 def test_clip01_branches():
     metric = RampUpTimeMetric(use_llm=False)
@@ -997,7 +916,8 @@ class TestBusFactorMetric:
         # Patch time.time for deterministic cutoff
         import types
         import sys
-        sys.modules["src.metrics.bus_factor_metric"].time = types.SimpleNamespace(time=lambda: 1_700_000_000)
+        sys.modules["src.metrics.bus_factor_metric"].time = \
+            types.SimpleNamespace(time=lambda: 1_700_000_000)
         val = _since_cutoff()
         assert isinstance(val, int)
         assert val == 1_700_000_000 - 5 * 365 * 24 * 3600
@@ -1089,7 +1009,6 @@ class TestBusFactorMetric:
             assert pytest.approx(score, rel=1e-6) == 0.48888888888888893
 
     def test_non_model_does_not_switch_to_linked_code(self):
-        import pytest
         code = MockRepoContext(
             contributors=[{"contributions": 30}, {"contributions": 30}],
             files=["a", "b", "c"],
@@ -1144,7 +1063,6 @@ class TestBusFactorMetric:
         assert score == 0.0
 
     def test_dulwich_zero_commits_falls_back_to_default_penalty_logic(self):
-        import pytest
         ctx = MockRepoContext(gh_url="https://github.com/org/repo")
         repo_context = {"_ctx_obj": ctx}
         fake_stats = {"total_commits": 0, "unique_authors": 0, "top_share": 1.0}
@@ -1166,7 +1084,10 @@ class TestBusFactorMetric:
         )
         repo_context = {"_ctx_obj": ctx, "category": "MODEL"}
         with patch("src.metrics.bus_factor_metric._HAS_DULWICH", True):
-            with patch("src.metrics.bus_factor_metric._git_stats", side_effect=RuntimeError("boom")):
+            with patch(
+                "src.metrics.bus_factor_metric._git_stats", 
+                side_effect=RuntimeError("boom")
+            ):
                 score = self.metric.evaluate(repo_context)
                 assert pytest.approx(score, rel=1e-6) == 0.34444444444444444
 
@@ -1329,7 +1250,6 @@ class TestDatasetQualityMetric:
             assert 0.0 <= v <= 1.0
 
     def test_heuristics_from_repo_context(self):
-        ctx = {"readme_text": "Basic dataset with some examples"}
         # Use _heuristics_from_dataset with a mock context
         ds = MockRepoContext(readme_text="Basic dataset with some examples")
         heuristics = self.metric._heuristics_from_dataset(ds)
@@ -1528,9 +1448,6 @@ class TestCodeQualityMetric:
         assert score == 0.0
 
     # ---- internals that remain in the new implementation ----
-
-
-
     def test_signals_from_files_and_readme(self):
         files = [
             "src/main.py",
@@ -1585,7 +1502,8 @@ class TestCodeQualityMetric:
         q = self.metric._quant(s)
 
         assert set(q.keys()) == {
-            "tests", "ci", "lint_fmt", "typing", "docs", "structure", "recency", "arch", "notebooks", "scripts"
+            "tests", "ci", "lint_fmt", "typing", "docs", "structure",
+            "recency", "arch", "notebooks", "scripts"
         }
         for v in q.values():
             assert 0.0 <= v <= 1.0
@@ -1691,8 +1609,8 @@ class TestCodeQualityMetric:
             m._llm_score("readme", ["src/a.py"], {})
             m._llm_score("readme", ["a.py"], {"dummy": True})
 
-# --- Coverage: edge cases for CodeQualityMetric, NetScorer, malformed repo_context ---
 
+# --- Coverage: edge cases for CodeQualityMetric, NetScorer, malformed repo_context ---
 def test_code_quality_metric_llm_score_partial_response():
     """Test _llm_score with missing keys in LLM response."""
     m = CodeQualityMetric(use_llm=True)
@@ -1754,6 +1672,7 @@ def test_net_scorer_edge_cases():
 def test_dataset_quality_metric_malformed_dataset():
     """Test DatasetQualityMetric._heuristics_from_dataset with minimal input."""
     metric = DatasetQualityMetric(use_llm=False)
+    
     class Minimal:
         pass
     ds = Minimal()

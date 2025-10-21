@@ -314,7 +314,7 @@ class TestMetricEval:
         assert "metric1" in results
         assert "metric2" in results
         assert results["metric1"] == 0.75
-        assert results["metric2"] == 0 # Failed metric should return -1
+        assert results["metric2"] == 0  # Failed metric should return -1
 
         # Verify exception was logged
         # Patch: check caplog.records for any error log,

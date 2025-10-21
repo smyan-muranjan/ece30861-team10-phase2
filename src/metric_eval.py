@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from time import perf_counter_ns
 from typing import Dict, List, Tuple
 from metrics.base_metric import BaseMetric
 import math
 import time
+
 
 class MetricEval:
     def __init__(self, metrics: List[BaseMetric], weights: Dict[str, float]):
@@ -59,6 +59,7 @@ class MetricEval:
             return 0.0
         weighted_sum = sum(scores[name] * self.weights.get(name, 0.0) for name in scores)
         return max(0.0, min(1.0, weighted_sum / total_weight))
+
 
 def init_metrics() -> List[BaseMetric]:
     """Load only concrete metric classes, skipping any that fail to import."""
