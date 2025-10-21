@@ -152,13 +152,16 @@ class TestAppCLIFunctions:
 
     def test_build_context_for_url_model(self):
         """Test building context for a model URL."""
-        with patch('app.UrlRouter') as mock_router, \
+        with patch('src.url_router.UrlRouter') as mock_router_class, \
              patch('app.build_model_context') as mock_build_model:
 
             # Setup mocks
             mock_parsed = MagicMock()
             mock_parsed.type = UrlType.MODEL
-            mock_router.return_value.parse.return_value = mock_parsed
+            
+            mock_router_instance = MagicMock()
+            mock_router_instance.parse.return_value = mock_parsed
+            mock_router_class.return_value = mock_router_instance
 
             mock_context = MagicMock(spec=RepoContext)
             mock_build_model.return_value = mock_context
@@ -175,13 +178,16 @@ class TestAppCLIFunctions:
 
     def test_build_context_for_url_dataset(self):
         """Test building context for a dataset URL."""
-        with patch('app.UrlRouter') as mock_router, \
+        with patch('src.url_router.UrlRouter') as mock_router_class, \
              patch('app.build_dataset_context') as mock_build_dataset:
 
             # Setup mocks
             mock_parsed = MagicMock()
             mock_parsed.type = UrlType.DATASET
-            mock_router.return_value.parse.return_value = mock_parsed
+            
+            mock_router_instance = MagicMock()
+            mock_router_instance.parse.return_value = mock_parsed
+            mock_router_class.return_value = mock_router_instance
 
             mock_context = MagicMock(spec=RepoContext)
             mock_build_dataset.return_value = mock_context
@@ -198,13 +204,16 @@ class TestAppCLIFunctions:
 
     def test_build_context_for_url_code(self):
         """Test building context for a code URL."""
-        with patch('app.UrlRouter') as mock_router, \
+        with patch('src.url_router.UrlRouter') as mock_router_class, \
              patch('app.build_code_context') as mock_build_code:
 
             # Setup mocks
             mock_parsed = MagicMock()
             mock_parsed.type = UrlType.CODE
-            mock_router.return_value.parse.return_value = mock_parsed
+            
+            mock_router_instance = MagicMock()
+            mock_router_instance.parse.return_value = mock_parsed
+            mock_router_class.return_value = mock_router_instance
 
             mock_context = MagicMock(spec=RepoContext)
             mock_build_code.return_value = mock_context
@@ -589,7 +598,7 @@ class TestBuildContextForUrl:
     def teardown_method(self):
         self._env_patch.stop()
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     @patch('app.build_model_context')
     def test_build_context_model_url(self, mock_build_model, mock_url_router):
         """Test building context for model URL."""
@@ -612,7 +621,7 @@ class TestBuildContextForUrl:
         assert ctx == mock_context
         mock_build_model.assert_called_once_with(url)
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     @patch('app.build_dataset_context')
     def test_build_context_dataset_url(self, mock_build_dataset, mock_url_router):
         """Test building context for dataset URL."""
@@ -635,7 +644,7 @@ class TestBuildContextForUrl:
         assert ctx == mock_context
         mock_build_dataset.assert_called_once_with(url)
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     @patch('app.build_code_context')
     def test_build_context_code_url(self, mock_build_code, mock_url_router):
         """Test building context for code URL."""
@@ -658,7 +667,7 @@ class TestBuildContextForUrl:
         assert ctx == mock_context
         mock_build_code.assert_called_once_with(url)
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     def test_build_context_unsupported_url(self, mock_url_router):
         """Test building context for unsupported URL type."""
         # Setup

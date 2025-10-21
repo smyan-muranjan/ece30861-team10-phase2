@@ -195,7 +195,14 @@ class TestHFClientHelpers:
             result = adapter.send(mock_request)
 
             # Should use adapter's timeout when none provided in kwargs
-            mock_send.assert_called_once_with(mock_request, timeout=10)
+            mock_send.assert_called_once_with(
+                mock_request, 
+                stream=False, 
+                timeout=10, 
+                verify=True, 
+                cert=None, 
+                proxies=None
+            )
             assert result == mock_response
 
     def test_retry_decorator_success(self):
