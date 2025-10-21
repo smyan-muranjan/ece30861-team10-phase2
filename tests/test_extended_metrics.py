@@ -98,7 +98,7 @@ from pathlib import Path
 from dulwich.errors import NotGitRepository
 
 # SUT
-import metrics.size_metric as sm
+import src.metrics.size_metric as sm
 
 
 # ----- lightweight stand-ins so isinstance(ctx, RepoContext) passes -----
