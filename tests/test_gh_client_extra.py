@@ -1,6 +1,8 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
+
 from src.api.gh_client import GHClient
-from unittest.mock import patch, MagicMock
 
 
 @pytest.fixture

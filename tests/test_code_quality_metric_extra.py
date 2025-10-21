@@ -1,6 +1,7 @@
+from unittest.mock import MagicMock, patch
+
 from src.metrics.code_quality_metric import CodeQualityMetric
 from src.repo_context import RepoContext
-from unittest.mock import MagicMock, patch
 
 
 def make_ctx(files=None, readme=None):

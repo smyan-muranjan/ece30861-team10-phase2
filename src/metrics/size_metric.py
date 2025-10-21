@@ -11,8 +11,9 @@ from dulwich import porcelain
 from dulwich.client import get_transport_and_path_from_url
 from dulwich.errors import NotGitRepository
 
-from .base_metric import BaseMetric
 from repo_context import RepoContext
+
+from .base_metric import BaseMetric
 
 
 def _clamp01(x: float) -> float:

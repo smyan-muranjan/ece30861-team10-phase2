@@ -1,11 +1,12 @@
 """Test module for code quality metric functionality."""
 
-import pytest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.metrics.code_quality_metric import CodeQualityMetric
-from src.repo_context import RepoContext, FileInfo
+from src.repo_context import FileInfo, RepoContext
 
 
 def make_fake_ctx():

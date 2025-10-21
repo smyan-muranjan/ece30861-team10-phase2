@@ -5,22 +5,17 @@ Comprehensive unit tests for hf_client.py aligned with the refactored client
 
 import os
 import sys
-from unittest.mock import patch, Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from src.api.hf_client import (  # noqa: E402
-    HFClient,
-    HFFileInfo,
-    _create_session,
-    _TimeoutHTTPAdapter,
-    _normalize_card_data,
-    _retry,
-    GitHubMatcher
-)
+from src.api.hf_client import (GitHubMatcher, HFClient,  # noqa: E402
+                               HFFileInfo, _create_session,
+                               _normalize_card_data, _retry,
+                               _TimeoutHTTPAdapter)
 
 
 def test_hfclient_parse_tree_html_and_resolve_url():

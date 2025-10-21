@@ -1,26 +1,22 @@
 #!/usr/bin/env python3
+import json
 import logging
+import math
 import os
 import platform
 import stat
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Literal
-import math
+from typing import Dict, Literal, Optional
 
 import db
-from handlers import (
-    build_code_context,
-    build_dataset_context,
-    build_model_context,
-)
+from handlers import (build_code_context, build_dataset_context,
+                      build_model_context)
 from metric_eval import MetricEval, init_metrics, init_weights
 from net_scorer import _emit_ndjson
 from repo_context import RepoContext
 from url_router import UrlRouter, UrlType
-import json
-from typing import Optional
 
 Category = Literal["MODEL", "DATASET", "CODE"]
 

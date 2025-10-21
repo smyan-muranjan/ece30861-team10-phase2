@@ -1,9 +1,9 @@
 import json
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
-from collections.abc import Mapping
 
 import requests
 from requests.adapters import HTTPAdapter

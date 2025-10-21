@@ -37,14 +37,15 @@ class MockRepoContext:
 
 # Import metrics (ignore unused import warnings for test context)
 try:
-    from src.metrics.size_metric import SizeMetric
-    from src.metrics.license_metric import LicenseMetric
-    from src.metrics.ramp_up_time_metric import RampUpTimeMetric
     from src.metrics.bus_factor_metric import BusFactorMetric
-    from src.metrics.dataset_availability_metric import DatasetAvailabilityMetric
-    from src.metrics.dataset_quality_metric import DatasetQualityMetric
     from src.metrics.code_quality_metric import CodeQualityMetric
+    from src.metrics.dataset_availability_metric import \
+        DatasetAvailabilityMetric
+    from src.metrics.dataset_quality_metric import DatasetQualityMetric
+    from src.metrics.license_metric import LicenseMetric
     from src.metrics.performance_claims_metric import PerformanceClaimsMetric
+    from src.metrics.ramp_up_time_metric import RampUpTimeMetric
+    from src.metrics.size_metric import SizeMetric
 except ImportError as e:
     raise ImportError(f"Metric import failed: {e}")
 
@@ -94,9 +95,10 @@ if not hasattr(mod, "_c01"):
     setattr(mod, "_c01", _c01)
 from pathlib import Path
 
+from dulwich.errors import NotGitRepository
+
 # SUT
 import metrics.size_metric as sm
-from dulwich.errors import NotGitRepository
 
 
 # ----- lightweight stand-ins so isinstance(ctx, RepoContext) passes -----
@@ -855,7 +857,7 @@ def test_clip01_branches():
 
     def test_rampup_with_llm_available(self):
         """Test with LLM integration when available."""
-        from unittest.mock import patch, MagicMock
+        from unittest.mock import MagicMock, patch
 
         # Create a mock LLMClient that returns success
         mock_llm = MagicMock()
@@ -914,8 +916,8 @@ class TestBusFactorMetric:
 
     def test_since_cutoff_deterministic_when_time_patched(self):
         # Patch time.time for deterministic cutoff
-        import types
         import sys
+        import types
         sys.modules["src.metrics.bus_factor_metric"].time = \
             types.SimpleNamespace(time=lambda: 1_700_000_000)
         val = _since_cutoff()
@@ -1693,6 +1695,7 @@ def test_license_metric_malformed_repo_context():
 # --- Direct coverage for license_metric.py: _classify, _to_list, _from_tags ---
 def test_license_metric_classify_partials_and_present_file():
     from src.metrics.license_metric import _classify
+
     # Partial: apache-2.1 → should bump to apache-2.0
     ok, perm, detected = _classify(["apache-2.1"])
     assert ok and perm == 0.6 and detected == "apache-2.0"
@@ -1720,6 +1723,7 @@ def test_license_metric_classify_partials_and_present_file():
     def test_license_metric_incomp_keys_and_lgpl_or_later(self):
         pass
     from src.metrics.license_metric import _classify
+
     # Any INCOMP_KEYS disables
     for k in ["gpl-3.0", "agpl", "lgpl-3", "cc-by-nc", "proprietary"]:
         ok, perm, detected = _classify([k])
@@ -1732,7 +1736,8 @@ def test_license_metric_classify_partials_and_present_file():
 
     def test_license_metric_to_list_and_from_tags(self):
         pass
-    from src.metrics.license_metric import _to_list, _from_tags
+    from src.metrics.license_metric import _from_tags, _to_list
+
     # _to_list with dict
     d = {"spdx_id": "MIT"}
     assert _to_list(d) == ["mit"]

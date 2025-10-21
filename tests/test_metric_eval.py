@@ -10,15 +10,17 @@ functionality has been consolidated into this file and
 the new NetScorer tests.
 """
 
-import pytest
-import sys
 import os
-from unittest.mock import patch, MagicMock
+import sys
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.metric_eval import MetricEval, init_metrics, init_weights  # noqa: E402
+from src.metric_eval import (MetricEval, init_metrics,  # noqa: E402
+                             init_weights)
 from src.metrics.base_metric import BaseMetric  # noqa: E402
 
 
@@ -198,8 +200,8 @@ class TestMetricEval:
 
     def test_parallel_execution(self):
         """Test that metrics are executed concurrently in parallel."""
-        import time
         import threading
+        import time
 
         class SlowMockMetric(BaseMetric):
             def __init__(self, name: str, delay: float = 0.1):

@@ -2,25 +2,21 @@
 Unit tests for URL Handler classes (updated to match thin handlers).
 """
 
-import pytest
-from unittest.mock import patch, MagicMock
-import sys
-import os
 import copy
+import os
+import sys
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from handlers import (  # noqa: E402
-    UrlHandler,
-    ModelUrlHandler,
-    DatasetUrlHandler,
-    CodeUrlHandler
-)
+import handlers  # noqa: E402
+from handlers import (CodeUrlHandler, DatasetUrlHandler,  # noqa: E402
+                      ModelUrlHandler, UrlHandler)
 from repo_context import RepoContext  # noqa: E402
 from url_router import UrlType  # noqa: E402
-import handlers  # noqa: E402
-
 
 # ---------------- Base ----------------
 

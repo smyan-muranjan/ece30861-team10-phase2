@@ -1,19 +1,18 @@
 from __future__ import annotations
 
-import sys
+import logging
 import os
 import random
 import re
+import sys
 import time
-import logging
 from dataclasses import dataclass
-from typing import Any, Iterable, Optional, List, Dict, Union
+from typing import Any, Dict, Iterable, List, Optional, Union
 from urllib.parse import urljoin
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-
 
 # ---------------- data models ----------------
 

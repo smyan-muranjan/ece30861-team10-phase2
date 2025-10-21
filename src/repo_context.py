@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final, Iterable, Optional, List, Dict
+from typing import Any, Dict, Final, Iterable, List, Optional
 
 from src.url_router import UrlRouter, UrlType
 

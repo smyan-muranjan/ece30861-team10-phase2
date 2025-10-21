@@ -1,5 +1,6 @@
+from unittest.mock import MagicMock, patch
+
 from src.api.hf_client import HFClient
-from unittest.mock import patch, MagicMock
 
 
 def test_hfclient_list_models(monkeypatch):

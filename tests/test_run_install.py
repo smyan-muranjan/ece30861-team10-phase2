@@ -2,9 +2,10 @@
 Unit tests for installation functionality - Simplified version.
 """
 
-import pytest
-import sys
 import os
+import sys
+
+import pytest
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
@@ -39,8 +40,8 @@ class TestInstallFunctionality:
 
     def test_file_system_permissions(self):
         """Test basic file system permissions."""
-        import tempfile
         import os
+        import tempfile
 
         # Test we can create and write files
         with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:

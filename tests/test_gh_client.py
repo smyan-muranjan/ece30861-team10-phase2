@@ -1,7 +1,7 @@
 """Unit tests for GitHub client functionality."""
 
 import types
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.api.gh_client import GHClient
 

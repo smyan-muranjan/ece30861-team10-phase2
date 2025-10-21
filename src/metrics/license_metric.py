@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, List, Tuple
+from typing import Any, Iterable, List, Optional, Tuple
 
 from repo_context import RepoContext
+
 from .base_metric import BaseMetric
-from typing import Optional
 
 LICENSE_FILE_RE = re.compile(
     r"""(?ix)

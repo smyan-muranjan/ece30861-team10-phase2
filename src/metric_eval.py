@@ -1,11 +1,12 @@
 # metric_eval.py
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Dict, List, Tuple
-from metrics.base_metric import BaseMetric
 import math
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Dict, List, Tuple
+
+from metrics.base_metric import BaseMetric
 
 
 class MetricEval:

@@ -2,20 +2,22 @@
 Unit tests for CLI functionality in app.py.
 """
 
-import pytest
-from unittest.mock import patch, MagicMock, mock_open
-import sys
 import os
-import tempfile
 import stat
+import sys
+import tempfile
 from pathlib import Path
+from unittest.mock import MagicMock, mock_open, patch
+
+import pytest
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from app import (main, read_urls, _build_context_for_url, persist_context,  # noqa: E402
-                 _canon_for, _resolve_db_path, _ensure_path_secure,
-                 _find_project_root, _user_cache_base, _evaluate_and_persist)
+from app import (_build_context_for_url, _canon_for,  # noqa: E402
+                 _ensure_path_secure, _evaluate_and_persist,
+                 _find_project_root, _resolve_db_path, _user_cache_base, main,
+                 persist_context, read_urls)
 from repo_context import RepoContext  # noqa: E402
 from url_router import UrlType  # noqa: E402
 

@@ -3,6 +3,7 @@ Performance Claims Metric for evaluating verification of performance claims.
 """
 
 from __future__ import annotations
+
 import re
 from typing import Any, Dict, Iterable
 

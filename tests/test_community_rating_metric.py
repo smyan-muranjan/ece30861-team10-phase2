@@ -1,4 +1,5 @@
 import pytest
+
 from src.metrics.community_rating_metric import CommunityRatingMetric
 
 

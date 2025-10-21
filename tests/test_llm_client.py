@@ -1,5 +1,6 @@
+from unittest.mock import MagicMock, patch
+
 from src.api.llm_client import LLMClient
-from unittest.mock import patch, MagicMock
 
 
 def test_llmclient_init(monkeypatch):

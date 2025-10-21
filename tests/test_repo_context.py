@@ -2,14 +2,14 @@
 Unit tests for RepoContext class (updated for current implementation).
 """
 
-import sys
 import os
+import sys
 from pathlib import Path
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from repo_context import RepoContext, FileInfo
+from repo_context import FileInfo, RepoContext
 
 
 # --- Guard: fail tests if using MagicMock for core classes ---

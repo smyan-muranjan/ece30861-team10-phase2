@@ -11,11 +11,12 @@ code is present, we compute a generous heuristic score and optionally blend
 with an LLM judgment.
 """
 
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
 
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 try:
