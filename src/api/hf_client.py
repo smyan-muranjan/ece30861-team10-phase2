@@ -45,7 +45,14 @@ class _TimeoutHTTPAdapter(HTTPAdapter):
         # Set default timeout if not provided
         if timeout is None:
             timeout = self._timeout
-        return super().send(request, stream=stream, timeout=timeout, verify=verify, cert=cert, proxies=proxies)
+        return super().send(
+            request, 
+            stream=stream, 
+            timeout=timeout, 
+            verify=verify, 
+            cert=cert, 
+            proxies=proxies
+        )
 
 
 def _create_session() -> requests.Session:
