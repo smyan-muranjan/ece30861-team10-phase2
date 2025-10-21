@@ -7,7 +7,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 from urllib.parse import urljoin
 
 import requests
@@ -38,9 +38,15 @@ class _TimeoutHTTPAdapter(HTTPAdapter):
         self._timeout = timeout
         super().__init__(*args, **kwargs)
 
-    def send(self, request, **kwargs):
-        kwargs.setdefault("timeout", self._timeout)
-        return super().send(request, **kwargs)
+    def send(self, request: requests.PreparedRequest, stream: bool = False, 
+             timeout: Optional[Union[float, Tuple[float, float], Tuple[float, None]]] = None,
+             verify: Union[bool, str] = True, 
+             cert: Optional[Union[bytes, str, Tuple[Union[bytes, str], Union[bytes, str]]]] = None,
+             proxies: Optional[Mapping[str, str]] = None) -> requests.Response:
+        # Set default timeout if not provided
+        if timeout is None:
+            timeout = self._timeout
+        return super().send(request, stream=stream, timeout=timeout, verify=verify, cert=cert, proxies=proxies)
 
 
 def _retry_policy() -> Retry:
