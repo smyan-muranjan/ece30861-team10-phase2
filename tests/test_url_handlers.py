@@ -18,8 +18,8 @@ from handlers import (CodeUrlHandler, DatasetUrlHandler,  # noqa: E402
 from repo_context import RepoContext  # noqa: E402
 from url_router import UrlType  # noqa: E402
 
-# ---------------- Base ----------------
 
+# ---------------- Base ----------------
 class TestUrlHandler:
     def setup_method(self):
         self._old_environ = copy.deepcopy(os.environ)
