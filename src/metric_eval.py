@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Tuple
 
-from metrics.base_metric import BaseMetric
+from src.metrics.base_metric import BaseMetric
 
 
 class MetricEval:

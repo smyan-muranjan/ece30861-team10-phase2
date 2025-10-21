@@ -170,7 +170,7 @@ class GHClient:
 
     def get_repo(self, owner: str, repo: str) -> Optional[GHRepoInfo]:
         data = self._get_json(f"/repos/{owner}/{repo}")
-        if data is None:
+        if data is None or not isinstance(data, dict):
             logging.debug("get_repo: %s/%s -> not found or not modified", owner, repo)
             return None
         logging.debug("get_repo: %s/%s -> ok", owner, repo)
@@ -184,7 +184,7 @@ class GHClient:
 
     def get_readme_markdown(self, owner: str, repo: str) -> Optional[str]:
         data = self._get_json(f"/repos/{owner}/{repo}/readme")
-        if not data or "download_url" not in data:
+        if not data or not isinstance(data, dict) or "download_url" not in data:
             logging.debug("get_readme_markdown: no readme for %s/%s", owner, repo)
             return None
         url = data["download_url"]

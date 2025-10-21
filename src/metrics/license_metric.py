@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, List, Optional, Tuple
 
-from repo_context import RepoContext
+from src.repo_context import RepoContext
 
 from .base_metric import BaseMetric
 

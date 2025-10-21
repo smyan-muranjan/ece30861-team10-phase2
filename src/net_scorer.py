@@ -9,7 +9,7 @@ import json
 import logging
 from typing import Dict, Optional
 
-from repo_context import RepoContext
+from src.repo_context import RepoContext
 
 
 class NetScorer:

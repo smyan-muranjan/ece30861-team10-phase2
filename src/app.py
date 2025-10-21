@@ -10,13 +10,13 @@ import time
 from pathlib import Path
 from typing import Dict, Literal, Optional
 
-import db
-from handlers import (build_code_context, build_dataset_context,
-                      build_model_context)
-from metric_eval import MetricEval, init_metrics, init_weights
-from net_scorer import _emit_ndjson
-from repo_context import RepoContext
-from url_router import UrlRouter, UrlType
+from src import db
+from src.handlers import (build_code_context, build_dataset_context,
+                          build_model_context)
+from src.metric_eval import MetricEval, init_metrics, init_weights
+from src.net_scorer import _emit_ndjson
+from src.repo_context import RepoContext
+from src.url_router import UrlRouter, UrlType
 
 Category = Literal["MODEL", "DATASET", "CODE"]
 
@@ -259,8 +259,11 @@ def _evaluate_and_persist(
 
     def _to_01(x: object) -> float:
         try:
-            v = float(x)
-        except Exception:
+            if x is None:
+                return 0.0
+            # mypy needs explicit type checking for object conversion
+            v = float(x)  # type: ignore[arg-type]
+        except (ValueError, TypeError):
             return 0.0
         if not math.isfinite(v) or v < 0.0:
             return 0.0

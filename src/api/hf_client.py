@@ -251,7 +251,7 @@ class HFClient:
     """
 
     def __init__(self) -> None:
-        self.api = HfApi() if HfApi else None  # optional
+        self.api = HfApi() if HfApi is not None else None  # optional
         self._session = _create_session()
 
     # ---- Public API helpers ----
@@ -311,7 +311,7 @@ class HFClient:
                 return self._fill_missing_sizes(hf_id, out, repo_type=repo_type, revision="main")
 
         # 3) huggingface_hub
-        out: List[HFFileInfo] = []
+        hub_files: List[HFFileInfo] = []
         if self.api:
             try:
                 names = self.api.list_repo_files(hf_id, repo_type=repo_type)
@@ -325,10 +325,10 @@ class HFClient:
                             sizes[p] = sz if isinstance(sz, int) else None
                 except Exception:
                     sizes = {}
-                out = [HFFileInfo(path=f, size=sizes.get(f)) for f in names]
-                if out:
+                hub_files = [HFFileInfo(path=f, size=sizes.get(f)) for f in names]
+                if hub_files:
                     return self._fill_missing_sizes(
-                        hf_id, out, repo_type=repo_type, revision="main")
+                        hf_id, hub_files, repo_type=repo_type, revision="main")
             except Exception:
                 pass
 

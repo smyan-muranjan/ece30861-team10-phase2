@@ -7,10 +7,10 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from api.gh_client import GHClient
-from api.hf_client import HFClient
-from repo_context import FileInfo, RepoContext
-from url_router import UrlRouter, UrlType
+from src.api.gh_client import GHClient
+from src.api.hf_client import HFClient
+from src.repo_context import FileInfo, RepoContext
+from src.url_router import UrlRouter, UrlType
 
 # ---------------- Utilities ----------------
 
