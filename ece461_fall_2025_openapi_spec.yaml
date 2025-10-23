@@ -749,6 +749,12 @@ paths:
     get:
       summary: "Get the list of tracks a student has planned to implement in their code"
       operationId: GetTracks
+      x-amazon-apigateway-integration:
+        type: aws_proxy
+        httpMethod: POST
+        uri:
+          Fn::Sub: arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetTracksFunction.Arn}/invocations
+        passthroughBehavior: when_no_match
       responses:
         200:
           description: Return the list of tracks the student plans to implement
