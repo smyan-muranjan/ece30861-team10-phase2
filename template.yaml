@@ -11,15 +11,6 @@ Globals:
     Handler: app.lambda_handler 
     
 Resources:
-  # 1. The API Gateway "Front Door"
-  Ece461Api:
-    Type: AWS::Serverless::Api
-    Properties:
-      StageName: dev
-      # Use DefinitionUri instead of DefinitionBody.
-      # This points to the file in your repo.
-      DefinitionUri: ./ece461_fall_2025_openapi_spec.yaml
-
   # 2. The Lambda Function
   GetTracksFunction:
     Type: AWS::Serverless::Function 
@@ -31,7 +22,6 @@ Resources:
         ApiEvent:
           Type: Api
           Properties:
-            RestApiId: !Ref Ece461Api
             Path: /tracks
             Method: get
 
@@ -52,5 +42,5 @@ Resources:
 
 Outputs:
   ApiUrl:
-    Description: "The invoke URL for your API's 'dev' stage"
-    Value: !Sub "https://${Ece461Api}.execute-api.${AWS::Region}.amazonaws.com/dev"
+    Description: "The invoke URL for your API's 'Prod' stage"
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/"
