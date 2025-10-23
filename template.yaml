@@ -1,7 +1,7 @@
 # This is an AWS Serverless Application Model (SAM) template
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: ECE 461 Project API
+Description: ECE 461 Project API (from OpenAPI spec)
 
 Globals:
   Function:
@@ -12,17 +12,13 @@ Globals:
     
 Resources:
   # 1. The API Gateway "Front Door"
-  # This now uses your OpenAPI spec as the single source of truth
   Ece461Api:
     Type: AWS::Serverless::Api
     Properties:
       StageName: dev
-      # This tells SAM to load your spec file from the repo root
-      DefinitionBody:
-        'Fn::Transform':
-          Name: 'AWS::Include'
-          Parameters:
-            Location: ./ece461_fall_2025_openapi_spec.yaml
+      # Use DefinitionUri instead of DefinitionBody.
+      # This points to the file in your repo.
+      DefinitionUri: ./ece461_fall_2025_openapi_spec.yaml
 
   # 2. The Lambda Function
   GetTracksFunction:
@@ -35,13 +31,12 @@ Resources:
         ApiEvent:
           Type: Api
           Properties:
-            # This links the function to the API resource above
             RestApiId: !Ref Ece461Api
-            # This links the function to the 'operationId: GetTracks'
-            # that you just added to your spec file.
             OperationId: GetTracks
-            Path: /tracks
-            Method: get
+            #
+            # Path and Method have been REMOVED.
+            # OperationId is all that's needed.
+            #
 
 # --- Add all your other functions below this line ---
 # Example for your 'DELETE /reset' endpoint:
@@ -56,10 +51,9 @@ Resources:
 #         Type: Api
 #         Properties:
 #           RestApiId: !Ref Ece461Api
-#           # This 'OperationId' is already in your spec file
 #           OperationId: RegistryReset
 
 Outputs:
   ApiUrl:
     Description: "The invoke URL for your API's 'dev' stage"
-    Value: !Sub "https://://${Ece461Api}.execute-api.${AWS::Region}.amazonaws.com/dev"
+    Value: !Sub "https://${Ece461Api}.execute-api.${AWS::Region}.amazonaws.com/dev"
