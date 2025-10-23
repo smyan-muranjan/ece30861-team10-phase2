@@ -34,7 +34,9 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
       - name: SAM Build
-        run: sam build
+        run: |
+          sam build \
+              --parameter-overrides ExistingApiId=dpa7wcujy1
       - name: SAM Deploy to Production
         run: |
           sam deploy \
@@ -67,7 +69,9 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
       - name: SAM Build
-        run: sam build
+        run: |
+          sam build \
+              --parameter-overrides ExistingApiId=NONE
       - name: SAM Deploy Preview
         run: |
           STACK_NAME="ece461-pr-${{ github.event.number }}"
