@@ -1,9 +1,9 @@
 import json
 import re
 import time
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple
 from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -37,9 +37,22 @@ class _TimeoutHTTPAdapter(HTTPAdapter):
         self._timeout = timeout
         super().__init__(*args, **kwargs)
 
-    def send(self, request, **kwargs):
-        kwargs.setdefault("timeout", self._timeout)
-        return super().send(request, **kwargs)
+    def send(self, request: requests.PreparedRequest, stream: bool = False, 
+             timeout: Optional[Union[float, Tuple[float, float], Tuple[float, None]]] = None,
+             verify: Union[bool, str] = True, 
+             cert: Optional[Union[bytes, str, Tuple[Union[bytes, str], Union[bytes, str]]]] = None,
+             proxies: Optional[Mapping[str, str]] = None) -> requests.Response:
+        # Set default timeout if not provided
+        if timeout is None:
+            timeout = self._timeout
+        return super().send(
+            request, 
+            stream=stream, 
+            timeout=timeout, 
+            verify=verify, 
+            cert=cert, 
+            proxies=proxies
+        )
 
 
 def _create_session() -> requests.Session:
@@ -251,7 +264,7 @@ class HFClient:
     """
 
     def __init__(self) -> None:
-        self.api = HfApi() if HfApi else None  # optional
+        self.api = HfApi() if HfApi is not None else None  # optional
         self._session = _create_session()
 
     # ---- Public API helpers ----
@@ -311,7 +324,7 @@ class HFClient:
                 return self._fill_missing_sizes(hf_id, out, repo_type=repo_type, revision="main")
 
         # 3) huggingface_hub
-        out: List[HFFileInfo] = []
+        hub_files: List[HFFileInfo] = []
         if self.api:
             try:
                 names = self.api.list_repo_files(hf_id, repo_type=repo_type)
@@ -325,10 +338,10 @@ class HFClient:
                             sizes[p] = sz if isinstance(sz, int) else None
                 except Exception:
                     sizes = {}
-                out = [HFFileInfo(path=f, size=sizes.get(f)) for f in names]
-                if out:
+                hub_files = [HFFileInfo(path=f, size=sizes.get(f)) for f in names]
+                if hub_files:
                     return self._fill_missing_sizes(
-                        hf_id, out, repo_type=repo_type, revision="main")
+                        hf_id, hub_files, repo_type=repo_type, revision="main")
             except Exception:
                 pass
 

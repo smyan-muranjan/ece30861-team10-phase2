@@ -2,20 +2,22 @@
 Unit tests for CLI functionality in app.py.
 """
 
-import pytest
-from unittest.mock import patch, MagicMock, mock_open
-import sys
 import os
-import tempfile
 import stat
+import sys
+import tempfile
 from pathlib import Path
+from unittest.mock import MagicMock, mock_open, patch
+
+import pytest
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from app import (main, read_urls, _build_context_for_url, persist_context,  # noqa: E402
-                 _canon_for, _resolve_db_path, _ensure_path_secure,
-                 _find_project_root, _user_cache_base, _evaluate_and_persist)
+from app import (_build_context_for_url, _canon_for,  # noqa: E402
+                 _ensure_path_secure, _evaluate_and_persist,
+                 _find_project_root, _resolve_db_path, _user_cache_base, main,
+                 persist_context, read_urls)
 from repo_context import RepoContext  # noqa: E402
 from url_router import UrlType  # noqa: E402
 
@@ -80,7 +82,6 @@ class TestAppCLI:
             for url_tuple in urls:
                 assert url_tuple[0] != ""
 
-
     @patch('app.read_urls')
     @patch('src.handlers.build_model_context')
     def test_main_function_success(self, mock_build_model_context, mock_read_urls):
@@ -91,7 +92,7 @@ class TestAppCLI:
         mock_build_model_context.return_value = mock_context
         with patch('app._build_context_for_url') as mock_build_context, \
              patch('app.persist_context') as mock_persist, \
-             patch('app._evaluate_and_persist') as mock_evaluate, \
+             patch('app._evaluate_and_persist') as _, \
              patch('app._resolve_db_path') as mock_db_path, \
              patch('app._ensure_path_secure'):
             mock_db_path.return_value = "mock_db_path"
@@ -101,7 +102,6 @@ class TestAppCLI:
                 with pytest.raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 1 or exc_info.value.code == 0
-
 
     @patch('app.read_urls')
     @patch('src.handlers.build_model_context')
@@ -117,7 +117,7 @@ class TestAppCLI:
         mock_build_model_context.side_effect = [mock_context1, mock_context2]
         with patch('app._build_context_for_url') as mock_build_context, \
              patch('app.persist_context') as mock_persist, \
-             patch('app._evaluate_and_persist') as mock_evaluate, \
+             patch('app._evaluate_and_persist') as _, \
              patch('app._resolve_db_path') as mock_db_path, \
              patch('app._ensure_path_secure'):
             mock_db_path.return_value = "mock_db_path"
@@ -152,13 +152,16 @@ class TestAppCLIFunctions:
 
     def test_build_context_for_url_model(self):
         """Test building context for a model URL."""
-        with patch('app.UrlRouter') as mock_router, \
+        with patch('src.url_router.UrlRouter') as mock_router_class, \
              patch('app.build_model_context') as mock_build_model:
 
             # Setup mocks
             mock_parsed = MagicMock()
             mock_parsed.type = UrlType.MODEL
-            mock_router.return_value.parse.return_value = mock_parsed
+            
+            mock_router_instance = MagicMock()
+            mock_router_instance.parse.return_value = mock_parsed
+            mock_router_class.return_value = mock_router_instance
 
             mock_context = MagicMock(spec=RepoContext)
             mock_build_model.return_value = mock_context
@@ -175,13 +178,16 @@ class TestAppCLIFunctions:
 
     def test_build_context_for_url_dataset(self):
         """Test building context for a dataset URL."""
-        with patch('app.UrlRouter') as mock_router, \
+        with patch('src.url_router.UrlRouter') as mock_router_class, \
              patch('app.build_dataset_context') as mock_build_dataset:
 
             # Setup mocks
             mock_parsed = MagicMock()
             mock_parsed.type = UrlType.DATASET
-            mock_router.return_value.parse.return_value = mock_parsed
+            
+            mock_router_instance = MagicMock()
+            mock_router_instance.parse.return_value = mock_parsed
+            mock_router_class.return_value = mock_router_instance
 
             mock_context = MagicMock(spec=RepoContext)
             mock_build_dataset.return_value = mock_context
@@ -198,13 +204,16 @@ class TestAppCLIFunctions:
 
     def test_build_context_for_url_code(self):
         """Test building context for a code URL."""
-        with patch('app.UrlRouter') as mock_router, \
+        with patch('src.url_router.UrlRouter') as mock_router_class, \
              patch('app.build_code_context') as mock_build_code:
 
             # Setup mocks
             mock_parsed = MagicMock()
             mock_parsed.type = UrlType.CODE
-            mock_router.return_value.parse.return_value = mock_parsed
+            
+            mock_router_instance = MagicMock()
+            mock_router_instance.parse.return_value = mock_parsed
+            mock_router_class.return_value = mock_router_instance
 
             mock_context = MagicMock(spec=RepoContext)
             mock_build_code.return_value = mock_context
@@ -268,7 +277,6 @@ class TestAppCLIFunctions:
 
         result = _canon_for(mock_ctx, "MODEL")
         assert result == ""  # empty string when no identifiers
-
 
     def test_find_project_root_no_git(self):
         """Test finding project root when no .git directory exists."""
@@ -464,10 +472,10 @@ class TestAppCLIFunctions:
         """Test main function with all URLs succeeding."""
         with patch('app.read_urls') as mock_read_urls, \
              patch('app._resolve_db_path') as mock_db_path, \
-             patch('app._ensure_path_secure') as mock_ensure_path_secure, \
+             patch('app._ensure_path_secure') as _, \
              patch('app._build_context_for_url') as mock_build_context, \
              patch('app.persist_context') as mock_persist, \
-             patch('app._evaluate_and_persist') as mock_evaluate, \
+             patch('app._evaluate_and_persist') as _, \
              patch('sys.argv', ['app.py', 'test_urls.txt']), \
              patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_dummy_token"}):
             mock_read_urls.return_value = [
@@ -590,7 +598,7 @@ class TestBuildContextForUrl:
     def teardown_method(self):
         self._env_patch.stop()
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     @patch('app.build_model_context')
     def test_build_context_model_url(self, mock_build_model, mock_url_router):
         """Test building context for model URL."""
@@ -613,7 +621,7 @@ class TestBuildContextForUrl:
         assert ctx == mock_context
         mock_build_model.assert_called_once_with(url)
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     @patch('app.build_dataset_context')
     def test_build_context_dataset_url(self, mock_build_dataset, mock_url_router):
         """Test building context for dataset URL."""
@@ -636,7 +644,7 @@ class TestBuildContextForUrl:
         assert ctx == mock_context
         mock_build_dataset.assert_called_once_with(url)
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     @patch('app.build_code_context')
     def test_build_context_code_url(self, mock_build_code, mock_url_router):
         """Test building context for code URL."""
@@ -659,7 +667,7 @@ class TestBuildContextForUrl:
         assert ctx == mock_context
         mock_build_code.assert_called_once_with(url)
 
-    @patch('app.UrlRouter')
+    @patch('src.url_router.UrlRouter')
     def test_build_context_unsupported_url(self, mock_url_router):
         """Test building context for unsupported URL type."""
         # Setup
@@ -735,7 +743,6 @@ class TestAppEvaluationAndPersistenceFixed:
             mock_conn.commit.assert_called_once()
             mock_conn.close.assert_called_once()
 
-
     @patch('app.init_metrics')
     @patch('app.init_weights')
     @patch('app.MetricEval')
@@ -781,6 +788,7 @@ class TestAppEvaluationAndPersistenceFixed:
 
             assert mock_evaluator.aggregateScores.called
             assert mock_conn.commit.called
+
 
 class TestPersistContext:
     """Test suite for persist_context function."""
@@ -907,7 +915,6 @@ class TestPathHelpers:
 
     def teardown_method(self):
         self._env_patch.stop()
-
 
     def test_find_project_root_no_git(self):
         """Test finding project root when .git doesn't exist."""

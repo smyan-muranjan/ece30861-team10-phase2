@@ -6,9 +6,10 @@ and outputting results in NDJSON format.
 """
 
 import json
-from typing import Dict, Optional
-from repo_context import RepoContext
 import logging
+from typing import Dict, Optional
+
+from src.repo_context import RepoContext
 
 
 class NetScorer:

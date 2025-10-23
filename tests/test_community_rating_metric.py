@@ -1,5 +1,7 @@
 import pytest
+
 from src.metrics.community_rating_metric import CommunityRatingMetric
+
 
 def test_community_rating_metric_thresholds():
     metric = CommunityRatingMetric()
@@ -20,6 +22,7 @@ def test_community_rating_metric_thresholds():
     # Test combined, capped at 1.0
     assert metric.evaluate({"likes": 150, "downloads_all_time": 200000}) == 1.0
 
+
 def test_community_rating_metric_negative():
     metric = CommunityRatingMetric()
     with pytest.raises(ValueError):
@@ -27,10 +30,12 @@ def test_community_rating_metric_negative():
     with pytest.raises(ValueError):
         metric.evaluate({"likes": 0, "downloads_all_time": -1})
 
+
 def test_community_rating_metric_empty():
     metric = CommunityRatingMetric()
     assert metric.evaluate({}) == 0.0
     assert metric.evaluate(None) == 0.0
+
 
 def test_community_rating_metric_description():
     metric = CommunityRatingMetric()

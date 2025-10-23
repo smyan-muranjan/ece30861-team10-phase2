@@ -11,17 +11,18 @@ code is present, we compute a generous heuristic score and optionally blend
 with an LLM judgment.
 """
 
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
 
-from repo_context import RepoContext
+from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 try:
-    from api.llm_client import LLMClient
+    from src.api.llm_client import LLMClient
 except Exception:  # pragma: no cover - environment-dependent
-    LLMClient = None  # type: ignore[assignment]
+    LLMClient = None  # type: ignore[misc,assignment]
 
 
 def _c01(x: Any) -> float:
@@ -58,7 +59,7 @@ class CodeQualityMetric(BaseMetric):
     def __init__(self, weight: float = 0.20, use_llm: bool = True) -> None:
         super().__init__(name="CodeQuality", weight=weight)
         self._use_llm = use_llm
-        self._llm = LLMClient() if LLMClient else None
+        self._llm = LLMClient() if LLMClient is not None else None
         self._blend = _Blend()
 
     # ---------- public ----------
@@ -437,6 +438,8 @@ class CodeQualityMetric(BaseMetric):
             raise RuntimeError(getattr(res, "error", "LLM error"))
 
         def g(key: str) -> float:
+            if res.data is None:
+                return 0.0
             return _c01(res.data.get(key, 0.0))
 
         parts = {

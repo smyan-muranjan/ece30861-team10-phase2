@@ -11,8 +11,9 @@ from dulwich import porcelain
 from dulwich.client import get_transport_and_path_from_url
 from dulwich.errors import NotGitRepository
 
+from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
-from repo_context import RepoContext
 
 
 def _clamp01(x: float) -> float:
@@ -20,7 +21,8 @@ def _clamp01(x: float) -> float:
 
 
 _LFS_PTR_RE = re.compile(
-    r"^\s*version\s+https?://git-lfs\.github\.com/spec/v1\s*$|^\s*oid\s+sha256:[0-9a-f]{64}\s*$|^\s*size\s+(\d+)\s*$",
+    r"^\s*version\s+https?://git-lfs\.github\.com/spec/v1\s*$|"
+    r"^\s*oid\s+sha256:[0-9a-f]{64}\s*$|^\s*size\s+(\d+)\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
 

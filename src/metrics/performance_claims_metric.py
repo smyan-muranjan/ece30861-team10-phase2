@@ -3,6 +3,7 @@ Performance Claims Metric for evaluating verification of performance claims.
 """
 
 from __future__ import annotations
+
 import re
 from typing import Any, Dict, Iterable
 
@@ -177,8 +178,10 @@ class PerformanceClaimsMetric(BaseMetric):
             for b in benchmarks:
                 if isinstance(b, dict) and "score" in b:
                     try:
-                        float(b.get("score"))
-                        numeric += 1
+                        score_val = b.get("score")
+                        if score_val is not None:
+                            float(score_val)
+                            numeric += 1
                     except Exception:
                         pass
             if numeric:

@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from typing import Any, Dict, Tuple
 
-from api.llm_client import LLMClient
+from src.api.llm_client import LLMClient
+
 from .base_metric import BaseMetric
 
 
@@ -216,6 +217,8 @@ class RampUpTimeMetric(BaseMetric):
 
         def g(key: str) -> float:
             try:
+                if res.data is None:
+                    return 0.0
                 return self._clip01(float(res.data.get(key, 0.0)))
             except Exception:
                 return 0.0

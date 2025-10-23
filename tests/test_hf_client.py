@@ -1,71 +1,116 @@
+"""
+Comprehensive unit tests for hf_client.py aligned with the refactored client
+(no token handling, public endpoints only).
+"""
+
+import os
+import sys
+from unittest.mock import Mock, patch
+
+import pytest
+
+# Add src to path for imports
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+
+from src.api.hf_client import (GitHubMatcher, HFClient,  # noqa: E402
+                               HFFileInfo, _create_session,
+                               _normalize_card_data, _retry,
+                               _TimeoutHTTPAdapter)
+
+
 def test_hfclient_parse_tree_html_and_resolve_url():
-    from src.api.hf_client import HFClient
+    """Test HFClient _parse_tree_html and _resolve_url methods."""
+    from src.api import hf_client as hfc
+    
     client = HFClient()
     # Patch _text_get to return HTML with two files
-    import re
     html = '/id/blob/main/foo.py" /id/blob/main/bar.txt"'
-    from src.api import hf_client as hfc
     hfc._text_get = lambda session, url: html
     out = client._parse_tree_html("id", revision="main")
     paths = [f.path for f in out]
     assert "foo.py" in paths and "bar.txt" in paths
+    
     # _resolve_url
-    url = client._resolve_url("id", "foo.py", revision="main", repo_type="model")
+    url = client._resolve_url("id", "foo.py", revision="main",
+                              repo_type="model")
     assert url.endswith("/main/foo.py")
 
+
 def test_hfclient_get_readme_and_model_index_json_fallbacks():
-    from src.api.hf_client import HFClient
+    """Test HFClient get_readme and get_model_index_json fallback behavior."""
+    from src.api import hf_client as hfc
+    
     client = HFClient()
     # Patch _text_get to return None for all
-    from src.api import hf_client as hfc
     hfc._text_get = lambda session, url: None
     assert client.get_readme("id") is None
+    
     # Patch _json_get to return None for all
     hfc._json_get = lambda session, url: None
     assert client.get_model_index_json("id") is None
 
+
 def test_hfclient_list_model_files_html_fallback():
-    from src.api.hf_client import HFClient, HFFileInfo
+    """Test HFClient list_model_files HTML fallback behavior."""
     client = HFClient()
     client._api_model_json = lambda hf_id: None
     client._api_tree_json = lambda base, revision="main": None
     client.api = None
-    client._parse_tree_html = lambda base, revision="main": [HFFileInfo(path="foo.py", size=None)]
+    client._parse_tree_html = lambda base, revision="main": [
+        HFFileInfo(path="foo.py", size=None)
+    ]
     out = client.list_model_files("id")
     assert out and out[0].path == "foo.py"
+
+
 def test_hfclient_fill_missing_sizes_and_head_size():
-    from src.api.hf_client import HFClient, HFFileInfo
+    """Test HFClient _fill_missing_sizes and _head_size methods."""
     client = HFClient()
     # Patch _head_size to return a value for .bin, None for .txt
     client._head_size = lambda url: 123 if url.endswith(".bin") else None
-    files = [HFFileInfo(path="a.bin", size=None), HFFileInfo(path="b.txt", size=None)]
-    out = client._fill_missing_sizes("id", files, repo_type="model", revision="main")
+    files = [
+        HFFileInfo(path="a.bin", size=None),
+        HFFileInfo(path="b.txt", size=None)
+    ]
+    out = client._fill_missing_sizes("id", files, repo_type="model",
+                                     revision="main")
     assert out[0].size == 123
     assert out[1].size is None
 
+
 def test_hfclient_head_size_error():
-    from src.api.hf_client import HFClient
+    """Test HFClient _head_size error handling."""
     client = HFClient()
+    
     # Patch _session.head to raise
     class Dummy:
-        def head(self, *a, **k): raise Exception("fail")
+        """Mock session class that raises exception."""
+        
+        def head(self, *a, **k):
+            """Mock head method that raises exception."""
+            raise Exception("fail")
+    
     client._session = Dummy()
     assert client._head_size("url") is None
 
-def test_hfclient_list_files_html_fallback(monkeypatch):
-    from src.api.hf_client import HFClient, HFFileInfo
+
+def test_hfclient_list_files_html_fallback():
+    """Test HFClient list_files HTML fallback behavior."""
     client = HFClient()
     # Patch _api_model_json and _api_tree_json to return None
     client._api_model_json = lambda hf_id: None
     client._api_tree_json = lambda base, revision="main": None
     client.api = None
     # Patch _parse_tree_html to return a file
-    client._parse_tree_html = lambda base, revision="main": [HFFileInfo(path="foo.py", size=None)]
+    client._parse_tree_html = lambda base, revision="main": [
+        HFFileInfo(path="foo.py", size=None)
+    ]
     out = client.list_files("id")
     assert out and out[0].path == "foo.py"
 
+
 def test_hfclient_get_model_info_and_dataset_info_fallback():
-    from src.api.hf_client import HFClient
+    """Test HFClient get_model_info and get_dataset_info fallback behavior."""
     client = HFClient()
     client._api_model_json = lambda hf_id: None
     client.api = None
@@ -73,27 +118,6 @@ def test_hfclient_get_model_info_and_dataset_info_fallback():
     assert info.hf_id == "id"
     info2 = client.get_dataset_info("id")
     assert info2.hf_id == "id"
-"""
-Comprehensive unit tests for hf_client.py aligned with the refactored client
-(no token handling, public endpoints only).
-"""
-
-import pytest
-import sys
-import os
-from unittest.mock import patch, Mock
-
-# Add src to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-
-from src.api.hf_client import (  # noqa: E402
-    HFClient,
-    _create_session,
-    _TimeoutHTTPAdapter,
-    _normalize_card_data,
-    _retry,
-    GitHubMatcher
-)
 
 
 class TestHFClientHelpers:
@@ -136,12 +160,14 @@ class TestHFClientHelpers:
 
         mock_obj = MockObj()
         result = _normalize_card_data(mock_obj)
-        # Should return empty dict when object can't be converted via known APIs
+        # Should return empty dict when object can't be converted via
+        # known APIs
         assert result == {}
 
     def test_create_session_function(self):
-        """Test _create_session function creates session with timeout adapter."""
-        with patch('src.api.hf_client.requests.Session') as mock_session_class:
+        """Test _create_session function creates session with adapter."""
+        session_path = 'src.api.hf_client.requests.Session'
+        with patch(session_path) as mock_session_class:
             mock_session = Mock()
             mock_session_class.return_value = mock_session
 
@@ -169,7 +195,14 @@ class TestHFClientHelpers:
             result = adapter.send(mock_request)
 
             # Should use adapter's timeout when none provided in kwargs
-            mock_send.assert_called_once_with(mock_request, timeout=10)
+            mock_send.assert_called_once_with(
+                mock_request, 
+                stream=False, 
+                timeout=10, 
+                verify=True, 
+                cert=None, 
+                proxies=None
+            )
             assert result == mock_response
 
     def test_retry_decorator_success(self):
@@ -314,7 +347,9 @@ class TestHFClientMethods:
         # Mock api to raise AttributeError for get_paths_info
         mock_api = Mock()
         mock_api.list_repo_files.return_value = ['file1.txt', 'file2.py']
-        mock_api.get_paths_info.side_effect = AttributeError("Missing attribute")
+        mock_api.get_paths_info.side_effect = AttributeError(
+            "Missing attribute"
+        )
 
         with patch.object(self.client, 'api', mock_api):
             result = self.client.list_files("test-model")
@@ -342,16 +377,22 @@ class TestHFClientMethods:
         mock_info.gated = False
         mock_info.private = False
 
-        mock_info.datasetId = "test-dataset"  # Ensure fallback logic sets correct hf_id
+        # Ensure fallback logic sets correct hf_id
+        mock_info.datasetId = "test-dataset"
         mock_api.dataset_info.return_value = mock_info
 
         # Patch _api_dataset_json to return None so the fallback path is used
         with patch.object(self.client, 'api', mock_api):
-            with patch.object(self.client, '_api_dataset_json', return_value=None):
+            dataset_patch = patch.object(self.client, '_api_dataset_json',
+                                         return_value=None)
+            with dataset_patch:
                 result = self.client.get_dataset_info("test-dataset")
-                mock_api.dataset_info.assert_called_once_with("test-dataset")
+                mock_api.dataset_info.assert_called_once_with(
+                    "test-dataset"
+                )
                 assert getattr(result, 'hf_id', None) == "test-dataset"
-                assert getattr(result, 'card_data', None) == {"license": "apache-2.0"}
+                card_data = {"license": "apache-2.0"}
+                assert getattr(result, 'card_data', None) == card_data
                 assert getattr(result, 'tags', None) == ["dataset"]
                 assert getattr(result, 'likes', None) == 50
                 assert getattr(result, 'downloads_30d', None) == 1000
@@ -387,7 +428,9 @@ class TestHFClientMethods:
         Also: https://github.com/another/project
         """
 
-        with patch.object(self.client, 'get_readme', return_value=readme_content):
+        readme_patch = patch.object(self.client, 'get_readme',
+                                    return_value=readme_content)
+        with readme_patch:
             urls = self.client.get_github_urls("test-model")
 
             assert len(urls) >= 1  # At least one URL should be found

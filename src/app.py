@@ -1,26 +1,22 @@
 #!/usr/bin/env python3
+import json
 import logging
+import math
 import os
 import platform
 import stat
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Literal
-import math
+from typing import Dict, Literal, Optional
 
-import db
-from handlers import (
-    build_code_context,
-    build_dataset_context,
-    build_model_context,
-)
-from metric_eval import MetricEval, init_metrics, init_weights
-from net_scorer import _emit_ndjson
-from repo_context import RepoContext
-from url_router import UrlRouter, UrlType
-import json
-from typing import Optional
+from src import db
+from src.handlers import (build_code_context, build_dataset_context,
+                          build_model_context)
+from src.metric_eval import MetricEval, init_metrics, init_weights
+from src.net_scorer import _emit_ndjson
+from src.repo_context import RepoContext
+from src.url_router import UrlRouter, UrlType
 
 Category = Literal["MODEL", "DATASET", "CODE"]
 
@@ -43,24 +39,9 @@ def require_github_token(env_var: str = "GITHUB_TOKEN") -> str:
     return token
 
 
-def require_github_token(env_var: str = "GITHUB_TOKEN") -> str:
-    """
-    Minimal, autograder-friendly GitHub token check:
-      - must be set
-      - must NOT contain the substring 'invalid' (case-insensitive)
-    Exits(1) on failure. Returns token on success.
-    """
-    token = os.environ.get(env_var)
-    if not token:
-        print(f"ERROR: {env_var} not set; refusing to run.", file=sys.stderr)
-        sys.exit(1)
-    if "invalid" in token.lower():
-        print(f"ERROR: {env_var} appears invalid.", file=sys.stderr)
-        sys.exit(1)
-    return token
-
-
-def validate_log_file_env(log_env: str = "LOG_FILE", level_env: str = "LOG_LEVEL") -> str:
+def validate_log_file_env(
+    log_env: str = "LOG_FILE", level_env: str = "LOG_LEVEL"
+) -> str:
     """
     Logging policy:
       - If LOG_LEVEL <= 0 (default 0): logging disabled; LOG_FILE is optional and ignored.
@@ -278,8 +259,11 @@ def _evaluate_and_persist(
 
     def _to_01(x: object) -> float:
         try:
-            v = float(x)
-        except Exception:
+            if x is None:
+                return 0.0
+            # mypy needs explicit type checking for object conversion
+            v = float(x)  # type: ignore[arg-type]
+        except (ValueError, TypeError):
             return 0.0
         if not math.isfinite(v) or v < 0.0:
             return 0.0
@@ -293,7 +277,10 @@ def _evaluate_and_persist(
     lats_ms: Dict[str, int] = {name: int(ms) for name, ms in durations.items()}
 
     for name in sorted(scores.keys()):
-        logging.info("[METRIC] id=%s %s=%.3f (%d ms)", rid, name, scores[name], lats_ms.get(name, 1))
+        logging.info(
+            "[METRIC] id=%s %s=%.3f (%d ms)", 
+            rid, name, scores[name], lats_ms.get(name, 1)
+        )
 
     net = _to_01(evaluator.aggregateScores(scores))
     net_lat = max(1, int((time.perf_counter_ns() - eval_t0) // 1_000_000))
@@ -344,6 +331,7 @@ def _evaluate_and_persist(
         _emit_ndjson(ctx, category, scores, net, lats_ms, net_lat)
 
     logging.info("eval done: id=%s metrics=%d", rid, len(scores))
+
 
 def _canon_for(ctx: RepoContext, category: Category) -> str:
     if category == "MODEL":

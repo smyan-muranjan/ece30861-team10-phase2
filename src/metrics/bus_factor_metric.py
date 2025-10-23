@@ -4,6 +4,7 @@ More generous: blends dominance (fairness) with team size, and applies a floor f
 """
 
 from __future__ import annotations
+
 from .base_metric import BaseMetric
 
 

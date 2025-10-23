@@ -1,12 +1,14 @@
-import pytest
+from unittest.mock import MagicMock, patch
+
 from src.api.llm_client import LLMClient
-from unittest.mock import patch, MagicMock
+
 
 def test_llmclient_init(monkeypatch):
     with patch("src.api.llm_client.requests.Session") as mock_session:
         mock_session.return_value = MagicMock()
         client = LLMClient()
         assert client is not None
+
 
 def test_llmclient_completion(monkeypatch):
     with patch("src.api.llm_client.requests.Session") as mock_session:

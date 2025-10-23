@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple, List
+from typing import Any, Dict, List, Optional, Tuple
 
-from repo_context import RepoContext
+from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 try:
-    from api.llm_client import LLMClient
+    from src.api.llm_client import LLMClient
 except Exception:
-    LLMClient = None  # type: ignore[assignment]
+    LLMClient = None  # type: ignore[misc,assignment]
 
 
 def _c01(x: Any) -> float:
@@ -51,7 +52,7 @@ class DatasetQualityMetric(BaseMetric):
     def __init__(self, weight: float = 0.15, use_llm: bool = True) -> None:
         super().__init__(name="DatasetQuality", weight=weight)
         self._use_llm = use_llm
-        self._llm = LLMClient() if LLMClient else None
+        self._llm = LLMClient() if LLMClient is not None else None
         self._hw = HeuristicWeights()
         self._blend = LLMBlend()
 

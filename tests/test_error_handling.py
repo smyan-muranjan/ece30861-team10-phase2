@@ -6,13 +6,14 @@ and other error scenarios with proper logging, exit codes,
 and stderr message handling.
 """
 
-import pytest
-import sys
-import os
 import logging
+import os
 import subprocess
-from unittest.mock import patch, MagicMock
+import sys
 from io import StringIO
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
@@ -361,8 +362,8 @@ class TestAPIClientErrorHandling:
         # Import all modules here to avoid repeated imports in each test
         global HFClient, GHClient, LLMClient, _retry, normalize_and_verify_github
         try:
-            from api.hf_client import HFClient, _retry
             from api.gh_client import GHClient, normalize_and_verify_github
+            from api.hf_client import HFClient, _retry
             from api.llm_client import LLMClient
         except ImportError:
             # Handle import errors gracefully for testing
