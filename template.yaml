@@ -32,11 +32,8 @@ Resources:
           Type: Api
           Properties:
             RestApiId: !Ref Ece461Api
-            OperationId: GetTracks
-            #
-            # Path and Method have been REMOVED.
-            # OperationId is all that's needed.
-            #
+            Path: /tracks
+            Method: get
 
 # --- Add all your other functions below this line ---
 # Example for your 'DELETE /reset' endpoint:
