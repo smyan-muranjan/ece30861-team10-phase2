@@ -1,42 +1,96 @@
-name: Deploy endpoints to AWS
+name: Deploy ECE 461 API
 
 on:
+  # Trigger for production deployment
   push:
     branches:
-      - main  # Run this workflow on every push to the 'main' branch
+      - main
+
+  # Trigger for preview deployments
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches:
+      - main
 
 jobs:
-  deploy:
+  # JOB 1: Deploy to Production (only on merge to main)
+  deploy-production:
+    # Only run this job on a direct push to 'main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
       - name: Set up AWS SAM CLI
         uses: aws-actions/setup-sam@v2
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-
       - name: SAM Build
-        # This command packages your code
         run: sam build
-
-      - name: SAM Deploy
-        # This command creates/updates your resources in AWS
+      - name: SAM Deploy to Production
         run: |
           sam deploy \
             --no-confirm-changeset \
             --no-fail-on-empty-changeset \
-            --stack-name ece461-projects-api \
+            --stack-name ece461-project-api \
             --s3-bucket ece461-sam-artifacts-smyan-muranjan \
-            --capabilities CAPABILITY_IAM
+            --capabilities CAPABILITY_IAM \
+            --tags project=ece461-production
+
+  # JOB 2: Deploy a temporary stack when a PR is opened or updated
+  deploy-preview:
+    # Only run this job on a PR event that ISN'T a close event
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up AWS SAM CLI
+        uses: aws-actions/setup-sam@v2
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+      - name: SAM Build
+        run: sam build
+      - name: SAM Deploy Preview
+        run: |
+          STACK_NAME="ece461-pr-${{ github.event.number }}"
+          sam deploy \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --stack-name $STACK_NAME \
+            --s3-bucket ece461-sam-artifacts-smyan-muranjan \
+            --capabilities CAPABILITY_IAM \
+            --tags project=ece461-preview
+
+  # JOB 3: Destroy the temporary stack when a PR is closed or merged
+  destroy-preview:
+    # Only run this job on a PR event that IS a close event
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+      - name: Delete Preview Stack
+        uses: aws-actions/aws-cloudformation-delete-stack@v1
+        with:
+          stack-name: "ece461-pr-${{ github.event.number }}"
