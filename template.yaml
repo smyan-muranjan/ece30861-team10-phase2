@@ -40,6 +40,8 @@ Resources:
             # This links the function to the 'operationId: GetTracks'
             # that you just added to your spec file.
             OperationId: GetTracks
+            Path: /tracks
+            Method: get
 
 # --- Add all your other functions below this line ---
 # Example for your 'DELETE /reset' endpoint:
