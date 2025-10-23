@@ -3,18 +3,17 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: ECE 461 Project API
 
-# This new section adds a parameter
 Parameters:
   # This parameter will hold the ID of an existing API Gateway
-  # We give it a default value of 'NONE'
   ExistingApiId:
     Type: String
     Default: 'NONE'
 
-# This new section checks if an ExistingApiId was provided
 Conditions:
-  # 'CreateNewApi' will be 'true' ONLY IF ExistingApiId is 'NONE'
+  # 'CreateNewApi' will be 'true' ONLY IF ExistingApiId is 'NONE' (for previews)
   CreateNewApi: !Equals [!Ref ExistingApiId, 'NONE']
+  # 'UseExistingApi' will be 'true' ONLY IF ExistingApiId is NOT 'NONE' (for production)
+  UseExistingApi: !Not [!Equals [!Ref ExistingApiId, 'NONE']]
 
 # Global settings for all functions in this template
 Globals:
@@ -23,30 +22,58 @@ Globals:
     Timeout: 10
     MemorySize: 128
     Handler: app.lambda_handler 
+    CodeUri: lambdas/getTracks/ # <-- This now applies to all functions
 
 Resources:
-  # 1. The API Gateway "Front Door" (Now created CONDITIONALLY)
+  # 1. The API Gateway "Front Door" (Conditionally created for previews)
   Ece461Api:
     Type: AWS::Serverless::Api
     Condition: CreateNewApi # <-- Only create if condition is true
     Properties:
       StageName: dev 
 
-  # 2. The Lambda Function "Back-end Logic"
-  GetTracksFunction:
+  # 2. Lambda Function for PREVIEW deployments
+  GetTracksFunctionPreview:
     Type: AWS::Serverless::Function 
+    Condition: CreateNewApi # <-- Only create this resource for previews
     Properties:
-      CodeUri: functions/getTracks/ 
-      Description: Handles the GET /tracks endpoint
+      Description: Handles the GET /tracks endpoint for a PR preview
       Events:
         ApiEvent:
           Type: Api
           Properties:
-            # This is the key change:
-            # If CreateNewApi is true, use the new API we're making
-            # Otherwise, use the ExistingApiId that was passed in
-            RestApiId: !If [CreateNewApi, !Ref Ece461Api, !Ref ExistingApiId]
+            # This is now a simple, valid reference for 'sam build'
+            RestApiId: !Ref Ece461Api
             Path: /tracks
             Method: GET
 
-# --- Add your other functions below this line in the same way ---
+  # 3. Lambda Function for PRODUCTION deployment
+  GetTracksFunctionProduction:
+    Type: AWS::Serverless::Function 
+    Condition: UseExistingApi # <-- Only create this resource for production
+    Properties:
+      Description: Handles the GET /tracks endpoint for production
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            # This is also a simple, valid reference for 'sam build'
+            RestApiId: !Ref ExistingApiId
+            Path: /tracks
+            Method: GET
+
+# --- Add your other function pairs (Preview/Production) below ---
+
+
+# This section makes it easy to find your API's URL after deployment
+Outputs:
+  ApiUrl:
+    Description: "The invoke URL for your API's 'dev' stage"
+    # This output will show the new API URL if we made one
+    Condition: CreateNewApi 
+    Value: !Sub "https://${Ece461Api}.execute-api.${AWS::Region}.amazonaws.com/dev"
+  ProductionApiId:
+    Description: "The ID of the existing production API"
+    # This output will just confirm the ID we used for production
+    Condition: UseExistingApi
+    Value: !Ref ExistingApiId
