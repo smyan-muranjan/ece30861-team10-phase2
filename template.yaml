@@ -27,6 +27,13 @@ Resources:
       # Make sure this 'lambdas' path is correct
       CodeUri: lambdas/getTracks/ 
       Description: Handles the GET /tracks endpoint
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Ece461Api
+            Path: /tracks
+            Method: get
 
 # --- Add all your other functions below this line ---
 # Example for your 'DELETE /reset' endpoint:
