@@ -3,42 +3,50 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: ECE 461 Project API
 
+# This new section adds a parameter
+Parameters:
+  # This parameter will hold the ID of an existing API Gateway
+  # We give it a default value of 'NONE'
+  ExistingApiId:
+    Type: String
+    Default: 'NONE'
+
+# This new section checks if an ExistingApiId was provided
+Conditions:
+  # 'CreateNewApi' will be 'true' ONLY IF ExistingApiId is 'NONE'
+  CreateNewApi: !Equals [!Ref ExistingApiId, 'NONE']
+
 # Global settings for all functions in this template
 Globals:
   Function:
     Runtime: python3.12
     Timeout: 10
     MemorySize: 128
-    # This points to the handler function inside your app.py file
     Handler: app.lambda_handler 
 
 Resources:
-  # 1. The API Gateway "Front Door"
+  # 1. The API Gateway "Front Door" (Now created CONDITIONALLY)
   Ece461Api:
     Type: AWS::Serverless::Api
+    Condition: CreateNewApi # <-- Only create if condition is true
     Properties:
-      StageName: dev # This creates a deployment stage named 'dev'
+      StageName: dev 
 
   # 2. The Lambda Function "Back-end Logic"
   GetTracksFunction:
     Type: AWS::Serverless::Function 
     Properties:
-      # This points to the folder with your code
-      CodeUri: lambdas/getTracks/ 
+      CodeUri: functions/getTracks/ 
       Description: Handles the GET /tracks endpoint
-      # This connects the function to the API Gateway
       Events:
         ApiEvent:
           Type: Api
           Properties:
-            # Links to the API Gateway we defined above
-            RestApiId: !Ref Ece461Api
-            # The path and method for this endpoint
+            # This is the key change:
+            # If CreateNewApi is true, use the new API we're making
+            # Otherwise, use the ExistingApiId that was passed in
+            RestApiId: !If [CreateNewApi, !Ref Ece461Api, !Ref ExistingApiId]
             Path: /tracks
             Method: GET
 
-# This section makes it easy to find your API's URL after deployment
-Outputs:
-  ApiUrl:
-    Description: "The invoke URL for your API's 'dev' stage"
-    Value: !Sub "https://${Ece461Api}.execute-api.${AWS::Region}.amazonaws.com/dev"
+# --- Add your other functions below this line in the same way ---

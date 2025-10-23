@@ -43,7 +43,8 @@ jobs:
             --stack-name ece461-project-api \
             --s3-bucket ece461-sam-artifacts-smyan-muranjan \
             --capabilities CAPABILITY_IAM \
-            --tags project=ece461-production
+            --tags project=ece461-production \
+            --parameter-overrides ExistingApiId=dpa7wcujy1
 
   # JOB 2: Deploy a temporary stack when a PR is opened or updated
   deploy-preview:
