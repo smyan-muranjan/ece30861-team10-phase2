@@ -619,6 +619,7 @@ class TestAPIClientBasicFunctionality:
     def test_api_client_timeout_simulation(self):
         """Test timeout handling simulation."""
         import time
+        import sys
 
         def simulate_api_call_with_timeout(timeout_seconds=0.01):
             """Simulate an API call that might timeout."""
@@ -630,8 +631,11 @@ class TestAPIClientBasicFunctionality:
                 raise TimeoutError("Request timed out")
             return "success"
 
-        # Test successful call
-        result = simulate_api_call_with_timeout(0.001)
+        # Test successful call with reasonable timeout (Windows has poor sleep precision)
+        if sys.platform == 'win32':
+            result = simulate_api_call_with_timeout(0.01)
+        else:
+            result = simulate_api_call_with_timeout(0.001)
         assert result == "success"
 
     def test_api_error_categorization(self):

@@ -1,5 +1,5 @@
 /*
-  PLACEHOLDER FRONTEND JS - NOT PRODUCTION READY
+  PLACEHOLDER FRONTEND JS!!!!
   
   This JavaScript file makes API calls to placeholder Flask endpoints.
   When deploying to AWS, change:

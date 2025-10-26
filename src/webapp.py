@@ -41,32 +41,12 @@ This entire file will be REPLACED when deploying to AWS:
    - Add structured logging for debugging
    - Set up log retention policies
 
-EXAMPLE Lambda Function Structure:
------------------------------------
-def lambda_handler(event, context):
-    # Extract data from API Gateway event
-    body = json.loads(event.get('body', '{}'))
-    
-    # Connect to DynamoDB (not in-memory list!)
-    dynamodb = boto3.resource('dynamodb')
-    table = dynamodb.Table('models')
-    
-    # Perform operation
-    response = table.scan()  # or put, get, query, etc.
-    
-    # Return API Gateway response
-    return {
-        'statusCode': 200,
-        'body': json.dumps(response),
-        'headers': {'Content-Type': 'application/json'}
-    }
 """
 from datetime import datetime
 from flask import Flask, jsonify, render_template, request
 
 # init flask app
 # Point Flask to the root directory for templates and static files
-import os
 from pathlib import Path
 
 # Get the project root directory (parent of src)
@@ -75,7 +55,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 app = Flask(__name__, 
     template_folder=str(PROJECT_ROOT / 'templates'),
     static_folder=str(PROJECT_ROOT / 'static')
-)
+            )
 
 # placeholder data
 PLACEHOLDER_MODELS = [
@@ -116,6 +96,7 @@ PLACEHOLDER_MODELS = [
         "code_quality": 0.9
     }
 ]
+
 
 # placeholder metrics
 def get_health_metrics():
@@ -329,7 +310,6 @@ def api_lineage(model_id):
 def api_license_check():
     """Check license compatibility."""
     model_id = request.args.get('model', None)
-    github_url = request.args.get('github_url', None)
     
     if not model_id:
         return jsonify({"error": "model parameter required"}), 400
@@ -358,4 +338,3 @@ def api_reset():
 
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
-
