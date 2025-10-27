@@ -43,11 +43,11 @@ This entire file will be REPLACED when deploying to AWS:
 
 """
 from datetime import datetime
-from flask import Flask, jsonify, render_template, request
-
 # init flask app
 # Point Flask to the root directory for templates and static files
 from pathlib import Path
+
+from flask import Flask, jsonify, render_template, request
 
 # Get the project root directory (parent of src)
 PROJECT_ROOT = Path(__file__).parent.parent

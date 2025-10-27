@@ -618,8 +618,8 @@ class TestAPIClientBasicFunctionality:
 
     def test_api_client_timeout_simulation(self):
         """Test timeout handling simulation."""
-        import time
         import sys
+        import time
 
         def simulate_api_call_with_timeout(timeout_seconds=0.01):
             """Simulate an API call that might timeout."""
