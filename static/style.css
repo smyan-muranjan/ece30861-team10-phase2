@@ -1,9 +1,3 @@
-/*
-TODO:
-  1. Ensure media queries work on all devices
-  2. Test with actual Lambda-generated content
-*/
-
 /* Reset and base styles */
 * {
     margin: 0;
