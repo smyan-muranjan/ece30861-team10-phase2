@@ -294,8 +294,10 @@ def api_search():
 
     results = []
     for pkg in PLACEHOLDER_MODELS:
-        if query and str(query).lower() in pkg["name"].lower():
-            results.append(pkg)
+        if query:
+            search_query = str(query).lower()
+            if search_query in str(pkg["name"]).lower():
+                results.append(pkg)
         elif model and pkg["id"] == model:
             results.append(pkg)
 
