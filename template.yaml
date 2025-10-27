@@ -1,0 +1,46 @@
+# This is an AWS Serverless Application Model (SAM) template
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: ECE 461 Project API (from OpenAPI spec)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 10
+    MemorySize: 128
+    Handler: app.lambda_handler 
+    
+Resources:
+  # 2. The Lambda Function
+  GetTracksFunction:
+    Type: AWS::Serverless::Function 
+    Properties:
+      # Make sure this 'lambdas' path is correct
+      CodeUri: lambdas/getTracks/ 
+      Description: Handles the GET /tracks endpoint
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /tracks
+            Method: get
+
+# --- Add all your other functions below this line ---
+# Example for your 'DELETE /reset' endpoint:
+#
+# ResetFunction:
+#   Type: AWS::Serverless::Function
+#   Properties:
+#     CodeUri: lambdas/reset/
+#     Description: Resets the registry
+#     Events:
+#       ApiEvent:
+#         Type: Api
+#         Properties:
+#           RestApiId: !Ref Ece461Api
+#           OperationId: RegistryReset
+
+Outputs:
+  ApiUrl:
+    Description: "The invoke URL for your API's 'Prod' stage"
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/"
