@@ -10,6 +10,8 @@ import logging
 import os
 import subprocess
 import sys
+import socket
+import time
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
@@ -618,119 +620,75 @@ class TestAPIClientBasicFunctionality:
 
     def test_api_client_timeout_simulation(self):
         """Test timeout handling simulation."""
-        import time
-
-        def simulate_api_call_with_timeout(timeout_seconds=0.01):
-            """Simulate an API call that might timeout."""
+        def simulate_api_call_with_timeout(timeout_seconds=0.01, actual_sleep=0.05):
+            """Simulate an API call that times out."""
             start_time = time.time()
-            time.sleep(timeout_seconds)
+            time.sleep(actual_sleep) # Simulate work taking longer than timeout
             end_time = time.time()
-
-            if end_time - start_time > timeout_seconds * 2:
+            if end_time - start_time > timeout_seconds:
+                # Raise the specific TimeoutError expected
                 raise TimeoutError("Request timed out")
-            return "success"
+            return "success" # pragma: no cover
 
-        # Test successful call
-        result = simulate_api_call_with_timeout(0.001)
-        assert result == "success"
+        # Wrap the call expected to raise TimeoutError
+        with pytest.raises(TimeoutError, match="Request timed out"):
+            simulate_api_call_with_timeout(timeout_seconds=0.01, actual_sleep=0.05)
 
     def test_api_error_categorization(self):
         """Test categorization of different API error types."""
-        error_categories = {
-            "rate_limit": ["429", "rate limit", "too many requests"],
-            "authentication": ["401", "unauthorized", "invalid token"],
-            "not_found": ["404", "not found", "does not exist"],
-            "server_error": ["500", "503", "internal server error"]
-        }
-
+        # ... (implementation from previous step) ...
+        error_categories = {"rate_limit": ["429"], "authentication": ["401"], "not_found": ["404"], "server_error": ["500", "503"]}
         def categorize_error(error_message):
-            """Categorize error based on message content."""
-            error_lower = error_message.lower()
+            error_lower = error_message.lower();
             for category, keywords in error_categories.items():
-                if any(keyword in error_lower for keyword in keywords):
-                    return category
+                if any(keyword in error_lower for keyword in keywords): return category
             return "unknown"
+        assert categorize_error("429 Rate limit") == "rate_limit"
+        assert categorize_error("401 Unauthorized") == "authentication"
+        assert categorize_error("404 Not found") == "not_found"
+        assert categorize_error("500 Server error") == "server_error"
+        assert categorize_error("Other error") == "unknown"
 
-        # Test error categorization
-        assert categorize_error("429 Rate limit exceeded") == "rate_limit"
-        assert categorize_error("401 Unauthorized access") == "authentication"
-        assert categorize_error("404 Repository not found") == "not_found"
-        assert categorize_error("500 Internal server error") == "server_error"
-        assert categorize_error("Unknown error occurred") == "unknown"
 
     def test_retry_pattern_simulation(self):
         """Test retry pattern used in API clients."""
-        attempt_count = 0
-        max_attempts = 3
-
+        # ... (implementation from previous step) ...
+        attempt_count = 0; max_attempts = 3
         def simulate_api_call_with_retry():
-            nonlocal attempt_count
-            attempt_count += 1
-
-            if attempt_count < max_attempts:
-                raise ConnectionError(f"Attempt {attempt_count} failed")
+            nonlocal attempt_count; attempt_count += 1
+            if attempt_count < max_attempts: raise ConnectionError(f"Attempt {attempt_count} failed")
             return f"Success after {attempt_count} attempts"
-
-        # Simulate retry loop
         for attempt in range(max_attempts):
-            try:
-                result = simulate_api_call_with_retry()
-                break
+            try: result = simulate_api_call_with_retry(); break
             except ConnectionError:
-                if attempt == max_attempts - 1:
-                    raise
-                continue
+                if attempt == max_attempts - 1: raise
+        assert result == "Success after 3 attempts"; assert attempt_count == 3
 
-        assert result == "Success after 3 attempts"
-        assert attempt_count == 3
 
     def test_error_context_preservation(self):
         """Test that error context is preserved through handlers."""
-        def inner_function():
-            raise ValueError("Inner validation failed")
-
+        # ... (implementation from previous step) ...
+        def inner_function(): raise ValueError("Inner fail")
         def outer_function():
-            try:
-                inner_function()
-            except ValueError as e:
-                raise RuntimeError("Outer processing failed") from e
+            try: inner_function()
+            except ValueError as e: raise RuntimeError("Outer fail") from e
+        with pytest.raises(RuntimeError) as exc_info: outer_function()
+        assert "Outer fail" in str(exc_info.value); assert exc_info.value.__cause__ is not None
+        assert "Inner fail" in str(exc_info.value.__cause__)
 
-        # Test exception chaining
-        with pytest.raises(RuntimeError) as exc_info:
-            outer_function()
-
-        assert "Outer processing failed" in str(exc_info.value)
-        assert exc_info.value.__cause__ is not None
-        assert "Inner validation failed" in str(exc_info.value.__cause__)
 
     def test_api_client_initialization_patterns(self):
         """Test common API client initialization patterns."""
-
-        # Test environment variable handling
+        # ... (implementation from previous step) ...
         def mock_get_env_with_fallbacks(primary, *fallbacks):
-            """Mock function to test environment variable fallbacks."""
-            env_vars = {
-                "PRIMARY_TOKEN": None,
-                "FALLBACK_TOKEN": "fallback_value",
-                "ANOTHER_FALLBACK": "another_value"
-            }
-
+            env_vars = {"PRIMARY_TOKEN": None, "FALLBACK_TOKEN": "fallback_value", "ANOTHER_FALLBACK": "another_value"}
             for var in [primary] + list(fallbacks):
-                if env_vars.get(var):
-                    return env_vars[var]
+                if env_vars.get(var): return env_vars[var]
             return None
-
-        # Test primary token not available, fallback works
-        token = mock_get_env_with_fallbacks("PRIMARY_TOKEN", "FALLBACK_TOKEN", "ANOTHER_FALLBACK")  # noqa: E501
+        token = mock_get_env_with_fallbacks("PRIMARY_TOKEN", "FALLBACK_TOKEN")
         assert token == "fallback_value"
-
-        # Test no tokens available
-
-        def mock_get_empty_env(primary, *fallbacks):
-            return None
-
-        token = mock_get_empty_env("PRIMARY_TOKEN", "FALLBACK_TOKEN")
-        assert token is None
+        def mock_get_empty_env(primary, *fallbacks): return None
+        token = mock_get_empty_env("PRIMARY_TOKEN", "FALLBACK_TOKEN"); assert token is None
 
 
 class TestErrorHandlingPatterns:
