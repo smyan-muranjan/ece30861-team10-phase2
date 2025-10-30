@@ -11,28 +11,39 @@ import platform
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
 
-try:
-    from . import db  # type: ignore[no-redef]
-    from .handlers import (  # type: ignore[no-redef]
+if TYPE_CHECKING:
+    from . import db  # type: ignore[attr-defined]
+    from .handlers import (  # type: ignore[attr-defined]
         build_code_context,
         build_dataset_context,
         build_model_context,
     )
-    from .metric_eval import MetricEval, init_metrics, init_weights  # type: ignore[no-redef]
-    from .repo_context import RepoContext  # type: ignore[no-redef]
-    from .url_router import UrlRouter, UrlType  # type: ignore[no-redef]
-except Exception:  # pragma: no cover
-    import db  # type: ignore[no-redef]
-    from handlers import (  # type: ignore[no-redef]
-        build_code_context,
-        build_dataset_context,
-        build_model_context,
-    )
-    from metric_eval import MetricEval, init_metrics, init_weights  # type: ignore[no-redef]
-    from repo_context import RepoContext  # type: ignore[no-redef]
-    from url_router import UrlRouter, UrlType  # type: ignore[no-redef]
+    from .metric_eval import MetricEval, init_metrics, init_weights  # type: ignore[attr-defined]
+    from .repo_context import RepoContext  # type: ignore[attr-defined]
+    from .url_router import UrlRouter, UrlType  # type: ignore[attr-defined]
+else:
+    try:
+        from . import db  # type: ignore[no-redef]
+        from .handlers import (  # type: ignore[no-redef]
+            build_code_context,
+            build_dataset_context,
+            build_model_context,
+        )
+        from .metric_eval import MetricEval, init_metrics, init_weights  # type: ignore[no-redef]
+        from .repo_context import RepoContext  # type: ignore[no-redef]
+        from .url_router import UrlRouter, UrlType  # type: ignore[no-redef]
+    except Exception:  # pragma: no cover
+        import db  # type: ignore[no-redef,import-not-found]
+        from handlers import (  # type: ignore[no-redef,import-not-found]
+            build_code_context,
+            build_dataset_context,
+            build_model_context,
+        )
+        from metric_eval import MetricEval, init_metrics, init_weights  # type: ignore[no-redef,import-not-found]
+        from repo_context import RepoContext  # type: ignore[no-redef,import-not-found]
+        from url_router import UrlRouter, UrlType  # type: ignore[no-redef,import-not-found]
 
 Category = Literal["MODEL", "DATASET", "CODE"]
 
@@ -102,8 +113,6 @@ def resolve_db_path() -> Path:
         path = Path(env_db)
         logger.info("Using database path from environment variable: %s", path)
         try:
-            Path.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
-        except TypeError:
             path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             logger.warning("Could not create parent directory for DB_PATH %s: %s", path, e)
@@ -120,8 +129,6 @@ def resolve_db_path() -> Path:
         path = proj_root / ".acme" / "state.sqlite"
         logger.info("Using database path in project root: %s", path)
         try:
-            Path.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
-        except TypeError:
             path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
@@ -131,8 +138,6 @@ def resolve_db_path() -> Path:
     path = cache_base / "state.sqlite"
     logger.info("Using database path in user cache: %s", path)
     try:
-        Path.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
-    except TypeError:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         logger.warning("Could not create user cache directory %s: %s", cache_base, e)
@@ -261,9 +266,9 @@ def evaluate_metrics(
     logger.info("[SCORE] id=%s category=%s net=%.3f (%s ms)", rid, category, net, net_lat_ms)
 
     db_path = resolve_db_path()
-    conn: Optional[db.sqlite3.Connection] = None
+    conn: Optional[db.sqlite3.Connection] = None  # type: ignore[name-defined]
     try:
-        conn = db.open_db(db_path)
+        conn = db.open_db(db_path)  # type: ignore[attr-defined]
         ver = "v1"
         fp_parts = [category, url_disp or "unknown", str(rid)]
 
@@ -282,7 +287,7 @@ def evaluate_metrics(
                     errors_key in repo_ctx_dict and metric_name in repo_ctx_dict[errors_key]
                 ):
                     aux_data["error"] = repo_ctx_dict[errors_key][metric_name]
-                db.upsert_metric(
+                db.upsert_metric(  # type: ignore[attr-defined]
                     conn,
                     resource_id=rid,
                     metric_name=metric_name,
@@ -299,7 +304,7 @@ def evaluate_metrics(
                     rid,
                 )
 
-        db.upsert_metric(
+        db.upsert_metric(  # type: ignore[attr-defined]
             conn,
             resource_id=rid,
             metric_name="NetScore",
@@ -311,7 +316,7 @@ def evaluate_metrics(
         )
         conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
-    except db.sqlite3.Error as e:
+    except db.sqlite3.Error as e:  # type: ignore[attr-defined]
         logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
         if conn:
             try:
