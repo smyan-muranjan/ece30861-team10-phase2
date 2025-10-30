@@ -1,30 +1,25 @@
 #!/usr/bin/env python3
 import json
 import logging
-import math
 import os
-import platform
 import stat
 import sys
-import time
-import uuid
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import List, Optional, Tuple
 from urllib.parse import urlparse
 import re
 
 # Import from the new core module
 try:
-    from core import (Category, attach_explicit_links, build_context_for_url,
+    from core import (attach_explicit_links, build_context_for_url,
                       evaluate_metrics, resolve_db_path, check_ingest_threshold)
-    from db import open_db, upsert_resource, resource_id_by_key, link_resources
-    from net_scorer import _emit_ndjson # Keep for CLI output
-    from repo_context import RepoContext
-    from url_router import UrlRouter, UrlType
+    from db import open_db, upsert_resource
+    from net_scorer import _emit_ndjson  # Keep for CLI output
 except ImportError as e:
     # Add more context to the error
-    print(f"Error: Failed to import core modules from {os.path.abspath('core.py')}. Ensure PYTHONPATH is correct.", file=sys.stderr)
+    print(f"Error: Failed to import core modules from {os.path.abspath('core.py')}. \
+          Ensure PYTHONPATH is correct.", file=sys.stderr)
     print(f"Original error: {e}", file=sys.stderr)
     sys.exit(1)
 
@@ -43,20 +38,26 @@ def require_github_token(env_var: str = "GITHUB_TOKEN") -> str:
         sys.exit(1)
     is_ghp = token.startswith("ghp_") and len(token) >= 40
     # Allow newer github_pat_ format (variable length, specific structure)
-    is_pat = token.startswith("github_pat_") and '_' in token[11:] and len(token) > 20 # Basic structure check
+    is_pat = token.startswith("github_pat_") and '_' in \
+        token[11:] and len(token) > 20  # Basic structure check
     if not (is_ghp or is_pat):
-        print(f"ERROR: {env_var} format looks invalid (must start with ghp_ or github_pat_ and have expected structure).", file=sys.stderr)
+        print(f"ERROR: {env_var} format looks invalid (must start with \
+              ghp_ or github_pat_ and have expected structure).", file=sys.stderr)
         logger.critical(f"{env_var} format looks invalid.")
         sys.exit(1)
     logger.info(f"Using GitHub token from {env_var}")
     return token
 
+
 def validate_log_file_env(log_env: str = "LOG_FILE", level_env: str = "LOG_LEVEL") -> str:
     """Validates log file env vars. Tries to create file/dirs if needed."""
-    try: lvl = int(os.getenv(level_env, "0"))
-    except ValueError: lvl = 0
+    try:
+        lvl = int(os.getenv(level_env, "0"))
+    except ValueError:
+        lvl = 0
     log_file = os.getenv(log_env, "")
-    if lvl <= 0: return "" # Logging disabled or console only
+    if lvl <= 0:
+        return "" # Logging disabled or console only
 
     if not log_file:
         print(f"ERROR: {log_env} must be set when {level_env} >= 1.", file=sys.stderr)
