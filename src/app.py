@@ -14,12 +14,12 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 from urllib.parse import urlparse
 
 # Robust imports for both flat and package execution
 try:
-    from core import (
+    from core import (  # type: ignore[import-not-found]
         attach_explicit_links,
         build_context_for_url,
         check_ingest_threshold,
@@ -27,7 +27,7 @@ try:
         resolve_db_path,
     )
 except Exception:  # pragma: no cover
-    from .core import (  # type: ignore[no-redef]
+    from .core import (  # type: ignore[no-redef,import-not-found]
         attach_explicit_links,
         build_context_for_url,
         check_ingest_threshold,
@@ -36,16 +36,16 @@ except Exception:  # pragma: no cover
     )
 
 try:
-    from db import link_resources, open_db, resource_id_by_key, upsert_resource
+    from db import link_resources, open_db, resource_id_by_key, upsert_resource  # type: ignore[import-not-found]
 except Exception:  # pragma: no cover
-    from .db import (  # type: ignore[no-redef]
+    from .db import (  # type: ignore[no-redef,import-not-found]
         link_resources,
         open_db,
         resource_id_by_key,
         upsert_resource,
     )
 
-from net_scorer import _emit_ndjson
+from net_scorer import _emit_ndjson  # type: ignore[import-not-found]
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +180,7 @@ def setup_logging() -> None:
     date_format = "%Y-%m-%d %H:%M:%S"
     formatter = logging.Formatter(log_format, datefmt=date_format)
 
+    handler: logging.Handler
     if lvl >= 1 and log_file:
         handler = logging.FileHandler(log_file, mode="a", encoding="utf-8")
         handler.setFormatter(formatter)
@@ -289,7 +290,8 @@ def main_cli() -> int:
     try:
         require_github_token()
     except SystemExit as e:
-        return e.code
+        code = e.code if isinstance(e.code, int) else 1
+        return code
 
     db_path = resolve_db_path()
     _ensure_path_secure(db_path)
@@ -573,10 +575,16 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             }
 
     # Rating flow
+    rid_raw = path_params.get("id")
+    if not isinstance(rid_raw, (int, str)):
+        return {
+            "statusCode": 400,
+            "body": json.dumps({"error": "Invalid artifact ID format"}),
+        }
+    
     try:
-        rid_raw = path_params.get("id")
         rid = int(rid_raw)
-    except Exception:
+    except (TypeError, ValueError):
         return {
             "statusCode": 400,
             "body": json.dumps({"error": "Invalid artifact ID format"}),
@@ -604,8 +612,13 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "body": json.dumps({"error": "Model artifact does not exist."}),
             }
 
-        weights = init_weights() if callable(init_weights) else {}
-        p1_metric_names = list(weights.keys()) if isinstance(weights, dict) else []
+        weights: Dict[str, float] = {}
+        if callable(init_weights):
+            w = init_weights()  # type: ignore[misc]
+            if isinstance(w, dict):
+                weights = {str(k): float(v) for k, v in w.items()}
+        
+        p1_metric_names = list(weights.keys())
         p2_metric_names = ["Reproducibility", "Reviewedness", "TreeScore"]
         all_expected = p1_metric_names + p2_metric_names + ["NetScore"]
 
@@ -616,7 +629,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         missing: List[str] = []
 
         for m in all_expected:
-            r = latest_metric(conn, resource_id=rid, metric_name=m)
+            r = latest_metric(conn, resource_id=rid, metric_name=m)  # type: ignore[misc]
             key = _metric_key_to_schema(m)
 
             if r is None:
