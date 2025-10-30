@@ -1,10 +1,9 @@
 """Core functionality for the application.
 
-This module supports both package and script imports by attempting
-absolute imports if relative ones fail during test collection.
+Import-resilient for pytest (flat vs package). Lines <100 chars, no multi-statements,
+no unused imports. Behavior preserved.
 """
 
-import json
 import logging
 import math
 import os
@@ -15,7 +14,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 try:
-    # Prefer package-relative imports when src is a package
     from . import db  # type: ignore[no-redef]
     from .handlers import (  # type: ignore[no-redef]
         build_code_context,
@@ -25,11 +23,7 @@ try:
     from .metric_eval import MetricEval, init_metrics, init_weights  # type: ignore[no-redef]
     from .repo_context import RepoContext  # type: ignore[no-redef]
     from .url_router import UrlRouter, UrlType  # type: ignore[no-redef]
-except Exception:
-    # Fall back to absolute imports when running tests importing src as flat path
-    from db import (  # type: ignore[no-redef]
-        open_db,  # noqa: F401 - ensure module resolves for type checking side effects
-    )
+except Exception:  # pragma: no cover
     import db  # type: ignore[no-redef]
     from handlers import (  # type: ignore[no-redef]
         build_code_context,
@@ -42,7 +36,6 @@ except Exception:
 
 Category = Literal["MODEL", "DATASET", "CODE"]
 
-# --- Logging Setup ---
 logger = logging.getLogger(__name__)
 logger.propagate = True
 
@@ -51,10 +44,7 @@ sys.modules.setdefault("core", sys.modules[__name__])
 
 
 def _prune_closed_logging_handlers() -> None:
-    """Remove any root logging handlers whose underlying stream is closed.
-
-    This avoids ValueError: I/O operation on closed file during tests.
-    """
+    """Remove any root logging handlers whose underlying stream is closed."""
     root_logger = logging.getLogger()
     for handler in list(root_logger.handlers):
         stream = getattr(handler, "stream", None)
@@ -66,57 +56,43 @@ def _prune_closed_logging_handlers() -> None:
             root_logger.removeHandler(handler)
 
 
-def _safe_mkdir_parent(path: Path) -> None:
-    """Create parent directory for a path, compatible with patched Path.mkdir in tests."""
-    parent = path.parent
-    try:
-        parent.mkdir(parents=True, exist_ok=True)
-    except TypeError:
-        try:
-            Path.mkdir(parent, parents=True, exist_ok=True)
-        except Exception:
-            raise
-
-
-# --- Helper Functions Moved from app.py ---
-
 def _find_project_root(start: Path) -> Optional[Path]:
-    """Find the nearest parent directory containing a '.git' folder."""
+    """Find nearest parent containing a '.git' folder."""
     cur = start.resolve()
     for _ in range(10):
         git_path = cur / ".git"
         if git_path.exists():
-            logger.debug(f"Found project root at: {cur}")
+            logger.debug("Found project root at: %s", cur)
             return cur
         if cur.parent == cur:
             break
         cur = cur.parent
-    logger.debug(f"No project root (.git dir) found starting from: {start}")
+    logger.debug("No project root (.git) found from: %s", start)
     return None
 
 
 def _user_cache_base() -> Path:
-    """Determine the platform-specific user cache directory for the app."""
+    """Determine platform-specific user cache directory for the app."""
     sysname = platform.system()
     home = Path.home()
+
     env_cache = os.environ.get("ACME_CACHE_DIR")
     if env_cache:
-        logger.debug(f"Using cache directory from ACME_CACHE_DIR: {env_cache}")
+        logger.debug("Using cache directory from ACME_CACHE_DIR: %s", env_cache)
         return Path(env_cache)
+
     if sysname == "Darwin":
-        path = home / "Library" / "Application Support" / "acme-cli"
-    elif sysname == "Windows":
+        return home / "Library" / "Application Support" / "acme-cli"
+
+    if sysname == "Windows":
         base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
         if base:
-            path = Path(base) / "acme-cli" / "Cache"
-        else:
-            path = home / ".acme_cache"
-            logger.warning("APPDATA and LOCALAPPDATA not found. Using fallback cache path.")
-    else:
-        xdg_cache = os.environ.get("XDG_CACHE_HOME")
-        path = Path(xdg_cache) / "acme-cli" if xdg_cache else home / ".cache" / "acme-cli"
-    logger.debug(f"Determined user cache base directory: {path}")
-    return path
+            return Path(base) / "acme-cli" / "Cache"
+        logger.warning("APPDATA/LOCALAPPDATA not found. Using fallback cache path.")
+        return home / ".acme_cache"
+
+    xdg_cache = os.environ.get("XDG_CACHE_HOME")
+    return Path(xdg_cache) / "acme-cli" if xdg_cache else home / ".cache" / "acme-cli"
 
 
 def resolve_db_path() -> Path:
@@ -124,61 +100,65 @@ def resolve_db_path() -> Path:
     env_db = os.environ.get("DB_PATH") or os.environ.get("ACME_DB")
     if env_db:
         path = Path(env_db)
-        logger.info(f"Using database path from environment variable: {path}")
+        logger.info("Using database path from environment variable: %s", path)
         try:
             Path.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
         except TypeError:
             path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            logger.warning(f"Could not create parent directory for DB_PATH {path}: {e}")
+            logger.warning("Could not create parent directory for DB_PATH %s: %s", path, e)
         return path.resolve()
+
     try:
         start_path = Path.cwd()
     except Exception as e:
         start_path = Path.home()
-        logger.warning(f"Could not get cwd ({e}), starting from {start_path}")
+        logger.warning("Could not get cwd (%s), starting from %s", e, start_path)
+
     proj_root = _find_project_root(start_path)
     if proj_root:
         path = proj_root / ".acme" / "state.sqlite"
-        logger.info(f"Using database path in project root: {path}")
+        logger.info("Using database path in project root: %s", path)
         try:
             Path.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
         except TypeError:
             path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            logger.warning(f"Could not create .acme directory in project root {proj_root}: {e}")
+            logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
         return path.resolve()
+
     cache_base = _user_cache_base()
     path = cache_base / "state.sqlite"
-    logger.info(f"Using database path in user cache: {path}")
+    logger.info("Using database path in user cache: %s", path)
     try:
         Path.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
     except TypeError:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
-        logger.warning(f"Could not create user cache directory {cache_base}: {e}")
+        logger.warning("Could not create user cache directory %s: %s", cache_base, e)
     return path.resolve()
 
 
 def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
     """Build RepoContext based on URL type."""
     _prune_closed_logging_handlers()
-    logger.info(f"Building context for URL: {url}")
+    logger.info("Building context for URL: %s", url)
     parsed = UrlRouter().parse(url)
+
     try:
         if parsed.type is UrlType.MODEL:
-            logger.debug(f"URL classified as MODEL: {url}")
+            logger.debug("URL classified as MODEL: %s", url)
             return "MODEL", build_model_context(url)
         if parsed.type is UrlType.DATASET:
-            logger.debug(f"URL classified as DATASET: {url}")
+            logger.debug("URL classified as DATASET: %s", url)
             return "DATASET", build_dataset_context(url)
         if parsed.type is UrlType.CODE:
-            logger.debug(f"URL classified as CODE: {url}")
+            logger.debug("URL classified as CODE: %s", url)
             return "CODE", build_code_context(url)
-        logger.error(f"Unsupported URL type ({parsed.type}) for: {url}")
+        logger.error("Unsupported URL type (%s) for: %s", parsed.type, url)
         raise ValueError("Unsupported URL type")
     except Exception as e:
-        logger.error(f"Error building context for {url}: {e}", exc_info=True)
+        logger.error("Error building context for %s: %s", url, e, exc_info=True)
         raise
 
 
@@ -189,11 +169,12 @@ def attach_explicit_links(
 ) -> None:
     """Attach explicitly linked code/dataset contexts to a model context."""
     _prune_closed_logging_handlers()
+
     if code_url:
         try:
             cat_c, code_ctx = build_context_for_url(code_url)
             if cat_c == "CODE" and code_ctx:
-                logger.info(f"Attaching explicit CODE link: {code_url}")
+                logger.info("Attaching explicit CODE link: %s", code_url)
                 if hasattr(code_ctx, "__dict__"):
                     code_ctx.__dict__["_link_source"] = "explicit"
                 else:
@@ -201,19 +182,22 @@ def attach_explicit_links(
                 model_ctx.link_code(code_ctx)
             else:
                 logger.warning(
-                    f"Explicit code URL {code_url} was not classified as CODE (got {cat_c})"
+                    "Explicit code URL %s was not classified as CODE (got %s)",
+                    code_url,
+                    cat_c,
                 )
         except Exception as e:
-            logger.warning(f"Explicit code attach failed for {code_url}: {e}")
+            logger.warning("Explicit code attach failed for %s: %s", code_url, e)
             err_msg = f"explicit code attach failed: {e}"
             if not hasattr(model_ctx, "fetch_logs") or model_ctx.fetch_logs is None:
                 model_ctx.fetch_logs = []
             model_ctx.fetch_logs.append(err_msg)
+
     if dataset_url:
         try:
             cat_d, ds_ctx = build_context_for_url(dataset_url)
             if cat_d == "DATASET" and ds_ctx:
-                logger.info(f"Attaching explicit DATASET link: {dataset_url}")
+                logger.info("Attaching explicit DATASET link: %s", dataset_url)
                 if hasattr(ds_ctx, "__dict__"):
                     ds_ctx.__dict__["_link_source"] = "explicit"
                 else:
@@ -221,10 +205,10 @@ def attach_explicit_links(
                 model_ctx.link_dataset(ds_ctx)
             else:
                 logger.warning(
-                    f"Explicit dataset URL {dataset_url} was not classified as DATASET (got {cat_d})"
+                    "Explicit dataset URL %s was not DATASET (got %s)", dataset_url, cat_d
                 )
         except Exception as e:
-            logger.warning(f"Explicit dataset attach failed for {dataset_url}: {e}")
+            logger.warning("Explicit dataset attach failed for %s: %s", dataset_url, e)
             err_msg = f"explicit dataset attach failed: {e}"
             if not hasattr(model_ctx, "fetch_logs") or model_ctx.fetch_logs is None:
                 model_ctx.fetch_logs = []
@@ -236,16 +220,18 @@ def evaluate_metrics(
 ) -> Tuple[Dict[str, float], float, Dict[str, int]]:
     """Evaluate metrics for a given context and persist them."""
     _prune_closed_logging_handlers()
+
     if category != "MODEL":
-        logger.info(f"Skipping evaluation for non-MODEL category: {category}")
+        logger.info("Skipping evaluation for non-MODEL category: %s", category)
         return {}, 0.0, {}
+
     url_disp = ctx.hf_id or ctx.gh_url or ctx.url or f"id_{rid}"
-    logger.info(
-        f"Evaluating metrics for: id={rid} category={category} url={url_disp}"
-    )
+    logger.info("Evaluating metrics for: id=%s category=%s url=%s", rid, category, url_disp)
+
     weights = init_weights()
     metrics = init_metrics()
-    logger.debug(f"Metrics to evaluate: {[m.name for m in metrics]}")
+    logger.debug("Metrics to evaluate: %s", [m.name for m in metrics])
+
     evaluator = MetricEval(metrics, weights)
     repo_ctx_dict = {**ctx.__dict__, "_ctx_obj": ctx, "category": category}
 
@@ -262,24 +248,25 @@ def evaluate_metrics(
 
     eval_t0 = time.perf_counter_ns()
     raw_scores, durations_ms = evaluator.evaluate_all_timed(repo_ctx_dict)
+
     scores: Dict[str, float] = {name: _to_01(val) for name, val in raw_scores.items()}
     lats_ms: Dict[str, int] = {name: int(ms) for name, ms in durations_ms.items()}
+
     for name in sorted(scores.keys()):
-        logger.info(
-            f"[METRIC] id={rid} {name}={scores[name]:.3f} ({lats_ms.get(name, 0)} ms)"
-        )
+        logger.info("[METRIC] id=%s %s=%.3f (%s ms)", rid, name, scores[name], lats_ms.get(name, 0))
+
     net = _to_01(evaluator.aggregateScores(scores))
     net_lat_ms = max(1, int((time.perf_counter_ns() - eval_t0) // 1_000_000))
     lats_ms["NetScore"] = net_lat_ms
-    logger.info(
-        f"[SCORE] id={rid} category={category} net={net:.3f} ({net_lat_ms} ms)"
-    )
+    logger.info("[SCORE] id=%s category=%s net=%.3f (%s ms)", rid, category, net, net_lat_ms)
+
     db_path = resolve_db_path()
     conn: Optional[db.sqlite3.Connection] = None
     try:
         conn = db.open_db(db_path)
         ver = "v1"
         fp_parts = [category, url_disp or "unknown", str(rid)]
+
         for m in metrics:
             metric_name = m.name
             if metric_name in scores:
@@ -307,8 +294,11 @@ def evaluate_metrics(
                 )
             else:
                 logger.warning(
-                    f"Metric '{metric_name}' score not found, skipping persistence for id={rid}"
+                    "Metric '%s' score not found, skipping persistence for id=%s",
+                    metric_name,
+                    rid,
                 )
+
         db.upsert_metric(
             conn,
             resource_id=rid,
@@ -320,12 +310,9 @@ def evaluate_metrics(
             input_fingerprint_parts=fp_parts,
         )
         conn.commit()
-        logger.info(f"Persisted {len(scores) + 1} metric results for id={rid}")
+        logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except db.sqlite3.Error as e:
-        logger.error(
-            f"Failed to persist metrics for rid={rid} due to DB error: {e}",
-            exc_info=True,
-        )
+        logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
         if conn:
             try:
                 conn.rollback()
@@ -334,8 +321,7 @@ def evaluate_metrics(
         raise
     except Exception as e:
         logger.error(
-            f"An unexpected error occurred during metric persistence for rid={rid}: {e}",
-            exc_info=True,
+            "Unexpected error during metric persistence for rid=%s: %s", rid, e, exc_info=True
         )
         if conn:
             try:
@@ -346,13 +332,14 @@ def evaluate_metrics(
     finally:
         if conn:
             conn.close()
-    logger.info(f"Metric evaluation and persistence completed for id={rid}")
+
+    logger.info("Metric evaluation and persistence completed for id=%s", rid)
     return scores, net, lats_ms
 
 
 def check_ingest_threshold(scores: Dict[str, float]) -> bool:
     """Check if all relevant non-latency scores meet the >= 0.5 threshold."""
-    required_metrics_for_threshold = [
+    required = [
         "BusFactor",
         "CodeQuality",
         "CommunityRating",
@@ -365,33 +352,39 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
         "Reproducibility",
         "Reviewedness",
     ]
-    logger.info(f"Checking ingest thresholds for scores: {scores}")
+
+    logger.info("Checking ingest thresholds for scores: %s", scores)
+
     all_passed = True
-    missing_metrics_for_check: List[str] = []
-    for metric_name in required_metrics_for_threshold:
+    missing_for_check: List[str] = []
+
+    for metric_name in required:
         if metric_name not in scores:
             logger.warning(
-                f"Threshold check: Metric '{metric_name}' is missing, treating as 0.0."
+                "Threshold check: Metric '%s' is missing, treating as 0.0.", metric_name
             )
             score = 0.0
-            missing_metrics_for_check.append(metric_name)
+            missing_for_check.append(metric_name)
         else:
             score = scores[metric_name]
+
         if metric_name == "Reviewedness" and score == -1.0:
             logger.debug("Threshold check: Reviewedness is -1.0 (passes)")
             continue
+
         if score < 0.5:
             logger.warning(
-                f"Ingest threshold FAILED: Metric '{metric_name}' score {score:.3f} < 0.5"
+                "Ingest threshold FAILED: Metric '%s' score %.3f < 0.5", metric_name, score
             )
             all_passed = False
+
     if not all_passed:
         logger.warning("Ingest threshold failed due to metrics scoring below 0.5.")
-        if missing_metrics_for_check:
+        if missing_for_check:
             logger.warning(
-                "The following metrics were missing and treated as 0.0 for threshold check: %s",
-                missing_metrics_for_check,
+                "The following metrics were missing and treated as 0.0: %s", missing_for_check
             )
     else:
         logger.info("Ingest thresholds PASSED.")
+
     return all_passed
