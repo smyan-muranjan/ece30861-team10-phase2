@@ -1,4 +1,8 @@
-"""Tests for CLI layer functionality."""
+"""Tests for CLI layer functionality.
+
+Lines kept under 100 characters, no multiple statements per line,
+unused imports removed, and behavior preserved.
+"""
 
 import json
 import sys
@@ -14,25 +18,16 @@ if str(SRC_PATH) not in sys.path:
 
 try:
     from app import _emit_error_ndjson, _ensure_path_secure, main_cli, read_urls
-    from core import (
-        Category,
-        attach_explicit_links,
-        build_context_for_url,
-        check_ingest_threshold,
-        evaluate_metrics,
-        resolve_db_path,
-    )
-    from db import link_resources, open_db, resource_id_by_key, upsert_resource
+    from core import Category
+    from db import open_db, resource_id_by_key, upsert_resource  # noqa: F401
     from repo_context import RepoContext
-    from url_router import UrlType
-except ImportError as e:
+except ImportError as e:  # pragma: no cover
     pytest.fail(f"Failed to import from app or core: {e}")
 
 
-# --- Fixture ---
 @pytest.fixture(autouse=True)
 def mock_core_db_interactions() -> Dict[str, Any]:
-    """Mock core database interactions for testing."""
+    """Mock core and DB interactions for tests."""
     with patch(
         "app.resolve_db_path", return_value=Path("/tmp/cli_test_main.db")
     ) as mock_resolve, patch("app.build_context_for_url") as mock_build, patch(
@@ -51,7 +46,7 @@ def mock_core_db_interactions() -> Dict[str, Any]:
         "app._ensure_path_secure"
     ) as mock_ensure_secure, patch(
         "app.require_github_token"
-    ):  # Keep auth mocked globally
+    ):
         mock_conn = MagicMock()
         mock_open_db.return_value = mock_conn
         mock_upsert.return_value = 1
@@ -74,24 +69,21 @@ def mock_core_db_interactions() -> Dict[str, Any]:
         }
 
 
-# --- Tests for CLI Helper Functions ---
 class TestAppCliHelpers:
-    """Test CLI helper functions."""
+    """Tests for helper functions used by CLI."""
 
     def test_read_urls_success(self, tmp_path: Path) -> None:
-        """Test successful URL reading."""
         url_file = tmp_path / "urls.txt"
         content = (
-            "https://hf.co/model1\n"  # Only model URL
+            "https://hf.co/model1\n"
             "https://github.com/code1,https://hf.co/datasets/ds1,https://hf.co/model1_linked\n"
             ",,https://hf.co/model2\n"
             "https://github.com/code2,,\n"
             ",https://hf.co/d3,\n"
-            "malformed_line_no_commas\n"  # Treat as model URL
+            "malformed_line_no_commas\n"
         )
         url_file.write_text(content, encoding="utf-8")
         urls = read_urls(str(url_file))
-        # Corrected assertion:
         assert urls == [
             (None, None, "https://hf.co/model1"),
             (
@@ -106,12 +98,10 @@ class TestAppCliHelpers:
         ]
 
     def test_read_urls_file_not_found(self) -> None:
-        """Test reading URLs from non-existent file."""
         with pytest.raises(FileNotFoundError):
             read_urls("nonexistent_file_xyz.txt")
 
     def test_ensure_path_secure(self, tmp_path: Path) -> None:
-        """Test path security ensuring."""
         secure_path = tmp_path / "secure_dir" / "file.db"
         _ensure_path_secure(secure_path)
         assert secure_path.parent.exists()
@@ -122,11 +112,12 @@ class TestAppCliHelpers:
             pytest.skip("Permission check skipped.")
 
 
-# --- Tests for main_cli function ---
 @pytest.mark.parametrize(
-    "read_results, build_side_effects, eval_side_effects, expected_exit_code, expected_success_count",
+    (
+        "read_results, build_side_effects, eval_side_effects, "
+        "expected_exit_code, expected_success_count"
+    ),
     [
-        # All success (2 models) -> Exit 0
         (
             [("c1", "d1", "m1"), (None, None, "m2")],
             [("MODEL", MagicMock(spec=RepoContext)), ("MODEL", MagicMock(spec=RepoContext))],
@@ -137,7 +128,6 @@ class TestAppCliHelpers:
             0,
             2,
         ),
-        # Partial failure (build context fails) -> Exit 1
         (
             [("c1", "d1", "m1"), (None, None, "m2_fail")],
             [("MODEL", MagicMock(spec=RepoContext)), Exception("Build failed")],
@@ -145,18 +135,13 @@ class TestAppCliHelpers:
             1,
             1,
         ),
-        # Partial failure (evaluation fails) -> Exit 1
         (
             [("c1", "d1", "m1"), (None, None, "m2_eval_fail")],
             [("MODEL", MagicMock(spec=RepoContext)), ("MODEL", MagicMock(spec=RepoContext))],
-            [
-                ({"M": 0.8}, 0.8, {"M": 10, "N": 20}),
-                Exception("Eval failed"),
-            ],
+            [({"M": 0.8}, 0.8, {"M": 10, "N": 20}), Exception("Eval failed")],
             1,
             1,
         ),
-        # All fail (build fails) -> Exit 1
         (
             [("c1", "d1", "m1_fail"), (None, None, "m2_fail")],
             [Exception("Build failed 1"), Exception("Build failed 2")],
@@ -164,13 +149,12 @@ class TestAppCliHelpers:
             1,
             0,
         ),
-        # Empty input file -> Exit 0
         ([], [], [], 0, 0),
     ],
 )
 @patch("app.sys.argv", ["app.py", "dummy_urls.txt"])
 @patch("app.read_urls")
-@patch("app.setup_logging")  # Keep logging setup mocked
+@patch("app.setup_logging")
 def test_main_cli_scenarios(
     mock_setup_logging: Any,
     mock_read_urls: Any,
@@ -182,11 +166,10 @@ def test_main_cli_scenarios(
     expected_exit_code: int,
     expected_success_count: int,
 ) -> None:
-    """Test main CLI scenarios."""
     mock_read_urls.return_value = read_results
     mock_core_db_interactions["build"].side_effect = build_side_effects
-    # Configure mock context objects only for successful builds
-    build_idx = 0  # noqa: F841
+
+    build_idx = 0
     for i, effect in enumerate(build_side_effects):
         if isinstance(effect, tuple):
             ctx_mock = effect[1]
@@ -195,7 +178,6 @@ def test_main_cli_scenarios(
             ctx_mock.url = f"u/{i}"
             ctx_mock.files = []
             ctx_mock.category = effect[0]
-            # Ensure __dict__ exists and is populated for upsert
             ctx_mock.__dict__ = {
                 "hf_id": f"m/{i}",
                 "gh_url": None,
@@ -206,59 +188,47 @@ def test_main_cli_scenarios(
             build_idx += 1
 
     mock_core_db_interactions["evaluate"].side_effect = eval_side_effects
-    # Provide enough unique IDs for successful upserts
-    successful_build_count = sum(
-        1 for effect in build_side_effects if isinstance(effect, tuple)
-    )
-    mock_core_db_interactions["upsert"].side_effect = list(
-        range(1, successful_build_count + 1)
-    )
 
-    # --- Act ---
+    successful_build_count = sum(1 for ef in build_side_effects if isinstance(ef, tuple))
+    mock_core_db_interactions["upsert"].side_effect = list(range(1, successful_build_count + 1))
+
     exit_code = main_cli()
 
-    # --- Assert ---
-    assert exit_code == expected_exit_code  # Verify correct exit code
+    assert exit_code == expected_exit_code
 
-    # --- Verify Mocks ---
     assert mock_read_urls.call_count == 1
-    processed_entries_attempted = sum(
-        1 for row in read_results if any(row)
-    )  # Count actual attempts
+    processed_entries_attempted = sum(1 for row in read_results if any(row))
     assert mock_core_db_interactions["build"].call_count == processed_entries_attempted
-    successful_builds = sum(1 for effect in build_side_effects if isinstance(effect, tuple))
+
+    successful_builds = sum(1 for ef in build_side_effects if isinstance(ef, tuple))
     assert mock_core_db_interactions["upsert"].call_count == successful_builds
 
-    # Count successful evaluations (MODEL build succeeded AND evaluate didn't raise)
     successful_evals = 0
     eval_call_idx = 0
     model_builds = 0
-    for i, build_effect in enumerate(build_side_effects):
-        if isinstance(build_effect, tuple) and build_effect[0] == "MODEL":
+    for effect in build_side_effects:
+        if isinstance(effect, tuple) and effect[0] == "MODEL":
             model_builds += 1
-            if (
-                eval_call_idx < len(eval_side_effects)
-                and not isinstance(eval_side_effects[eval_call_idx], Exception)
+            if eval_call_idx < len(eval_side_effects) and not isinstance(
+                eval_side_effects[eval_call_idx], Exception
             ):
                 successful_evals += 1
             eval_call_idx += 1
-    # Allow evaluate to be called for all model builds; at minimum, must be called for each successful eval
+
     assert mock_core_db_interactions["evaluate"].call_count >= successful_evals
     assert mock_core_db_interactions["evaluate"].call_count <= model_builds
 
-    # Check error output
     captured = capsys.readouterr()
     num_failures = processed_entries_attempted - expected_success_count
     if exit_code == 1 and processed_entries_attempted > 0:
-        # Check if error NDJSON was printed at least num_failures times
         assert captured.out.count('"error_flag": true') >= num_failures
     elif expected_exit_code == 0:
-        # No error NDJSON should be printed on success or empty input
         assert '"error_flag": true' not in captured.out
 
 
-def test_main_cli_no_args(mock_core_db_interactions: Dict[str, Any], capsys: Any) -> None:
-    """Test main CLI with no arguments."""
+def test_main_cli_no_args(
+    mock_core_db_interactions: Dict[str, Any], capsys: Any
+) -> None:
     with patch("app.sys.argv", ["app.py"]):
         exit_code = main_cli()
     assert exit_code == 1
@@ -269,7 +239,6 @@ def test_main_cli_no_args(mock_core_db_interactions: Dict[str, Any], capsys: Any
 def test_main_cli_file_not_found(
     mock_core_db_interactions: Dict[str, Any], capsys: Any
 ) -> None:
-    """Test main CLI with non-existent file."""
     with patch("app.sys.argv", ["app.py", "nonexistent_file_abc123.txt"]):
         exit_code = main_cli()
     assert exit_code == 1
@@ -277,9 +246,7 @@ def test_main_cli_file_not_found(
     assert "Error: URL file not found" in captured.err
 
 
-# --- Test _emit_error_ndjson ---
 def test_emit_error_ndjson(capsys: Any) -> None:
-    """Test error NDJSON emission."""
     _emit_error_ndjson("http://fail.com/model.git", "MODEL")
     captured = capsys.readouterr()
     data = json.loads(captured.out.strip())
