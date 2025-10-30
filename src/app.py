@@ -14,7 +14,7 @@ import re
 try:
     from core import (attach_explicit_links, build_context_for_url,
                       evaluate_metrics, resolve_db_path, check_ingest_threshold)
-    from db import open_db, upsert_resource
+    from db import open_db, upsert_resource, resource_id_by_key, link_resources
     from net_scorer import _emit_ndjson  # Keep for CLI output
 except ImportError as e:
     # Add more context to the error
@@ -180,10 +180,15 @@ def read_urls(path: str) -> List[Tuple[Optional[str], Optional[str], Optional[st
                 if not line or line.startswith('#'): continue
                 parts = [p.strip() or None for p in line.split(",", 2)]
                 while len(parts) < 3: parts.append(None)
-                code_url, dataset_url, model_url = parts[0], parts[1], parts[2]
+                
+                # Fix: properly assign the individual parts
                 if "," not in line and line.strip(): # Single field case
                      code_url, dataset_url, model_url = None, None, line.strip() or None
-                if not any([code_url, dataset_url, model_url]): logger.warning(f"Skipping line {line_num} with empty fields."); continue
+                else:
+                     code_url, dataset_url, model_url = parts[0], parts[1], parts[2]
+                
+                if not any([code_url, dataset_url, model_url]): 
+                    logger.warning(f"Skipping line {line_num} with empty fields."); continue
                 logger.debug(f"Read line {line_num}: code={code_url}, dataset={dataset_url}, model={model_url}")
                 rows.append((code_url, dataset_url, model_url))
         if not rows: logger.warning(f"URL file '{path}' contained no valid lines.")
@@ -288,12 +293,14 @@ if __name__ == "__main__":
 # Expose placeholders to satisfy cross-module patches in lambda tests when they import 'app' as src.app
 # These names will be patched by tests; they are no-ops by default here.
 init_weights = None  # type: ignore
-open_db = open_db  # re-export for patching alignment
 latest_metric = None  # type: ignore
 s3_client = None  # type: ignore
 tempfile = tempfile  # re-export module for patching
 os = os  # ensure patching app.os works
 
+# Re-export functions that tests need to patch - ADD THESE MISSING EXPORTS
+resource_id_by_key = resource_id_by_key  # Re-export for test patching
+link_resources = link_resources  # Re-export for test patching
 
 # Minimal lambda-compatible handler for artifact rating tests
 def _metric_key_to_schema(metric_name: str) -> str:
