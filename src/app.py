@@ -470,14 +470,13 @@ def _emit_error_ndjson(name_hint: str = "unknown", category: str = "UNKNOWN") ->
     try:
         print(json.dumps(nd, ensure_ascii=False), flush=True)
     except Exception as e:  # pragma: no cover
-        print(
-            (
-                "{""name"":""%s"",""category"":""%s"",""error_flag"":true,""
-                "error_message"":""JSON Error: %s""}"
-            )
-            % (name, safe_category, e),
-            flush=True,
-        )
+        fallback_json = json.dumps({
+            "name": name,
+            "category": safe_category,
+            "error_flag": True,
+            "error_message": f"JSON Error: {e}"
+        })
+        print(fallback_json, flush=True)
 
 
 if __name__ == "__main__":
