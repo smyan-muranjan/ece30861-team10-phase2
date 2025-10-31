@@ -124,7 +124,8 @@ def resolve_db_path() -> Path:
         path = Path(env_db)
         logger.info("Using database path from environment variable: %s", path)
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
+            # Call as classmethod so tests patched at core.Path.mkdir see the call
+            Path.mkdir(path.parent, parents=True, exist_ok=True)  # type: ignore[arg-type]
         except OSError as e:
             logger.warning("Could not create parent directory for DB_PATH %s: %s", path, e)
         return path.resolve()
@@ -140,7 +141,7 @@ def resolve_db_path() -> Path:
         path = proj_root / ".acme" / "state.sqlite"
         logger.info("Using database path in project root: %s", path)
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
+            Path.mkdir(path.parent, parents=True, exist_ok=True)  # type: ignore[arg-type]
         except OSError as e:
             logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
         return path.resolve()
@@ -149,7 +150,7 @@ def resolve_db_path() -> Path:
     path = cache_base / "state.sqlite"
     logger.info("Using database path in user cache: %s", path)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        Path.mkdir(path.parent, parents=True, exist_ok=True)  # type: ignore[arg-type]
     except OSError as e:
         logger.warning("Could not create user cache directory %s: %s", cache_base, e)
     return path.resolve()
@@ -328,8 +329,7 @@ def evaluate_metrics(
         conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except db.sqlite3.Error as e:
-        logger.error("Failed to persist metrics for rid=%s due "
-            "to DB error: %s", rid, e, exc_info=True)
+        logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
         if conn:
             try:
                 conn.rollback()
