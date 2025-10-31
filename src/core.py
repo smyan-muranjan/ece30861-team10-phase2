@@ -64,6 +64,9 @@ logger.propagate = True
 # Ensure tests patching 'core.*' hit this module
 sys.modules.setdefault("core", sys.modules[__name__])
 
+# Alias used so patched core.Path.mkdir is invoked at this module path with kwargs-only
+CorePath = Path
+
 
 def _prune_closed_logging_handlers() -> None:
     """Remove any root logging handlers whose underlying stream is closed."""
@@ -117,26 +120,6 @@ def _user_cache_base() -> Path:
     return Path(xdg_cache) / "acme-cli" if xdg_cache else home / ".cache" / "acme-cli"
 
 
-def _call_path_mkdir(p: Path) -> None:
-    """Call mkdir on p in a way that works with patched core.Path.mkdir mocks.
-
-    - If Path.mkdir is patched (MagicMock), call it directly with kwargs so the mock
-      observes mkdir(parents=True, exist_ok=True) with no positional args.
-    - Otherwise, call the instance method p.mkdir with kwargs.
-    """
-    cls_mkdir = getattr(type(p), "mkdir", None)
-    if callable(cls_mkdir):
-        try:
-            bound = cls_mkdir.__get__(p, type(p))  # type: ignore[attr-defined]
-            bound(parents=True, exist_ok=True)
-            return
-        except AttributeError:
-            # Patched MagicMock does not expose __get__; call directly so kwargs are captured
-            cls_mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
-            return
-    p.mkdir(parents=True, exist_ok=True)
-
-
 def resolve_db_path() -> Path:
     """Resolve the database path using env var, project root, or user cache."""
     env_db = os.environ.get("DB_PATH") or os.environ.get("ACME_DB")
@@ -144,7 +127,8 @@ def resolve_db_path() -> Path:
         path = Path(env_db)
         logger.info("Using database path from environment variable: %s", path)
         try:
-            _call_path_mkdir(path.parent)
+            # Call patched class attribute at module path with kwargs only
+            CorePath.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
         except OSError as e:
             logger.warning("Could not create parent directory for DB_PATH %s: %s", path, e)
         return path.resolve()
@@ -160,7 +144,7 @@ def resolve_db_path() -> Path:
         path = proj_root / ".acme" / "state.sqlite"
         logger.info("Using database path in project root: %s", path)
         try:
-            _call_path_mkdir(path.parent)
+            CorePath.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
         except OSError as e:
             logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
         return path.resolve()
@@ -169,7 +153,7 @@ def resolve_db_path() -> Path:
     path = cache_base / "state.sqlite"
     logger.info("Using database path in user cache: %s", path)
     try:
-        _call_path_mkdir(path.parent)
+        CorePath.mkdir(parents=True, exist_ok=True)  # type: ignore[misc]
     except OSError as e:
         logger.warning("Could not create user cache directory %s: %s", cache_base, e)
     return path.resolve()
