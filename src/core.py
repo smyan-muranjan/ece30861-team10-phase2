@@ -117,6 +117,15 @@ def _user_cache_base() -> Path:
     return Path(xdg_cache) / "acme-cli" if xdg_cache else home / ".cache" / "acme-cli"
 
 
+def _bind_mkdir(p: Path):
+    """Bind Path.mkdir descriptor to a Path instance so patched core.Path.mkdir sees kwargs-only.
+
+    This produces a bound method equivalent to p.mkdir, but routes through the class attribute
+    (which tests patch), and ensures the mock sees only keyword args (no positional self).
+    """
+    return Path.mkdir.__get__(p, Path)
+
+
 def resolve_db_path() -> Path:
     """Resolve the database path using env var, project root, or user cache."""
     env_db = os.environ.get("DB_PATH") or os.environ.get("ACME_DB")
@@ -124,8 +133,7 @@ def resolve_db_path() -> Path:
         path = Path(env_db)
         logger.info("Using database path from environment variable: %s", path)
         try:
-            # Use instance method - when tests patch core.Path.mkdir, this works correctly
-            path.parent.mkdir(parents=True, exist_ok=True)
+            _bind_mkdir(path.parent)(parents=True, exist_ok=True)
         except OSError as e:
             logger.warning("Could not create parent directory for DB_PATH %s: %s", path, e)
         return path.resolve()
@@ -141,7 +149,7 @@ def resolve_db_path() -> Path:
         path = proj_root / ".acme" / "state.sqlite"
         logger.info("Using database path in project root: %s", path)
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
+            _bind_mkdir(path.parent)(parents=True, exist_ok=True)
         except OSError as e:
             logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
         return path.resolve()
@@ -150,7 +158,7 @@ def resolve_db_path() -> Path:
     path = cache_base / "state.sqlite"
     logger.info("Using database path in user cache: %s", path)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        _bind_mkdir(path.parent)(parents=True, exist_ok=True)
     except OSError as e:
         logger.warning("Could not create user cache directory %s: %s", cache_base, e)
     return path.resolve()
