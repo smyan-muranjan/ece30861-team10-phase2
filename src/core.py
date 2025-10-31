@@ -333,7 +333,8 @@ def evaluate_metrics(
         conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except db.sqlite3.Error as e:
-        logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
+        logger.error("Failed to persist metrics for rid=%s "
+        "due to DB error: %s", rid, e, exc_info=True)
         if conn:
             try:
                 conn.rollback()
