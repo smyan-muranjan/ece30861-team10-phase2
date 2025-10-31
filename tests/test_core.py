@@ -16,7 +16,7 @@ try:
     from src.url_router import ParsedUrl, UrlType
     helpers_in_core = True
     try:
-        from src.core import _find_project_root, _user_cache_base  # noqa: F401
+        from src.core import _find_project_root  # noqa: F401
     except ImportError:
         helpers_in_core = False
 except ImportError:  # pragma: no cover
@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover
     from url_router import ParsedUrl, UrlType  # type: ignore
     helpers_in_core = False
     try:
-        from core import _find_project_root, _user_cache_base  # type: ignore  # noqa: F401
+        from core import _find_project_root  # type: ignore  # noqa: F401
         helpers_in_core = True
     except ImportError:
         print("Warning: Path helpers not found.")
@@ -187,7 +187,8 @@ def test_attach_explicit_links_build_fails(mock_build_ctx, caplog):
     assert "explicit code attach failed: Simulated build failure" in model_ctx.fetch_logs
     assert "explicit dataset attach failed: Simulated build failure" in model_ctx.fetch_logs
     assert "Explicit code attach failed for http://bad.code: Simulated build failure" in caplog.text
-    assert "Explicit dataset attach failed for http://bad.dataset: Simulated build failure" in caplog.text
+    assert "Explicit dataset attach failed for http://bad.dataset: " \
+        "Simulated build failure" in caplog.text
 
 
 @patch("src.core.resolve_db_path", return_value=Path("/tmp/test_eval.db"))
@@ -196,7 +197,8 @@ def test_attach_explicit_links_build_fails(mock_build_ctx, caplog):
 @patch("src.core.init_weights")
 @patch("src.core.init_metrics")
 def test_evaluate_metrics_success(
-    mock_init_metrics, mock_init_weights, mock_metric_eval_class, mock_db_module, mock_resolve, caplog
+    mock_init_metrics, mock_init_weights, mock_metric_eval_class,
+    mock_db_module, mock_resolve, caplog
 ):
     caplog.set_level(logging.INFO)
     mock_metric1 = MagicMock(spec=metric_eval.BaseMetric)

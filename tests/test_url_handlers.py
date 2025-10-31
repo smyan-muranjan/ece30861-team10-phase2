@@ -13,8 +13,12 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 import handlers  # noqa: E402
-from handlers import (CodeUrlHandler, DatasetUrlHandler,  # noqa: E402
-                      ModelUrlHandler, UrlHandler)
+from handlers import (  # noqa: E402
+    CodeUrlHandler,
+    DatasetUrlHandler,
+    ModelUrlHandler,
+    UrlHandler,
+)
 from src.repo_context import RepoContext  # noqa: E402
 from url_router import UrlType  # noqa: E402
 

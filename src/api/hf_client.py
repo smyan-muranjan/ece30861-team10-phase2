@@ -10,7 +10,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 try:
-    from huggingface_hub import HfApi  # type: ignore
+    from huggingface_hub import HfApi
 except Exception:  # pragma: no cover
     HfApi = None  # type: ignore
 

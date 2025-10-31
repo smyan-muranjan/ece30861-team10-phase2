@@ -10,7 +10,6 @@ import subprocess
 import sys
 import time
 from io import StringIO
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -543,6 +542,7 @@ class TestAPIClientBasicFunctionality:
             return None
         token = mock_get_env_with_fallbacks("PRIMARY_TOKEN", "FALLBACK_TOKEN")
         assert token == "fallback_value"
+
         def mock_get_empty_env(primary, *fallbacks):  # noqa: ANN001
             return None
         token = mock_get_empty_env("PRIMARY_TOKEN", "FALLBACK_TOKEN")

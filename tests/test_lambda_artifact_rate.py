@@ -8,7 +8,7 @@ import json
 import sqlite3
 import sys
 from pathlib import Path
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -26,23 +26,7 @@ import app as rate_handler  # noqa: E402
 @pytest.fixture(autouse=True)
 def mock_rate_dependencies():
     """Patch dependencies as imported in the lambda module."""
-    with patch(
-        "app.init_weights",
-        return_value={
-            "BusFactor": 0.1,
-            "CodeQuality": 0.1,
-            "CommunityRating": 0.1,
-            "DatasetAvailability": 0.1,
-            "DatasetQuality": 0.1,
-            "License": 0.1,
-            "PerformanceClaims": 0.1,
-            "RampUpTime": 0.1,
-            "Size": 0.1,
-            "Reproducibility": 0.05,
-            "Reviewedness": 0.05,
-            "TreeScore": 0.0,
-        },
-    ) as mock_init_weights, patch("app.open_db") as mock_open_db, patch(
+    with patch("app.open_db") as mock_open_db, patch(
         "app.latest_metric"
     ) as mock_latest_metric, patch(
         "app.resolve_db_path", return_value=Path("/tmp/rate_test.db")

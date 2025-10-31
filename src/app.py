@@ -14,12 +14,12 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 # Robust imports for both flat and package execution
 try:
-    from core import (  # type: ignore[import-not-found]
+    from core import (
         attach_explicit_links,
         build_context_for_url,
         check_ingest_threshold,
@@ -27,7 +27,7 @@ try:
         resolve_db_path,
     )
 except Exception:  # pragma: no cover
-    from .core import (  # type: ignore[no-redef,import-not-found]
+    from .core import (
         attach_explicit_links,
         build_context_for_url,
         check_ingest_threshold,
@@ -36,16 +36,16 @@ except Exception:  # pragma: no cover
     )
 
 try:
-    from db import link_resources, open_db, resource_id_by_key, upsert_resource  # type: ignore[import-not-found]
+    from db import link_resources, open_db, resource_id_by_key, upsert_resource
 except Exception:  # pragma: no cover
-    from .db import (  # type: ignore[no-redef,import-not-found]
+    from .db import (
         link_resources,
         open_db,
         resource_id_by_key,
         upsert_resource,
     )
 
-from net_scorer import _emit_ndjson  # type: ignore[import-not-found]
+from net_scorer import _emit_ndjson
 
 logger = logging.getLogger(__name__)
 
@@ -414,7 +414,8 @@ def main_cli() -> int:
 def _emit_error_ndjson(name_hint: str = "unknown", category: str = "UNKNOWN") -> None:
     """Print a default NDJSON structure indicating failure for CLI."""
     valid_categories = ["MODEL", "DATASET", "CODE", "UNKNOWN"]
-    safe_category = category.upper() if category and category.upper() in valid_categories else "UNKNOWN"
+    safe_category = category.upper() if category and category.upper() in valid_categories \
+        else "UNKNOWN"
 
     name = "unknown"
     if name_hint and name_hint != "unknown":
@@ -485,9 +486,9 @@ if __name__ == "__main__":
     sys.exit(main_cli())
 
 # Test shims / exports for patching in tests
-init_weights = None  # type: ignore[assignment]
-latest_metric = None  # type: ignore[assignment]
-s3_client = None  # type: ignore[assignment]
+init_weights = None
+latest_metric = None
+s3_client = None
 tempfile = tempfile
 os = os
 resource_id_by_key = resource_id_by_key
@@ -539,7 +540,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
             if s3_client is not None:
                 try:
-                    s3_client.upload_file(  # type: ignore[attr-defined]
+                    s3_client.upload_file(
                         "/tmp/dummy", bucket, key
                     )
                 except Exception:  # pragma: no cover
@@ -614,7 +615,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         weights: Dict[str, float] = {}
         if callable(init_weights):
-            w = init_weights()  # type: ignore[misc]
+            w = init_weights()
             if isinstance(w, dict):
                 weights = {str(k): float(v) for k, v in w.items()}
         
@@ -667,7 +668,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "body": json.dumps(
                     {
                         "error": (
-                            "Rating incomplete for artifact ID {rid}. Missing metrics: {miss}".format(
+                            "Rating incomplete for artifact ID {rid}. "
+                            "Missing metrics: {miss}".format(
                                 rid=rid, miss=", ".join(sorted(list(set(missing))))
                             )
                         )

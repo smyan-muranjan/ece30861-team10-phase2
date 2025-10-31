@@ -1,7 +1,13 @@
 import sqlite3
 
-from src.db import (latest_metric, link_resources, open_db, resource_id_by_key,
-                    upsert_metric, upsert_resource)
+from src.db import (
+    latest_metric,
+    link_resources,
+    open_db,
+    resource_id_by_key,
+    upsert_metric,
+    upsert_resource,
+)
 
 
 def test_open_db(tmp_path):
