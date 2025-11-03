@@ -82,8 +82,8 @@ Resources:
   ArtifactUploadFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: lambdas/artifactUpload/ # Points to the new handler's directory
-      Handler: app.lambda_handler
+      CodeUri: . # Points to the new handler's directory
+      Handler: lambdas.artifactUpload.app.lambda_handler
       Description: Handles artifact creation (upload/ingest).
       Timeout: 300 # Increased timeout for potential download, eval, upload
       MemorySize: 1024 # Increased memory for processing/evaluation
@@ -112,8 +112,8 @@ Resources:
   ArtifactRateFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: lambdas/artifactRate/ # Points to the new handler's directory
-      Handler: app.lambda_handler
+      CodeUri: . # Points to the new handler's directory
+      Handler: lambdas.artifactRate.app.lambda_handler
       Description: Retrieves ratings for a model artifact.
       Timeout: 60 # Should be faster than upload/eval
       MemorySize: 512 # Moderate memory
