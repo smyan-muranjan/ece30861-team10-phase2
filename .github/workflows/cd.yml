@@ -7,7 +7,7 @@ on:
       - main
 
   # Trigger for preview deployments
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, closed]
     branches:
       - main
@@ -50,9 +50,14 @@ jobs:
     # Only run this job on a PR event that ISN'T a close event
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
+    if: github.actor == 'teammate-username'
     steps:
-      - name: Checkout code
+      - name: Checkout PR code safely
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
