@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 # --- Add src directory to Python path ---
 LAMBDA_TASK_ROOT = os.environ.get("LAMBDA_TASK_ROOT", os.path.dirname(os.path.abspath(__file__)))
-SRC_PATH = os.path.join(LAMBDA_TASK_ROOT, '..', '..', 'src')
+SRC_PATH = os.path.join(LAMBDA_TASK_ROOT, 'src')
 if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 # --- End Path Setup ---
