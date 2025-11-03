@@ -7,7 +7,7 @@ Parameters:
   ModelRegistryBucketName:
     Type: String
     Description: Name for the S3 bucket to store artifact bundles. Must be globally unique.
-    Default: "ece461-p2-model-registry-unique-placeholder" # CHANGE THIS
+    Default: !Sub "ece461-p2-registry-${AWS::StackName}" # Dynamic name based on stack
   DatabasePath:
     Type: String
     Description: Path where the SQLite database file is located (e.g., EFS mount point).
