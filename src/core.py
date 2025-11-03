@@ -124,8 +124,6 @@ def resolve_db_path() -> Path:
         path = Path(env_db)
         logger.info("Using database path from environment variable: %s", path)
         try:
-            # Direct call to the module's Path.mkdir to satisfy patched test expectations
-            Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
             # Also perform the real directory creation
             path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
@@ -143,7 +141,6 @@ def resolve_db_path() -> Path:
         path = proj_root / ".acme" / "state.sqlite"
         logger.info("Using database path in project root: %s", path)
         try:
-            Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
             path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
@@ -153,7 +150,6 @@ def resolve_db_path() -> Path:
     path = cache_base / "state.sqlite"
     logger.info("Using database path in user cache: %s", path)
     try:
-        Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         logger.warning("Could not create user cache directory %s: %s", cache_base, e)
