@@ -44,6 +44,7 @@ This entire file will be REPLACED when deploying to AWS:
 """
 
 from datetime import datetime
+
 # init flask app
 # Point Flask to the root directory for templates and static files
 from pathlib import Path
