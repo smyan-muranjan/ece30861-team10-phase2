@@ -1,0 +1,124 @@
+<!--
+  PLACEHOLDER WEB UI!!!!
+  TODO: Replace placeholder API calls with actual Lambda endpoints
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Model Registry - ECE-461</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    
+    <header role="banner" class="header">
+        <h1>Model Registry</h1>
+        <nav role="navigation" aria-label="Main navigation">
+            <ul>
+                <li><a href="#upload">Upload Model</a></li>
+                <li><a href="#browse">Browse</a></li>
+                <li><a href="#search">Search</a></li>
+                <li><a href="#health">Health Dashboard</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main id="main-content" role="main">
+        <!-- Health Dashboard Section -->
+        <section id="health-dashboard" class="dashboard-section" aria-labelledby="health-heading">
+            <h2 id="health-heading">System Health</h2>
+            <div class="dashboard-grid">
+                <div class="metric-card" role="region" aria-label="Requests per second">
+                    <h3>Requests/sec</h3>
+                    <p class="metric-value" id="req-per-sec">--</p>
+                </div>
+                <div class="metric-card" role="region" aria-label="Error rate">
+                    <h3>Error Rate</h3>
+                    <p class="metric-value" id="error-rate">--</p>
+                </div>
+                <div class="metric-card" role="region" aria-label="Average latency">
+                    <h3>Avg Latency (ms)</h3>
+                    <p class="metric-value" id="avg-latency">--</p>
+                </div>
+                <div class="metric-card" role="region" aria-label="Active downloads">
+                    <h3>Active Downloads</h3>
+                    <p class="metric-value" id="active-downloads">--</p>
+                </div>
+            </div>
+            <button id="trigger-performance-test" class="btn btn-primary">
+                Run Performance Test
+            </button>
+        </section>
+
+        <!-- Upload Section -->
+        <section id="upload-section" class="upload-section" aria-labelledby="upload-heading">
+            <h2 id="upload-heading">Upload Model</h2>
+            <form id="upload-form" role="form" aria-label="Model upload form">
+                <div class="form-group">
+                    <label for="model-file">Model File (.zip)</label>
+                    <input type="file" id="model-file" accept=".zip" required
+                           aria-describedby="file-help">
+                    <small id="file-help">Upload a zipped model package</small>
+                </div>
+                <button type="submit" class="btn btn-primary">Upload Model</button>
+            </form>
+            <div id="upload-status" role="status" aria-live="polite"></div>
+        </section>
+
+        <!-- Ingest Section -->
+        <section id="ingest-section" class="ingest-section" aria-labelledby="ingest-heading">
+            <h2 id="ingest-heading">Ingest from Hugging Face</h2>
+            <form id="ingest-form" role="form" aria-label="Hugging Face ingest form">
+                <div class="form-group">
+                    <label for="hf-model-id">Hugging Face Model ID</label>
+                    <input type="text" id="hf-model-id" placeholder="e.g., bert-base-uncased" required
+                           aria-describedby="hf-help">
+                    <small id="hf-help">Enter the Hugging Face model identifier</small>
+                </div>
+                <button type="submit" class="btn btn-primary">Ingest Model</button>
+            </form>
+            <div id="ingest-status" role="status" aria-live="polite"></div>
+        </section>
+
+        <!-- Browse Models Section -->
+        <section id="browse-section" class="browse-section" aria-labelledby="browse-heading">
+            <h2 id="browse-heading">Browse Models</h2>
+            <div class="filter-controls">
+                <label for="limit">Results per page:</label>
+                <select id="limit" aria-label="Results per page">
+                    <option value="10">10</option>
+                    <option value="25" selected>25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                </select>
+                <button id="load-models-btn" class="btn btn-secondary">Load Models</button>
+            </div>
+            <div id="models-list" role="region" aria-label="Models list"></div>
+        </section>
+
+        <!-- Search Section -->
+        <section id="search-section" class="search-section" aria-labelledby="search-heading">
+            <h2 id="search-heading">Search Models</h2>
+            <form id="search-form" role="search" aria-label="Model search">
+                <div class="form-group">
+                    <label for="search-query">Search Query</label>
+                    <input type="text" id="search-query" placeholder="Enter model name or regex" required
+                           aria-describedby="search-help">
+                    <small id="search-help">Search by model name using regex patterns</small>
+                </div>
+                <button type="submit" class="btn btn-primary">Search</button>
+            </form>
+            <div id="search-results" role="region" aria-label="Search results"></div>
+        </section>
+    </main>
+
+    <footer role="contentinfo" class="footer">
+        <p>&copy; 2025 ECE-461 Team 10.</p>
+    </footer>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
+
