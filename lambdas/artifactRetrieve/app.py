@@ -2,41 +2,18 @@
 import json
 import logging
 import os
-import sys
 import time
 import uuid
-from pathlib import Path
-from typing import Any, Dict, Optional
-
-# --- Add src directory to Python path ---
-LAMBDA_TASK_ROOT = os.environ.get("LAMBDA_TASK_ROOT", os.path.dirname(os.path.abspath(__file__)))
-SRC_PATH = os.path.join(LAMBDA_TASK_ROOT, '..', '..', 'src')
-if SRC_PATH not in sys.path:
-    sys.path.insert(0, SRC_PATH)
-# --- End Path Setup ---
+from typing import Any, Dict
 
 import boto3
-
-# --- Corrected Imports ---
-try:
-    from db import open_db
-    from core import resolve_db_path
-except ImportError as e:
-    logging.critical(f"Failed to import core/db modules: {e}", exc_info=True)
-    # For testing, provide fallback implementations
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        def open_db(path): return None
-        def resolve_db_path(): return Path("/tmp/test.db")
-    else:
-        sys.exit(f"Import Error: {e}")
 
 # --- Logging Setup ---
 logger = logging.getLogger(__name__)
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO").upper())
 
 # --- Environment Variables ---
-S3_BUCKET = "example-models-storage"
-DB_PATH = resolve_db_path()
+S3_BUCKET = os.environ.get("S3_BUCKET_NAME")
 
 # Initialize S3 client
 s3_client = boto3.client("s3")
