@@ -12,8 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from src.metric_eval import MetricEval  # noqa: E402
 from src.metrics.base_metric import BaseMetric  # noqa: E402
-from src.metrics.community_rating_metric import \
-    CommunityRatingMetric  # noqa: E402
+from src.metrics.community_rating_metric import CommunityRatingMetric  # noqa: E402
 
 
 class SimpleTestMetric(BaseMetric):

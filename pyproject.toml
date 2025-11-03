@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.mypy]
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+strict_optional = true
+
+[[tool.mypy.overrides]]
+module = [
+    "core",
+    "db", 
+    "handlers",
+    "metric_eval",
+    "repo_context",
+    "url_router",
+    "net_scorer"
+]
+ignore_missing_imports = true
+
+[tool.isort]
+profile = "black"
+known_first_party = ["src"]
+
+[tool.flake8]
+max-line-length = 100
+extend-ignore = ["E203", "W503"]

@@ -39,8 +39,7 @@ class MockRepoContext:
 try:
     from src.metrics.bus_factor_metric import BusFactorMetric
     from src.metrics.code_quality_metric import CodeQualityMetric
-    from src.metrics.dataset_availability_metric import \
-        DatasetAvailabilityMetric
+    from src.metrics.dataset_availability_metric import DatasetAvailabilityMetric
     from src.metrics.dataset_quality_metric import DatasetQualityMetric
     from src.metrics.license_metric import LicenseMetric
     from src.metrics.performance_claims_metric import PerformanceClaimsMetric
