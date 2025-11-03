@@ -7,7 +7,7 @@ Parameters:
   DatabasePath:
     Type: String
     Description: Path where the SQLite database file is located (e.g., EFS mount point).
-    Default: "/mnt/data/state.sqlite" # Example for EFS mounted at /mnt/data
+    Default: "/tmp/state.sqlite"
   LogLevel:
     Type: String
     Description: Logging level for Lambda functions (INFO, DEBUG, WARNING, ERROR).
