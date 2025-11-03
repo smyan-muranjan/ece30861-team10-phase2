@@ -48,7 +48,7 @@ jobs:
   # JOB 2: Deploy a temporary stack when a PR is opened or updated
   deploy-preview:
     # Only run this job on a PR event that ISN'T a close event
-    if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.actor == 'teammate-username'
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR code safely
