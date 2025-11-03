@@ -130,6 +130,30 @@ Resources:
             Path: /artifact/model/{id}/rate # Path parameter defined in API Gateway
             Method: get
 
+  # New Artifact Retrieve Function
+  ArtifactRetrieveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/artifactRetrieve/ # Points to the new handler's directory
+      Handler: app.lambda_handler
+      Description: Retrieves an artifact by ID and type.
+      Timeout: 30
+      MemorySize: 512
+      Policies: # Define necessary IAM permissions
+        - S3ReadPolicy:
+            BucketName: !Ref ModelRegistryBucketName
+        # Add EFS read access policy if DB_PATH is on EFS
+        # - EFSReadPolicy:
+        #     MountPath: /mnt/data
+        #     FileSystemId: !Ref YourEFSFileSystemId
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ModelRegistryApi
+            Path: /artifacts/{artifact_type}/{id} # Path parameter defined in API Gateway
+            Method: get
+
   # --- Add other functions for remaining endpoints (Reset, GetByID, etc.) later ---
 
 Outputs:
