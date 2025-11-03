@@ -82,12 +82,6 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         logger.info(f"[{request_id}] Request details: Artifact ID={artifact_id}")
 
-        # Authentication check (placeholder)
-        auth_token = event.get('headers', {}).get('X-Authorization')
-        if not auth_token:
-            logger.warning(f"[{request_id}] Missing X-Authorization header.")
-            # return {'statusCode': 403, 'body': json.dumps({"error": "Authentication required"})}
-
     except Exception as e:
         logger.error(f"[{request_id}] Error parsing input: {e}", exc_info=True)
         return {'statusCode': 400, 'body': json.dumps({"error": "Bad request format"})}
