@@ -24,6 +24,7 @@ Globals:
         S3_BUCKET_NAME: !Ref ModelRegistryBucket
         DB_PATH: !Ref DatabasePath
         LOG_LEVEL: !Ref LogLevel
+        GITHUB_TOKEN: !Sub "{{resolve:secretsmanager:ece461/github-token:SecretString}}"
         # Add other common env vars like GENAI_API_KEY if using LLM client
         # GENAI_API_KEY: '{{resolve:secretsmanager:YourSecretName:SecretString:ApiKey}}' # Example using Secrets Manager
     # Add VPC configuration here if accessing resources like EFS
@@ -86,6 +87,11 @@ Resources:
       Policies: # Define necessary IAM permissions
         - S3WritePolicy:
             BucketName: !Ref ModelRegistryBucket
+        - Statement:
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ece461/github-token*"
         # Add EFS access policy if DB_PATH is on EFS
         # - EFSWritePolicy:
         #     MountPath: /mnt/data

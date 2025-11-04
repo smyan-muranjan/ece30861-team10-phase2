@@ -150,11 +150,8 @@ class GHClient:
             logging.error(
                 "GHClient initialization failed: GITHUB_TOKEN is missing or invalid format."
             )
-            self._http = _make_session(None)
-            self._token_available = False
-            return
+            sys.exit(1)
         self._http = _make_session(token)
-        self._token_available = True
         # Check token validity by making a call to GitHub API
         try:
             resp = self._http.get("https://api.github.com/user")
