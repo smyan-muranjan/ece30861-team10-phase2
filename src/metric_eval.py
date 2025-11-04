@@ -5,6 +5,7 @@ import math
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Tuple
+import logging
 
 from src.metrics.base_metric import BaseMetric
 
@@ -74,6 +75,9 @@ def init_metrics() -> List[BaseMetric]:
         ("PerformanceClaims", "metrics.performance_claims_metric", "PerformanceClaimsMetric"),
         ("RampUpTime", "metrics.ramp_up_time_metric", "RampUpTimeMetric"),
         ("Size", "metrics.size_metric", "SizeMetric"),
+        ("Reproducibility", "src.metrics.reproducibility_metric", "ReproducibilityMetric"),
+        ("Reviewedness", "src.metrics.reviewedness_metric", "ReviewednessMetric"),
+        ("Treescore", "src.metrics.treescore_metric", "TreescoreMetric"),
     ]
 
     out: List[BaseMetric] = []
@@ -88,21 +92,24 @@ def init_metrics() -> List[BaseMetric]:
                     f"does not match expected '{expected_name}'"
                 )
             out.append(m)
-        except Exception:
-            pass
+        except Exception as e:
+            logging.warning("Failed to import metric %s.%s: %s", mod_path, cls_name, e)
     return out
 
 
 def init_weights() -> Dict[str, float]:
     # Keys MUST match metric.name exactly.
     return {
-        "BusFactor": 0.15,
-        "CodeQuality": 0.15,
-        "CommunityRating": 0.15,
-        "DatasetAvailability": 0.10,
-        "DatasetQuality": 0.10,
-        "License": 0.10,
-        "PerformanceClaims": 0.10,
-        "RampUpTime": 0.10,
-        "Size": 0.05,
+        "BusFactor": 0.12,
+        "CodeQuality": 0.12,
+        "CommunityRating": 0.12,
+        "DatasetAvailability": 0.08,
+        "DatasetQuality": 0.08,
+        "License": 0.12,
+        "PerformanceClaims": 0.08,
+        "RampUpTime": 0.08,
+        "Size": 0.04,
+        "Reproducibility": 0.08,  # NEW
+        "Reviewedness": 0.04,     # NEW (lower weight since -1 for HF models)
+        "Treescore": 0.04,        # NEW
     }

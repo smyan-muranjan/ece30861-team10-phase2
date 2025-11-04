@@ -304,7 +304,7 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
     required = [
         "BusFactor",
         "CodeQuality",
-        "CommunityRating",
+        "CommunityRating", 
         "DatasetAvailability",
         "DatasetQuality",
         "License",
@@ -313,6 +313,7 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
         "Size",
         "Reproducibility",
         "Reviewedness",
+        "Treescore",
     ]
 
     logger.info("Checking ingest thresholds for scores: %s", scores)
@@ -331,7 +332,7 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
             score = scores[metric_name]
 
         if metric_name == "Reviewedness" and score == -1.0:
-            logger.debug("Threshold check: Reviewedness is -1.0 (passes)")
+            logger.debug("Threshold check: Reviewedness is -1.0 (passes for HF models)")
             continue
 
         if score < 0.5:
