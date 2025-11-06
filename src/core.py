@@ -78,85 +78,25 @@ def _prune_closed_logging_handlers() -> None:
             root_logger.removeHandler(handler)
 
 
-def _find_project_root(start: Path) -> Optional[Path]:
-    """Find nearest parent containing a '.git' folder."""
-    cur = start.resolve()
-    for _ in range(10):
-        git_path = cur / ".git"
-        if git_path.exists():
-            logger.debug("Found project root at: %s", cur)
-            return cur
-        if cur.parent == cur:
-            break
-        cur = cur.parent
-    logger.debug("No project root (.git) found from: %s", start)
-    return None
-
-
-def _user_cache_base() -> Path:
-    """Determine platform-specific user cache directory for the app."""
-    sysname = platform.system()
-    home = Path.home()
-
-    env_cache = os.environ.get("ACME_CACHE_DIR")
-    if env_cache:
-        logger.debug("Using cache directory from ACME_CACHE_DIR: %s", env_cache)
-        return Path(env_cache)
-
-    if sysname == "Darwin":
-        return home / "Library" / "Application Support" / "acme-cli"
-
-    if sysname == "Windows":
-        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-        if base:
-            return Path(base) / "acme-cli" / "Cache"
-        logger.warning("APPDATA/LOCALAPPDATA not found. Using fallback cache path.")
-        return home / ".acme_cache"
-
-    xdg_cache = os.environ.get("XDG_CACHE_HOME")
-    return Path(xdg_cache) / "acme-cli" if xdg_cache else home / ".cache" / "acme-cli"
-
-
 def resolve_db_path() -> Path:
-    """Resolve the database path using env var, project root, or user cache."""
-    env_db = os.environ.get("DB_PATH") or os.environ.get("ACME_DB")
-    if env_db:
-        path = Path(env_db)
-        logger.info("Using database path from environment variable: %s", path)
-        try:
-            # Direct call to the module's Path.mkdir to satisfy patched test expectations
-            Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
-            # Also perform the real directory creation
-            path.parent.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            logger.warning("Could not create parent directory for DB_PATH %s: %s", path, e)
-        return path.resolve()
+    """
+    Resolve the database path. In a Lambda environment, this MUST
+    be specified by an environment variable pointing to /tmp.
+    """
+    # DB_PATH is set in template.yaml.
+    # Fallback to /tmp/state.sqlite for local testing if not set.
+    env_db = os.environ.get("DB_PATH", "/tmp/state.sqlite")
 
+    path = Path(env_db)
+
+    # Ensure the parent directory (e.g., /tmp) exists
     try:
-        start_path = Path.cwd()
-    except Exception as e:
-        start_path = Path.home()
-        logger.warning("Could not get cwd (%s), starting from %s", e, start_path)
-
-    proj_root = _find_project_root(start_path)
-    if proj_root:
-        path = proj_root / ".acme" / "state.sqlite"
-        logger.info("Using database path in project root: %s", path)
-        try:
-            Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
-            path.parent.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
-        return path.resolve()
-
-    cache_base = _user_cache_base()
-    path = cache_base / "state.sqlite"
-    logger.info("Using database path in user cache: %s", path)
-    try:
-        Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
         path.parent.mkdir(parents=True, exist_ok=True)
+        logger.info("Using database path: %s", path)
     except OSError as e:
-        logger.warning("Could not create user cache directory %s: %s", cache_base, e)
+        logger.error("Could not create parent directory for DB_PATH %s: %s", path, e)
+        # This will likely fail if the path isn't /tmp, but let it continue
+
     return path.resolve()
 
 
@@ -364,7 +304,7 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
     required = [
         "BusFactor",
         "CodeQuality",
-        "CommunityRating",
+        "CommunityRating", 
         "DatasetAvailability",
         "DatasetQuality",
         "License",
@@ -373,6 +313,7 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
         "Size",
         "Reproducibility",
         "Reviewedness",
+        "Treescore",
     ]
 
     logger.info("Checking ingest thresholds for scores: %s", scores)
@@ -391,7 +332,7 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
             score = scores[metric_name]
 
         if metric_name == "Reviewedness" and score == -1.0:
-            logger.debug("Threshold check: Reviewedness is -1.0 (passes)")
+            logger.debug("Threshold check: Reviewedness is -1.0 (passes for HF models)")
             continue
 
         if score < 0.5:

@@ -42,6 +42,37 @@ class BusFactorMetric(BaseMetric):
         return contributors
 
     def evaluate(self, repo_context: dict) -> float:
+        ctx_obj = repo_context.get("_ctx_obj")
+        if not isinstance(ctx_obj, RepoContext):
+            return 0.0
+
+        # Check if this is a Hugging Face model
+        is_hf = bool(getattr(ctx_obj, 'hf_id', None))
+        
+        if is_hf:
+            return self._evaluate_hf_bus_factor(ctx_obj, repo_context)
+        else:
+            return self._evaluate_github_bus_factor(ctx_obj, repo_context)
+
+    def _evaluate_hf_bus_factor(self, ctx: RepoContext, repo_context: dict) -> float:
+        """For HF models, look at organization vs individual authors."""
+        hf_id = getattr(ctx, 'hf_id', '')
+        
+        if '/' in hf_id:
+            org_name = hf_id.split('/')
+            
+            # Well-known organizations with multiple contributors
+            major_orgs = ['google', 'microsoft', 'facebook', 'huggingface', 'openai', 
+                        'nvidia', 'meta', 'ibm', 'apple', 'amazon']
+            
+            if any(org.lower() in org_name.lower() for org in major_orgs):
+                return 0.8  # High bus factor for major orgs
+            else:
+                return 0.3  # Lower for individual/unknown orgs
+        
+        return 0.2  # No organization structure detected
+
+    def _evaluate_github_bus_factor(self, ctx: RepoContext, repo_context: dict) -> float:
         contributors = self._extract_contributors(repo_context)
 
         if not contributors:

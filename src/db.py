@@ -192,6 +192,12 @@ def upsert_resource(
     )
 
     if files:
+        # Add helper function to handle both dicts and objects
+        def _get(obj, key, default=None):
+            if isinstance(obj, dict):
+                return obj.get(key, default)
+            return getattr(obj, key, default)
+        
         conn.execute("DELETE FROM files WHERE resource_id=?", (rid,))
         conn.executemany(
             "INSERT INTO files(resource_id,path,ext,size_bytes)"
@@ -199,13 +205,15 @@ def upsert_resource(
             [
                 (
                     rid,
-                    str(f["path"]),
-                    f.get("ext"),
-                    int(f.get("size_bytes", 0) or 0),
+                    str(_get(f, "path", "")),
+                    _get(f, "ext"),
+                    int(_get(f, "size_bytes", 0) or 0),
                 )
                 for f in files
+                if _get(f, "path")  # Skip files without a path
             ],
         )
+
     return rid
 
 
