@@ -8,6 +8,7 @@ import logging
 import math
 import os
 import platform
+import re
 import sys
 import time
 from pathlib import Path
@@ -100,6 +101,42 @@ def resolve_db_path() -> Path:
     return path.resolve()
 
 
+def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str]:
+    """Extract GitHub repository URL from Hugging Face model card metadata."""
+    try:
+        card_data = getattr(model_ctx, 'card_data', {}) or {}
+        
+        # Common fields where GitHub URLs are stored
+        github_fields = [
+            'github',
+            'code_repository',
+            'source',
+            'repository',
+            'original_repository'
+        ]
+        
+        for field in github_fields:
+            value = card_data.get(field)
+            if value and isinstance(value, str) and 'github.com' in value.lower():
+                logger.info("Found GitHub URL in model card field '%s': %s", field, value)
+                return value
+        
+        # Check tags for github links
+        tags = getattr(model_ctx, 'tags', []) or []
+        for tag in tags:
+            if isinstance(tag, str) and 'github.com' in tag.lower():
+                match = re.search(r'https?://github\.com/[^/\s]+/[^/\s]+', tag)
+                if match:
+                    logger.info("Found GitHub URL in model tags: %s", match.group(0))
+                    return match.group(0)
+        
+        logger.debug("No GitHub URL found in model card metadata")
+        return None
+    except Exception as e:
+        logger.warning("Error extracting GitHub URL from model card: %s", e)
+        return None
+
+
 def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
     """Build RepoContext based on URL type."""
     _prune_closed_logging_handlers()
@@ -109,13 +146,32 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
     try:
         if parsed.type is UrlType.MODEL:
             logger.debug("URL classified as MODEL: %s", url)
-            return "MODEL", build_model_context(url)
+            model_ctx = build_model_context(url)
+            
+            # Try to find and link GitHub repository
+            gh_url = extract_github_url_from_model_card(model_ctx)
+            if gh_url:
+                try:
+                    logger.info("Attempting to link GitHub repo for model: %s", gh_url)
+                    code_ctx = build_code_context(gh_url)
+                    model_ctx.link_code(code_ctx)
+                    # Store the GitHub URL for metrics to use
+                    if not hasattr(model_ctx, 'gh_url') or not model_ctx.gh_url:
+                        model_ctx.gh_url = gh_url
+                    logger.info("Successfully linked GitHub repo to HF model")
+                except Exception as e:
+                    logger.warning("Failed to link GitHub repo %s: %s", gh_url, e)
+            
+            return "MODEL", model_ctx
+            
         if parsed.type is UrlType.DATASET:
             logger.debug("URL classified as DATASET: %s", url)
             return "DATASET", build_dataset_context(url)
+            
         if parsed.type is UrlType.CODE:
             logger.debug("URL classified as CODE: %s", url)
             return "CODE", build_code_context(url)
+            
         logger.error("Unsupported URL type (%s) for: %s", parsed.type, url)
         raise ValueError("Unsupported URL type")
     except Exception as e:
@@ -182,8 +238,13 @@ def evaluate_metrics(
     """Evaluate metrics for a given context and persist them."""
     _prune_closed_logging_handlers()
 
-    if category != "MODEL":
-        logger.info("Skipping evaluation for non-MODEL category: %s", category)
+    # Skip metrics for DATASET category
+    if category == "DATASET":
+        logger.info("Skipping metric evaluation for DATASET category")
+        return {}, 0.0, {}
+
+    if category != "MODEL" and category != "CODE":
+        logger.info("Skipping evaluation for non-MODEL/CODE category: %s", category)
         return {}, 0.0, {}
 
     url_disp = ctx.hf_id or ctx.gh_url or ctx.url or f"id_{rid}"
@@ -191,7 +252,7 @@ def evaluate_metrics(
 
     weights = init_weights()
     metrics = init_metrics()
-    logger.debug("Metrics to evaluate: %s", [m.name for m in metrics])
+    logger.info("Metrics to evaluate: %s", [m.name for m in metrics])
 
     evaluator = MetricEval(metrics, weights)
     repo_ctx_dict = {**ctx.__dict__, "_ctx_obj": ctx, "category": category}
@@ -273,8 +334,7 @@ def evaluate_metrics(
         conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except db.sqlite3.Error as e:
-        logger.error("Failed to persist metrics for rid=%s "
-        "due to DB error: %s", rid, e, exc_info=True)
+        logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
         if conn:
             try:
                 conn.rollback()
@@ -299,12 +359,21 @@ def evaluate_metrics(
     return scores, net, lats_ms
 
 
-def check_ingest_threshold(scores: Dict[str, float]) -> bool:
+def check_ingest_threshold(scores: Dict[str, float], ctx: Optional["RepoContext"] = None) -> bool:
     """Check if all relevant non-latency scores meet the >= 0.5 threshold."""
+    
+    # Determine if this should skip threshold checks (datasets always pass)
+    if ctx:
+        # Datasets always bypass threshold checks
+        url = getattr(ctx, 'url', '')
+        if 'huggingface.co/datasets/' in url:
+            logger.info("Dataset detected, bypassing threshold checks")
+            return True
+    
     required = [
         "BusFactor",
         "CodeQuality",
-        "CommunityRating", 
+        "CommunityRating",
         "DatasetAvailability",
         "DatasetQuality",
         "License",
@@ -331,8 +400,9 @@ def check_ingest_threshold(scores: Dict[str, float]) -> bool:
         else:
             score = scores[metric_name]
 
-        if metric_name == "Reviewedness" and score == -1.0:
-            logger.debug("Threshold check: Reviewedness is -1.0 (passes for HF models)")
+        # Special handling for -1.0 (metric not applicable)
+        if score == -1.0:
+            logger.debug("Threshold check: Metric '%s' is -1.0 (not applicable, passes)", metric_name)
             continue
 
         if score < 0.5:

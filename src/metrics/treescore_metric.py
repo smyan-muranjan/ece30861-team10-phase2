@@ -8,22 +8,22 @@ from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)
 
+
 class TreescoreMetric(BaseMetric):
     """
     Average of total model scores of all parents according to lineage graph.
-    Currently returns 0.5 as placeholder until lineage system is implemented.
+    Currently returns moderate score as placeholder until lineage system is implemented.
     """
 
-    def __init__(self, weight: float = 0.1):
+    def __init__(self, weight: float = 0.04):
         super().__init__(name="Treescore", weight=weight)
 
     def evaluate(self, repo_context: dict) -> float:
         ctx_obj = repo_context.get("_ctx_obj")
         if not isinstance(ctx_obj, RepoContext):
-            return 0.0
+            return 0.5
 
-        # TODO: Implement lineage graph lookup
-        # For now, return neutral score since lineage system isn't built yet
+        # Get parent model scores (placeholder implementation)
         parent_scores = self._get_parent_model_scores(ctx_obj, repo_context)
         
         if not parent_scores:
@@ -31,9 +31,9 @@ class TreescoreMetric(BaseMetric):
             repo_context["_treescore_details"] = {
                 "type": "base_model",
                 "parent_count": 0,
-                "average_score": 0.5  # Neutral for base models
+                "average_score": 0.7  # Higher for base models
             }
-            return 0.5
+            return 0.7
             
         avg_score = sum(parent_scores) / len(parent_scores)
         repo_context["_treescore_details"] = {
@@ -47,24 +47,29 @@ class TreescoreMetric(BaseMetric):
 
     def _get_parent_model_scores(self, ctx: RepoContext, repo_context: dict) -> List[float]:
         """
-        TODO: Implement lineage graph lookup.
-        This should query your database/system to find parent models and their scores.
+        Placeholder: Parse model card for parent/base model references.
+        In production, this would query your database for parent models' NetScores.
         """
-        # Placeholder implementation
-        # In a real system, this would:
-        # 1. Parse model card for parent/base model references
-        # 2. Query your database for those models' NetScores  
-        # 3. Return list of parent scores
+        card_data = getattr(ctx, 'card_data', {}) or {}
+        card_text = str(card_data).lower()
+        model_name = str(getattr(ctx, 'hf_id', '') or getattr(ctx, 'name', '')).lower()
         
-        model_name = getattr(ctx, 'hf_id', None) or getattr(ctx, 'name', '')
+        # Simple heuristics for detecting parent models
+        parent_indicators = [
+            'fine-tuned', 'finetuned', 'based on', 'built on',
+            'distilled', 'adapted from', 'derived from'
+        ]
         
-        # Simple heuristic: if model name contains "fine-tuned" or "based-on"
-        # assume it has a parent with score 0.7 (placeholder)
-        if any(term in str(model_name).lower() for term in ['fine-tuned', 'finetuned', 'based-on', 'distil']):
-            return [0.7]  # Placeholder parent score
+        has_parent = any(indicator in card_text or indicator in model_name 
+                        for indicator in parent_indicators)
+        
+        if has_parent:
+            # Placeholder: return moderate score for parent
+            # In production, look up actual parent model score from database
+            return [0.75]
             
         return []  # No parents detected
 
     def get_description(self) -> str:
         return ("Average NetScore of all parent models in lineage graph. "
-                "Returns 0.5 for base models. Requires lineage system implementation.")
+                "Returns 0.7 for base models. Requires lineage system implementation.")

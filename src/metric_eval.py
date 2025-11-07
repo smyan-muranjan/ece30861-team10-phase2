@@ -1,13 +1,15 @@
 # metric_eval.py
 from __future__ import annotations
 
+import logging
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Tuple
-import logging
 
 from src.metrics.base_metric import BaseMetric
+
+logger = logging.getLogger(__name__)
 
 
 class MetricEval:
@@ -27,14 +29,18 @@ class MetricEval:
             t0 = time.perf_counter_ns()
             try:
                 val = metric.evaluate(repo_cxt)
-            except Exception:
+            except Exception as e:
+                logger.warning("Metric %s evaluation failed: %s", metric.name, e)
                 val = 0.0
             dur_ms = max(1, int((time.perf_counter_ns() - t0) // 1_000_000))
-            # clamp val to [0,1] and handle NaNs/inf/negatives
+            # clamp val to [0,1] and handle NaNs/inf/negatives, but allow -1.0 as special value
             try:
                 v = float(val)
             except Exception:
                 v = 0.0
+            if v == -1.0:
+                # -1.0 is special "not applicable" value
+                return metric.name, -1.0, dur_ms
             if not math.isfinite(v) or v < 0.0:
                 v = 0.0
             elif v > 1.0:
@@ -56,25 +62,28 @@ class MetricEval:
         return scores
 
     def aggregateScores(self, scores: Dict[str, float]) -> float:
-        total_weight = sum(self.weights.get(name, 0.0) for name in scores)
+        # Filter out -1.0 scores from aggregation
+        applicable_scores = {k: v for k, v in scores.items() if v != -1.0}
+        
+        total_weight = sum(self.weights.get(name, 0.0) for name in applicable_scores)
         if total_weight <= 0.0:
             return 0.0
-        weighted_sum = sum(scores[name] * self.weights.get(name, 0.0) for name in scores)
+        weighted_sum = sum(applicable_scores[name] * self.weights.get(name, 0.0) for name in applicable_scores)
         return max(0.0, min(1.0, weighted_sum / total_weight))
 
 
 def init_metrics() -> List[BaseMetric]:
     """Load only concrete metric classes, skipping any that fail to import."""
     specs = [
-        ("BusFactor", "metrics.bus_factor_metric", "BusFactorMetric"),
-        ("CodeQuality", "metrics.code_quality_metric", "CodeQualityMetric"),
-        ("CommunityRating", "metrics.community_rating_metric", "CommunityRatingMetric"),
-        ("DatasetAvailability", "metrics.dataset_availability_metric", "DatasetAvailabilityMetric"),
-        ("DatasetQuality", "metrics.dataset_quality_metric", "DatasetQualityMetric"),
-        ("License", "metrics.license_metric", "LicenseMetric"),
-        ("PerformanceClaims", "metrics.performance_claims_metric", "PerformanceClaimsMetric"),
-        ("RampUpTime", "metrics.ramp_up_time_metric", "RampUpTimeMetric"),
-        ("Size", "metrics.size_metric", "SizeMetric"),
+        ("BusFactor", "src.metrics.bus_factor_metric", "BusFactorMetric"),
+        ("CodeQuality", "src.metrics.code_quality_metric", "CodeQualityMetric"),
+        ("CommunityRating", "src.metrics.community_rating_metric", "CommunityRatingMetric"),
+        ("DatasetAvailability", "src.metrics.dataset_availability_metric", "DatasetAvailabilityMetric"),
+        ("DatasetQuality", "src.metrics.dataset_quality_metric", "DatasetQualityMetric"),
+        ("License", "src.metrics.license_metric", "LicenseMetric"),
+        ("PerformanceClaims", "src.metrics.performance_claims_metric", "PerformanceClaimsMetric"),
+        ("RampUpTime", "src.metrics.ramp_up_time_metric", "RampUpTimeMetric"),
+        ("Size", "src.metrics.size_metric", "SizeMetric"),
         ("Reproducibility", "src.metrics.reproducibility_metric", "ReproducibilityMetric"),
         ("Reviewedness", "src.metrics.reviewedness_metric", "ReviewednessMetric"),
         ("Treescore", "src.metrics.treescore_metric", "TreescoreMetric"),
@@ -93,7 +102,7 @@ def init_metrics() -> List[BaseMetric]:
                 )
             out.append(m)
         except Exception as e:
-            logging.warning("Failed to import metric %s.%s: %s", mod_path, cls_name, e)
+            logger.warning("Failed to import metric %s.%s: %s", mod_path, cls_name, e)
     return out
 
 
@@ -102,14 +111,14 @@ def init_weights() -> Dict[str, float]:
     return {
         "BusFactor": 0.12,
         "CodeQuality": 0.12,
-        "CommunityRating": 0.12,
+        "CommunityRating": 0.10,
         "DatasetAvailability": 0.08,
         "DatasetQuality": 0.08,
         "License": 0.12,
         "PerformanceClaims": 0.08,
         "RampUpTime": 0.08,
         "Size": 0.04,
-        "Reproducibility": 0.08,  # NEW
-        "Reviewedness": 0.04,     # NEW (lower weight since -1 for HF models)
-        "Treescore": 0.04,        # NEW
+        "Reproducibility": 0.08,
+        "Reviewedness": 0.06,
+        "Treescore": 0.04,
     }
