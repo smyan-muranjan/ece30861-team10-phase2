@@ -121,7 +121,7 @@ Resources:
           Type: Api
           Properties:
             RestApiId: !Ref ApiGateway
-            Path: /artifact/{artifact_type}
+            Path: /artifacts/upload/{artifact_type}
             Method: POST
 
   # Artifact Download Function
@@ -155,13 +155,21 @@ Resources:
           Type: Api
           Properties:
             RestApiId: !Ref ApiGateway
-            Path: /artifact/{artifact_id}
+            Path: /artifacts/download/{artifact_id}
             Method: GET
 
 Outputs:
   ApiEndpoint:
     Description: API Gateway endpoint URL
     Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/'
+  
+  UploadEndpoint:
+    Description: Upload artifact endpoint
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifacts/upload/{artifact_type}'
+  
+  DownloadEndpoint:
+    Description: Download artifact endpoint
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifacts/download/{artifact_id}'
   
   S3BucketName:
     Description: S3 bucket for artifact storage
