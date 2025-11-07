@@ -33,13 +33,13 @@ class DatasetQualityMetric(BaseMetric):
         
         if linked_code:
             for code_ctx in linked_code:
-                result = self._evaluate_dataset_quality(code_ctx, repo_context)
+                result = self._evaluate_dataset_quality(code_ctx, repo_context, ctx_obj)
                 if result > 0:
                     return result
         
-        return self._evaluate_dataset_quality(ctx_obj, repo_context)
+        return self._evaluate_dataset_quality(ctx_obj, repo_context, ctx_obj)
 
-    def _evaluate_dataset_quality(self, ctx: RepoContext, repo_context: dict) -> float:
+    def _evaluate_dataset_quality(self, ctx: RepoContext, repo_context: dict, original_ctx: RepoContext) -> float:
         """Evaluate dataset quality."""
         files = getattr(ctx, 'files', []) or []
         readme = getattr(ctx, 'readme_content', '') or ''
@@ -68,28 +68,40 @@ class DatasetQualityMetric(BaseMetric):
         # Check README content for dataset descriptions
         if readme:
             readme_lower = readme.lower()
-            data_keywords = ['dataset', 'data', 'corpus', 'training data', 'benchmark']
+            data_keywords = ['dataset', 'data', 'corpus', 'training data', 'benchmark', 
+                           'bookcorpus', 'wikipedia', 'pretraining']
             if any(keyword in readme_lower for keyword in data_keywords):
                 quality_indicators['has_data_description'] = True
         
         # Calculate score
         indicator_count = sum(quality_indicators.values())
-        base_score = indicator_count * 0.20  # Each indicator worth 0.20
+        base_score = indicator_count * 0.18  # Each indicator worth 0.18
         
-        # Bonus for well-known datasets/models
-        is_hf = bool(getattr(ctx, 'hf_id', None))
-        hf_id = str(getattr(ctx, 'hf_id', '')).lower()
+        # Bonus for well-known orgs/models - check BOTH contexts
+        is_hf = bool(getattr(original_ctx, 'hf_id', None))
+        hf_id = str(getattr(original_ctx, 'hf_id', '')).lower()
+        gh_url = str(getattr(ctx, 'gh_url', '')).lower()
         
-        # Well-known models likely have good dataset quality
-        if is_hf and any(org in hf_id for org in ['google', 'microsoft', 'facebook', 'openai']):
-            base_score += 0.2
+        # Check both HF ID and GitHub URL for org
+        major_orgs = ['google', 'microsoft', 'facebook', 'openai', 'meta', 
+                     'nvidia', 'anthropic', 'deepmind']
+        
+        is_major_org = any(org in hf_id for org in major_orgs) or any(org in gh_url for org in major_orgs)
+        
+        if is_major_org:
+            base_score += 0.25  # Significant bonus for major orgs
+            logger.info("DatasetQuality: Major org detected, adding bonus")
+        elif is_hf:
+            base_score += 0.10  # Small bonus for any HF model
         
         score = min(1.0, base_score)
         
         repo_context["_datasetquality_details"] = {
             "type": "quality_analysis",
             "indicators": quality_indicators,
-            "indicator_count": indicator_count
+            "indicator_count": indicator_count,
+            "is_major_org": is_major_org,
+            "org_source": "hf_id" if any(org in hf_id for org in major_orgs) else "gh_url" if is_major_org else "none"
         }
         
         return score

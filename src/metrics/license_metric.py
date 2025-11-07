@@ -260,30 +260,37 @@ class LicenseMetric(BaseMetric):
         if not isinstance(ctx_obj, RepoContext):
             return 0.0
 
-        # Check for linked GitHub code context first
-        linked_code = getattr(ctx_obj, 'linked_code', [])
-        if linked_code:
-            for code_ctx in linked_code:
-                if hasattr(code_ctx, 'files'):
-                    logger.info("License: Checking linked GitHub context")
-                    slugs_github = _collect_candidates_github(code_ctx)
-                    if slugs_github:
-                        ok, perm, detected = _classify(slugs_github)
-                        return self._store_and_return(repo_context, ok, perm, detected, slugs_github, "linked_github")
-        
-        # Check if this is HF model
+        # Check if this is HF model - CHECK HF CARD FIRST!
         is_hf = bool(getattr(ctx_obj, 'hf_id', None))
         
         if is_hf:
-            # For HF models, check card data
-            slugs = _collect_candidates_hf(ctx_obj)
-            ok, perm, detected = _classify(slugs)
-            return self._store_and_return(repo_context, ok, perm, detected, slugs, "huggingface")
+            # For HF models, ALWAYS check card data first
+            slugs_hf = _collect_candidates_hf(ctx_obj)
+            if slugs_hf:
+                ok, perm, detected = _classify(slugs_hf)
+                if ok or detected:  # If we found any license info in HF
+                    logger.info("License: Found in HuggingFace model card: %s", detected)
+                    return self._store_and_return(repo_context, ok, perm, detected, slugs_hf, "huggingface")
+            
+            # If no license in HF card, check linked GitHub as fallback
+            linked_code = getattr(ctx_obj, 'linked_code', [])
+            if linked_code:
+                for code_ctx in linked_code:
+                    if hasattr(code_ctx, 'files'):
+                        logger.info("License: Checking linked GitHub context as fallback")
+                        slugs_github = _collect_candidates_github(code_ctx)
+                        if slugs_github:
+                            ok, perm, detected = _classify(slugs_github)
+                            return self._store_and_return(repo_context, ok, perm, detected, slugs_github, "linked_github")
+            
+            # No license found anywhere
+            return self._store_and_return(repo_context, False, 0.0, "unknown", [], "huggingface_no_license")
         else:
-            # For GitHub repos
+            # For pure GitHub repos
             slugs = _collect_candidates_github(ctx_obj)
             ok, perm, detected = _classify(slugs)
             return self._store_and_return(repo_context, ok, perm, detected, slugs, "github")
+
 
     def _store_and_return(self, repo_context: dict, ok: bool, perm: float, 
                          detected: str, slugs: List[str], source_type: str) -> float:

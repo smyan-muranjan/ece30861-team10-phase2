@@ -52,48 +52,73 @@ class RampUpTimeMetric(BaseMetric):
             'examples': False,
             'api_docs': False,
             'tutorial': False,
-            'usage': False
+            'usage': False,
+            'requirements': False,
+            'citation': False
         }
         
-        # More comprehensive checks
-        if re.search(r'install|setup|pip\s+install|requirements|dependencies', doc_lower):
+        # Comprehensive checks with multiple patterns
+        if re.search(r'install|setup|pip\s+install|requirements|dependencies|conda\s+install', doc_lower):
             rampup_indicators['installation'] = True
-        if 'quickstart' in doc_lower or 'getting started' in doc_lower or 'quick start' in doc_lower:
+        
+        if re.search(r'quickstart|getting\s+started|quick\s+start|first\s+steps', doc_lower):
             rampup_indicators['quickstart'] = True
-        if 'example' in doc_lower or 'demo' in doc_lower:
+        
+        if re.search(r'example|demo|sample|illustration', doc_lower):
             rampup_indicators['examples'] = True
-        if 'api' in doc_lower or 'reference' in doc_lower or 'documentation' in doc_lower:
+        
+        if re.search(r'\bapi\b|reference|documentation|docs', doc_lower):
             rampup_indicators['api_docs'] = True
-        if 'tutorial' in doc_lower or 'guide' in doc_lower or 'how to' in doc_lower:
+        
+        if re.search(r'tutorial|guide|walkthrough|how\s+to', doc_lower):
             rampup_indicators['tutorial'] = True
-        if 'usage' in doc_lower or 'using' in doc_lower:
+        
+        if re.search(r'usage|using|how\s+to\s+use', doc_lower):
             rampup_indicators['usage'] = True
+        
+        if re.search(r'requirements\.txt|setup\.py|pyproject\.toml|package\.json', doc_lower):
+            rampup_indicators['requirements'] = True
+        
+        if re.search(r'citation|cite|bibtex|arxiv|paper', doc_lower):
+            rampup_indicators['citation'] = True
         
         # Code examples boost score significantly
         has_code_blocks = '```'
-        has_imports = 'import ' in doc_content or 'from ' in doc_content
+        has_imports = re.search(r'\bimport\s+\w+|\bfrom\s+\w+', doc_content)
         has_code = has_code_blocks or has_imports
         
         # Calculate score
         indicator_count = sum(rampup_indicators.values())
-        base_score = indicator_count * 0.12  # Up to 0.72 from indicators
+        base_score = indicator_count * 0.10  # Each indicator worth 0.10 (up to 0.80)
         
         if has_code:
-            base_score += 0.2  # Big bonus for code examples
+            base_score += 0.15  # Big bonus for code examples
         
         # README length bonus (longer = more detailed)
-        if len(readme) > 5000:
-            base_score += 0.1
-        elif len(readme) > 2000:
+        readme_len = len(readme)
+        if readme_len > 10000:
+            base_score += 0.10
+        elif readme_len > 5000:
+            base_score += 0.07
+        elif readme_len > 2000:
             base_score += 0.05
+        
+        # Bonus for well-structured docs (multiple headers)
+        header_count = len(re.findall(r'^#+\s+', doc_content, re.MULTILINE))
+        if header_count > 10:
+            base_score += 0.05
+        elif header_count > 5:
+            base_score += 0.03
         
         score = min(1.0, base_score)
         
         repo_context["_rampuptime_details"] = {
             "type": "documentation_analysis",
             "indicators": rampup_indicators,
+            "indicator_count": indicator_count,
             "has_code_examples": has_code,
-            "readme_length": len(readme)
+            "readme_length": readme_len,
+            "header_count": header_count
         }
         
         return score
