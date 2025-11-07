@@ -137,7 +137,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """
     Main Lambda handler for artifact upload.
     """
-    request_id = context.request_id if context else "local"
+    request_id = context.aws_request_id if context else "local"
     start_time = time.time()
     
     logger.info("[%s] Starting artifact creation request. Event: %s", request_id, json.dumps(event))
