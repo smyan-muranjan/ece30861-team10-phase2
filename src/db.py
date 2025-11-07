@@ -48,12 +48,6 @@ def python_to_dynamodb(obj):
         return obj
 
 
-def open_db(db_path: Any) -> Any:
-    """Compatibility function - returns table reference instead of connection."""
-    logger.info("Using DynamoDB table: %s", DYNAMODB_TABLE_NAME)
-    return table
-
-
 def upsert_resource(
     conn: Any,
     category: str,
@@ -105,7 +99,8 @@ def upsert_resource(
             'canonical_key': canonical_key,
             'category': category,
             'base': python_to_dynamodb(base),
-            'files': files_data
+            'files': files_data,
+            'metric_data': {}  # Initialize empty metrics map
         }
         
         # Put item
@@ -169,14 +164,16 @@ def upsert_metric(
             'input_fingerprint': '::'.join(input_fingerprint_parts)
         }
         
+        # Use ExpressionAttributeNames to handle reserved keywords
         table.update_item(
             Key={'resource_id': resource_id},
-            UpdateExpression=f'SET metrics.#metric_name = :metric_data',
+            UpdateExpression='SET #metric_data.#metric_name = :data',
             ExpressionAttributeNames={
+                '#metric_data': 'metric_data',  # Avoid 'metrics' reserved word
                 '#metric_name': metric_name
             },
             ExpressionAttributeValues={
-                ':metric_data': metric_data
+                ':data': metric_data
             }
         )
         
