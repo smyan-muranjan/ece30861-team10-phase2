@@ -395,7 +395,10 @@ def evaluate_metrics(
 
 
 def check_ingest_threshold(scores: Dict[str, float], ctx: Optional["RepoContext"] = None) -> bool:
-    """Check if all relevant non-latency scores meet the >= 0.5 threshold."""
+    """
+    Check if the weighted net score meets the >= 0.5 threshold.
+    Individual metrics are NOT required to be >= 0.5, only the final weighted score.
+    """
     
     # Determine if this should skip threshold checks (datasets always pass)
     if ctx:
@@ -405,54 +408,33 @@ def check_ingest_threshold(scores: Dict[str, float], ctx: Optional["RepoContext"
             logger.info("Dataset detected, bypassing threshold checks")
             return True
     
-    required = [
-        "BusFactor",
-        "CodeQuality",
-        "CommunityRating",
-        "DatasetAvailability",
-        "DatasetQuality",
-        "License",
-        "PerformanceClaims",
-        "RampUpTime",
-        "Size",
-        "Reproducibility",
-        "Reviewedness",
-        "Treescore",
-    ]
-
-    logger.info("Checking ingest thresholds for scores: %s", scores)
-
-    all_passed = True
-    missing_for_check: List[str] = []
-
-    for metric_name in required:
-        if metric_name not in scores:
-            logger.warning(
-                "Threshold check: Metric '%s' is missing, treating as 0.0.", metric_name
-            )
-            score = 0.0
-            missing_for_check.append(metric_name)
-        else:
-            score = scores[metric_name]
-
-        # Special handling for -1.0 (metric not applicable)
-        if score == -1.0:
-            logger.debug("Threshold check: Metric '%s' is -1.0 (not applicable, passes)", metric_name)
-            continue
-
-        if score < 0.5:
-            logger.warning(
-                "Ingest threshold FAILED: Metric '%s' score %.3f < 0.5", metric_name, score
-            )
-            all_passed = False
-
-    if not all_passed:
-        logger.warning("Ingest threshold failed due to metrics scoring below 0.5.")
-        if missing_for_check:
-            logger.warning(
-                "The following metrics were missing and treated as 0.0: %s", missing_for_check
-            )
+    # Calculate net score from individual scores
+    from .metric_eval import init_weights
+    weights = init_weights()
+    
+    # Filter out -1.0 scores (not applicable)
+    applicable_scores = {k: v for k, v in scores.items() if v != -1.0}
+    
+    if not applicable_scores:
+        logger.warning("No applicable metrics found")
+        return False
+    
+    # Calculate weighted net score
+    total_weight = sum(weights.get(name, 0.0) for name in applicable_scores)
+    if total_weight <= 0.0:
+        logger.warning("Total weight is zero or negative")
+        return False
+    
+    weighted_sum = sum(applicable_scores[name] * weights.get(name, 0.0) for name in applicable_scores)
+    net_score = weighted_sum / total_weight
+    
+    logger.info("Ingest threshold check: net_score=%.3f (threshold=0.5)", net_score)
+    logger.info("Individual scores: %s", {k: round(v, 3) for k, v in scores.items()})
+    
+    # Only check if NET SCORE >= 0.5
+    if net_score >= 0.5:
+        logger.info("Ingest threshold PASSED: net_score=%.3f >= 0.5", net_score)
+        return True
     else:
-        logger.info("Ingest thresholds PASSED.")
-
-    return all_passed
+        logger.warning("Ingest threshold FAILED: net_score=%.3f < 0.5", net_score)
+        return False
