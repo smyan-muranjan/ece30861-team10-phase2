@@ -79,18 +79,47 @@ class PerformanceClaimsMetric(BaseMetric):
         readme_lower = readme.lower()
         
         claim_indicators = 0
-        if 'performance' in readme_lower or 'benchmark' in readme_lower:
-            claim_indicators += 1
-        if re.search(r'accuracy|precision|recall|f1', readme_lower):
-            claim_indicators += 1
-        if 'results' in readme_lower and ('table' in readme_lower or '|' in readme):
-            claim_indicators += 1
+        claim_types = []
         
-        score = min(1.0, 0.3 + (claim_indicators * 0.23))
+        # Look for performance-related keywords
+        perf_keywords = ['performance', 'benchmark', 'accuracy', 'results', 'evaluation']
+        for keyword in perf_keywords:
+            if keyword in readme_lower:
+                claim_indicators += 1
+                claim_types.append(keyword)
+        
+        # Look for numeric metrics
+        metric_patterns = [
+            (r'\d+\.?\d*\s*%\s*accuracy', 'accuracy_percentage'),
+            (r'f1[:\s-]+[\d.]+', 'f1_score'),
+            (r'precision[:\s-]+[\d.]+', 'precision'),
+            (r'recall[:\s-]+[\d.]+', 'recall'),
+            (r'bleu[:\s-]+[\d.]+', 'bleu'),
+            (r'score[:\s-]+[\d.]+', 'generic_score'),
+        ]
+        
+        for pattern, metric_name in metric_patterns:
+            if re.search(pattern, readme_lower):
+                claim_indicators += 1
+                claim_types.append(metric_name)
+        
+        # Look for tables (common in benchmark results)
+        if '|' in readme and '---' in readme:  # Markdown table indicators
+            claim_indicators += 1
+            claim_types.append('table_results')
+        
+        # Look for citations/papers (indicates research backing)
+        if 'arxiv' in readme_lower or 'paper' in readme_lower or 'cite' in readme_lower:
+            claim_indicators += 1
+            claim_types.append('research_paper')
+        
+        # Calculate score
+        score = min(1.0, 0.2 + (claim_indicators * 0.15))
         
         repo_context["_performanceclaims_details"] = {
             "type": "github_readme",
-            "claims_found": claim_indicators
+            "claims_found": claim_indicators,
+            "claim_types": list(set(claim_types))
         }
         
         return score

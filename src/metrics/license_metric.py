@@ -146,26 +146,51 @@ def _collect_candidates_hf(ctx: RepoContext) -> List[str]:
 def _collect_candidates_github(ctx: RepoContext) -> List[str]:
     """Collect license candidates from GitHub repo."""
     files = getattr(ctx, 'files', []) or []
-    cands: List[str] = []
+    readme = getattr(ctx, 'readme_content', '') or ''
+    
+    slugs = []
     
     # Check for LICENSE files
-    for fi in files:
-        name = str(getattr(fi, "path", "")).split("/")[-1].lower()
-        if LICENSE_FILE_RE.match(name):
-            cands.append("present-file")
+    for f in files:
+        path = str(getattr(f, 'path', '')).lower()
+        filename = path.split('/')[-1]
+        if LICENSE_FILE_RE.match(filename):
+            slugs.append("present-file")
+            logger.info("Found LICENSE file: %s", path)
     
-    # Check README for license mentions
-    readme = getattr(ctx, 'readme_content', '') or ''
+    # Parse README for license information
     if readme:
         readme_lower = readme.lower()
-        # Look for common license patterns in README
-        for lic_name in list(COMPATIBLE_MAP.keys()) + list(INCOMP_KEYS):
-            if lic_name in readme_lower:
-                cands.append(lic_name)
+        
+        # Look for explicit license declarations
+        license_patterns = [
+            (r'apache\s*(?:license)?(?:\s*version)?\s*2\.?0', 'apache-2.0'),
+            (r'apache-2\.0', 'apache-2.0'),
+            (r'mit\s*license', 'mit'),
+            (r'bsd\s*3-clause', 'bsd-3-clause'),
+            (r'bsd\s*2-clause', 'bsd-2-clause'),
+            (r'\bgpl\s*v?3', 'gpl-3.0'),
+            (r'\blgpl', 'lgpl-2.1'),
+        ]
+        
+        for pattern, license_name in license_patterns:
+            if re.search(pattern, readme_lower):
+                slugs.append(license_name)
+                logger.info("Found license '%s' in README via pattern", license_name)
                 break
     
+    # If no license found yet, check for common indicators
+    if not slugs and readme:
+        # Check for Apache license markers
+        if 'licensed under the apache license' in readme.lower():
+            slugs.append('apache-2.0')
+            logger.info("Found Apache license mention in README")
+        elif 'apache software license' in readme.lower():
+            slugs.append('apache-2.0')
+            logger.info("Found Apache Software License in README")
+    
     seen, uniq = set(), []
-    for s in cands:
+    for s in slugs:
         if s not in seen:
             seen.add(s)
             uniq.append(s)

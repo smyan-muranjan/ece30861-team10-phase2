@@ -42,14 +42,17 @@ class DatasetQualityMetric(BaseMetric):
     def _evaluate_dataset_quality(self, ctx: RepoContext, repo_context: dict) -> float:
         """Evaluate dataset quality."""
         files = getattr(ctx, 'files', []) or []
+        readme = getattr(ctx, 'readme_content', '') or ''
         
         quality_indicators = {
             'has_readme': False,
             'has_schema': False,
             'has_validation': False,
-            'documented': False
+            'documented': False,
+            'has_data_description': False
         }
         
+        # Check files
         for f in files:
             path = str(getattr(f, 'path', '')).lower()
             
@@ -57,23 +60,37 @@ class DatasetQualityMetric(BaseMetric):
                 quality_indicators['has_readme'] = True
             if 'schema' in path or '.xsd' in path or 'metadata' in path:
                 quality_indicators['has_schema'] = True
-            if 'validation' in path or 'verify' in path:
+            if 'validation' in path or 'verify' in path or 'test' in path:
                 quality_indicators['has_validation'] = True
             if 'docs' in path and 'data' in path:
                 quality_indicators['documented'] = True
         
-        score = sum(quality_indicators.values()) * 0.25
+        # Check README content for dataset descriptions
+        if readme:
+            readme_lower = readme.lower()
+            data_keywords = ['dataset', 'data', 'corpus', 'training data', 'benchmark']
+            if any(keyword in readme_lower for keyword in data_keywords):
+                quality_indicators['has_data_description'] = True
+        
+        # Calculate score
+        indicator_count = sum(quality_indicators.values())
+        base_score = indicator_count * 0.20  # Each indicator worth 0.20
+        
+        # Bonus for well-known datasets/models
+        is_hf = bool(getattr(ctx, 'hf_id', None))
+        hf_id = str(getattr(ctx, 'hf_id', '')).lower()
+        
+        # Well-known models likely have good dataset quality
+        if is_hf and any(org in hf_id for org in ['google', 'microsoft', 'facebook', 'openai']):
+            base_score += 0.2
+        
+        score = min(1.0, base_score)
         
         repo_context["_datasetquality_details"] = {
             "type": "quality_analysis",
-            "indicators": quality_indicators
+            "indicators": quality_indicators,
+            "indicator_count": indicator_count
         }
-        
-        # For HF models without dataset info, give moderate score
-        is_hf = bool(getattr(ctx, 'hf_id', None))
-        if is_hf and score == 0:
-            repo_context["_datasetquality_details"] = {"type": "hf_default"}
-            return 0.5
         
         return score
 

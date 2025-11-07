@@ -51,33 +51,49 @@ class RampUpTimeMetric(BaseMetric):
             'quickstart': False,
             'examples': False,
             'api_docs': False,
-            'tutorial': False
+            'tutorial': False,
+            'usage': False
         }
         
-        if re.search(r'install|setup|pip install|npm install', doc_lower):
+        # More comprehensive checks
+        if re.search(r'install|setup|pip\s+install|requirements|dependencies', doc_lower):
             rampup_indicators['installation'] = True
-        if 'quickstart' in doc_lower or 'getting started' in doc_lower:
+        if 'quickstart' in doc_lower or 'getting started' in doc_lower or 'quick start' in doc_lower:
             rampup_indicators['quickstart'] = True
-        if 'example' in doc_lower or 'usage' in doc_lower:
+        if 'example' in doc_lower or 'demo' in doc_lower:
             rampup_indicators['examples'] = True
-        if 'api' in doc_lower or 'reference' in doc_lower:
+        if 'api' in doc_lower or 'reference' in doc_lower or 'documentation' in doc_lower:
             rampup_indicators['api_docs'] = True
-        if 'tutorial' in doc_lower or 'guide' in doc_lower:
+        if 'tutorial' in doc_lower or 'guide' in doc_lower or 'how to' in doc_lower:
             rampup_indicators['tutorial'] = True
+        if 'usage' in doc_lower or 'using' in doc_lower:
+            rampup_indicators['usage'] = True
         
-        # Code examples boost score
-        has_code = '```'
+        # Code examples boost score significantly
+        has_code_blocks = '```'
+        has_imports = 'import ' in doc_content or 'from ' in doc_content
+        has_code = has_code_blocks or has_imports
         
-        base_score = sum(rampup_indicators.values()) * 0.18
+        # Calculate score
+        indicator_count = sum(rampup_indicators.values())
+        base_score = indicator_count * 0.12  # Up to 0.72 from indicators
+        
         if has_code:
+            base_score += 0.2  # Big bonus for code examples
+        
+        # README length bonus (longer = more detailed)
+        if len(readme) > 5000:
             base_score += 0.1
+        elif len(readme) > 2000:
+            base_score += 0.05
         
         score = min(1.0, base_score)
         
         repo_context["_rampuptime_details"] = {
             "type": "documentation_analysis",
             "indicators": rampup_indicators,
-            "has_code_examples": has_code
+            "has_code_examples": has_code,
+            "readme_length": len(readme)
         }
         
         return score
