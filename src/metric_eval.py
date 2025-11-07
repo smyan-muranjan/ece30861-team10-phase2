@@ -21,6 +21,7 @@ class MetricEval:
         """
         Threaded evaluation. Returns (scores, latencies_ms).
         Exceptions or invalid values are normalized to 0.0.
+        -1.0 is preserved as special "not applicable" value.
         """
         scores: Dict[str, float] = {}
         lats: Dict[str, int] = {}
@@ -33,18 +34,23 @@ class MetricEval:
                 logger.warning("Metric %s evaluation failed: %s", metric.name, e)
                 val = 0.0
             dur_ms = max(1, int((time.perf_counter_ns() - t0) // 1_000_000))
-            # clamp val to [0,1] and handle NaNs/inf/negatives, but allow -1.0 as special value
+            
+            # Handle special -1.0 value (not applicable)
             try:
                 v = float(val)
             except Exception:
                 v = 0.0
+            
             if v == -1.0:
-                # -1.0 is special "not applicable" value
+                # -1.0 is special "not applicable" value - preserve it
                 return metric.name, -1.0, dur_ms
+            
+            # Clamp other values to [0,1] and handle NaNs/inf/other negatives
             if not math.isfinite(v) or v < 0.0:
                 v = 0.0
             elif v > 1.0:
                 v = 1.0
+            
             return metric.name, v, dur_ms
 
         with ThreadPoolExecutor() as ex:
@@ -55,6 +61,7 @@ class MetricEval:
                 lats[name] = ms
 
         return scores, lats
+
 
     # Backward-compatible wrapper used by some tests
     def evaluateAll(self, repo_cxt) -> Dict[str, float]:
