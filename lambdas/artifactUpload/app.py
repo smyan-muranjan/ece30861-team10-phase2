@@ -20,6 +20,13 @@ from urllib.parse import urlparse
 import boto3
 import requests
 
+# CRITICAL: Set Hugging Face cache directories to /tmp BEFORE any imports
+# AWS Lambda has read-only filesystem except /tmp
+os.environ["HF_HOME"] = "/tmp/huggingface"
+os.environ["HF_HUB_CACHE"] = "/tmp/huggingface/hub"
+os.environ["TRANSFORMERS_CACHE"] = "/tmp/huggingface/transformers"
+os.environ["HF_DATASETS_CACHE"] = "/tmp/huggingface/datasets"
+
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
@@ -144,6 +151,7 @@ def download_huggingface_files(url: str, tmpdir: str) -> tuple[str, int]:
     
     try:
         # Download all files using snapshot_download
+        # Use /tmp for download path since Lambda filesystem is read-only elsewhere
         download_path = os.path.join(tmpdir, repo_id.replace('/', '_'))
         
         logger.info("Downloading snapshot of %s: %s", repo_type, repo_id)
@@ -152,7 +160,8 @@ def download_huggingface_files(url: str, tmpdir: str) -> tuple[str, int]:
             repo_type=repo_type,
             local_dir=download_path,
             local_dir_use_symlinks=False,
-            resume_download=True
+            resume_download=True,
+            cache_dir="/tmp/huggingface/hub"  # Explicitly use /tmp for cache
         )
         
         # Calculate total size
@@ -291,8 +300,8 @@ def download_and_zip(url: str, s3_bucket: str, s3_key: str) -> Dict[str, Any]:
     logger.info("Starting download_and_zip for URL: %s", url)
     
     try:
-        # Create temporary directory for downloads
-        with tempfile.TemporaryDirectory() as tmpdir:
+        # Create temporary directory for downloads (in /tmp which is writable)
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
             # Determine artifact name from URL
             parsed_url = urlparse(url)
             path_parts = parsed_url.path.strip('/').split('/')
@@ -389,6 +398,8 @@ def download_and_zip(url: str, s3_bucket: str, s3_key: str) -> Dict[str, Any]:
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """
     Main Lambda handler for artifact upload.
+    Handles GitHub repositories, Hugging Face models, and Hugging Face datasets.
+    Rating system is applied only to repositories (CODE) and models (MODEL), not datasets (DATASET).
     """
     request_id = context.aws_request_id if context else "local"
     start_time = time.time()
@@ -460,9 +471,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "body": json.dumps({"error": f"Failed to process artifact: {str(e)}"})
             }
         
-        # Skip metrics for DATASET
+        # Skip metrics for DATASET (only apply rating to CODE and MODEL)
         if artifact_type == "DATASET":
-            logger.info("[%s] DATASET category - skipping metric evaluation", request_id)
+            logger.info("[%s] DATASET category - skipping metric evaluation and rating", request_id)
             
             db_conn = open_db()
             try:
@@ -491,7 +502,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 return {
                     "statusCode": 201,
                     "body": json.dumps({
-                        "message": "Dataset uploaded successfully",
+                        "message": "Dataset uploaded successfully (no rating applied)",
                         "resource_id": rid,
                         "canonical_key": canonical_key,
                         "s3_key": s3_key,
@@ -510,8 +521,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             finally:
                 db_conn.close()
         
-        # For MODEL and CODE: Evaluate metrics
-        logger.info("[%s] Artifact is a %s. Proceeding with evaluation.", request_id, artifact_type)
+        # For MODEL and CODE: Evaluate metrics and apply rating system
+        logger.info("[%s] Artifact is a %s. Proceeding with evaluation and rating.", request_id, artifact_type)
         
         # Insert to DB to get resource_id for metrics
         db_conn = open_db()
