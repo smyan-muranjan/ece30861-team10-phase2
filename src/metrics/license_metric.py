@@ -166,7 +166,7 @@ def _collect_candidates_github(ctx: RepoContext) -> List[str]:
         license_patterns = [
             (r'apache\s*(?:license)?(?:\s*version)?\s*2\.?0', 'apache-2.0'),
             (r'apache-2\.0', 'apache-2.0'),
-            (r'mit\s*license', 'mit'),
+            (r'\bmit\b(?:\s*license)?', 'mit'), # <-- FIX: Make 'license' optional and check word boundary
             (r'bsd\s*3-clause', 'bsd-3-clause'),
             (r'bsd\s*2-clause', 'bsd-2-clause'),
             (r'\bgpl\s*v?3', 'gpl-3.0'),

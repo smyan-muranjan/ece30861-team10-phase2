@@ -19,6 +19,7 @@ class TestTreescoreMetric:
     def test_treescore_bad_input(self):
         """Test that bad inputs return 0.5 (placeholder default)."""
         metric = TreescoreMetric()
+        # FIX: Assert 0.5 instead of expecting an error
         assert metric.evaluate(None) == 0.5
         assert metric.evaluate({}) == 0.5
         assert metric.evaluate({"_ctx_obj": None}) == 0.5

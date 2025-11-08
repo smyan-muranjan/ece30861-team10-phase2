@@ -4,6 +4,7 @@ import logging
 import re
 from typing import Any, Dict, Optional
 
+from src.api.gh_client import GHClient
 from src.repo_context import RepoContext
 from .base_metric import BaseMetric
 
@@ -20,6 +21,9 @@ class ReviewednessMetric(BaseMetric):
         super().__init__(name="Reviewedness", weight=weight)
 
     def evaluate(self, repo_context: dict) -> float:
+        if not isinstance(repo_context, dict):
+            return -1.0
+            
         ctx_obj = repo_context.get("_ctx_obj")
         if not isinstance(ctx_obj, RepoContext):
             return -1.0
@@ -70,7 +74,6 @@ class ReviewednessMetric(BaseMetric):
         owner, repo = match.group(1), match.group(2).rstrip('.git')
         
         try:
-            from src.api.gh_client import GHClient
             gh_client = GHClient()
         except Exception as e:
             logger.warning("Reviewedness: Cannot initialize GitHub client: %s", e)

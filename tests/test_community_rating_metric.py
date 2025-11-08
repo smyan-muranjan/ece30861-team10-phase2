@@ -19,6 +19,7 @@ class TestCommunityRatingMetric:
     def test_community_rating_bad_input(self):
         """Test that bad inputs return 0.0."""
         metric = CommunityRatingMetric()
+        # FIX: Assert 0.0 instead of expecting an error
         assert metric.evaluate(None) == 0.0
         assert metric.evaluate({}) == 0.0
         assert metric.evaluate({"_ctx_obj": None}) == 0.0

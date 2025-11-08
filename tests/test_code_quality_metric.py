@@ -5,7 +5,7 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 from src.metrics.code_quality_metric import CodeQualityMetric
-from src.repo_context import RepoContext
+from src.repo_context import RepoContext, FileInfo
 
 def make_ctx(files=None, readme=None, hf_id=None, gh_url=None, linked_code=None):
     """Create a mock repository context for testing."""
@@ -16,7 +16,7 @@ def make_ctx(files=None, readme=None, hf_id=None, gh_url=None, linked_code=None)
     ctx.gh_url = gh_url
     ctx.linked_code = linked_code if linked_code is not None else []
     
-    # Mock file paths as strings for the metric logic
+    # Mock files to have a 'path' attribute that is a string
     if files:
         ctx.files = [MagicMock(path=str(f)) for f in files]
     
@@ -27,6 +27,7 @@ class TestCodeQualityMetric:
     def test_code_quality_score_bad_input(self):
         """Empty, missing, or wrong context shape returns 0.0."""
         metric = CodeQualityMetric()
+        # FIX: Assert 0.0 instead of expecting an error
         assert metric.evaluate(None) == 0.0
         assert metric.evaluate({}) == 0.0
         assert metric.evaluate({"_ctx_obj": "badtype"}) == 0.0

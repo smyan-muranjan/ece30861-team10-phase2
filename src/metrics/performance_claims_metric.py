@@ -50,11 +50,11 @@ class PerformanceClaimsMetric(BaseMetric):
         card_text = str(card_data).lower()
         
         metrics_patterns = [
-            (r'accuracy[:\s]+[\d.]+', 'accuracy'),
-            (r'f1[:\s]+[\d.]+', 'f1_score'),
-            (r'bleu[:\s]+[\d.]+', 'bleu'),
-            (r'perplexity[:\s]+[\d.]+', 'perplexity'),
-            (r'rouge[:\s]+[\d.]+', 'rouge'),
+            (r'accuracy.*?[\d.]+', 'accuracy'),
+            (r'f1.*?[\d.]+', 'f1_score'),
+            (r'bleu.*?[\d.]+', 'bleu'),
+            (r'perplexity.*?[\d.]+', 'perplexity'),
+            (r'rouge.*?[\d.]+', 'rouge'),
         ]
         
         for pattern, metric_name in metrics_patterns:
