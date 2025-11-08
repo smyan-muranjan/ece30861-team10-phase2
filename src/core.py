@@ -437,7 +437,7 @@ def evaluate_metrics(
         if conn is not None:
             conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
-    except db.sqlite3.Error as e:
+    except Exception as e:
         logger.error("Failed to persist metrics for rid=%s due to DB error: %s",
                      rid, e, exc_info=True)
         if conn:
