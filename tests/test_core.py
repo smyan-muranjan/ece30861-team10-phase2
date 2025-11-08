@@ -29,7 +29,7 @@ def test_resolve_db_path_env_var(mock_mkdir, mock_getenv, caplog):
     mock_mkdir.assert_called_with(parents=True, exist_ok=True)
     assert "Using database path from environment variable" in caplog.text
     print("First scenario call_args_list:", mock_getenv.call_args_list)
-    assert mock_getenv.call_args_list == [unittest.mock.call("DB_PATH", None)]
+    assert mock_getenv.call_args_list == [unittest.mock.call("DB_PATH")]
 
     mock_getenv.reset_mock()
 
@@ -46,8 +46,8 @@ def test_resolve_db_path_env_var(mock_mkdir, mock_getenv, caplog):
     assert "Using database path from environment variable" in caplog.text
     print("Second scenario call_args_list:", mock_getenv.call_args_list)
     assert mock_getenv.call_args_list == [
-        unittest.mock.call("DB_PATH", None),
-        unittest.mock.call("ACME_DB", None)
+        unittest.mock.call("DB_PATH"),
+        unittest.mock.call("ACME_DB")
     ]
 
 
