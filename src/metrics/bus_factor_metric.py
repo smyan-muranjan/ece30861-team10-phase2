@@ -105,4 +105,4 @@ class BusFactorMetric(BaseMetric):
         return 0.3
 
     def get_description(self) -> str:
-        return "BusFactor: Evaluates project sustainability from contributor dominance and team size"
+        return "Bus Factor: Evaluates project sustainability from contributor dominance and team size"
