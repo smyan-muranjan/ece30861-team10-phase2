@@ -5,7 +5,6 @@ import sys
 import tempfile
 import time
 import traceback
-import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, List
 from urllib.parse import urlparse
@@ -26,23 +25,93 @@ from lambdas.artifactUpload.s3_zip import zip_s3_files_streaming
 logger = logging.getLogger()
 logger.setLevel(getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
 S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME")
-STATUS_TABLE_NAME = os.environ.get("STATUS_TABLE_NAME", "artifact-job-status")
 
-def update_job_status(job_id, status, **kwargs):
-    dynamodb = boto3.resource('dynamodb')
-    status_table = dynamodb.Table(STATUS_TABLE_NAME)
-    base_item = {'job_id': job_id, 'status': status, 'updated_at': int(time.time())}
-    base_item.update(kwargs)
-    status_table.put_item(Item=base_item)
 
 def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[str, Any]:
-    # ... same as previous implementation ...
-    pass # Please copy the previous implementation here for download_and_zip_streaming logic
+    logger.info("Starting streaming download_and_zip for URL: %s", url)
+    s3_client = boto3.client("s3")
+    parsed_url = urlparse(url)
+    is_github = "github.com" in parsed_url.netloc
+    is_huggingface = "huggingface.co" in parsed_url.netloc
+    artifact_name = url.split("/")[-1].replace(".git", "")
+    temp_prefix = f"tmp_artifacts/{artifact_name}/{int(time.time())}/"
+    streamed_s3_keys = []
+    content_size = 0
+
+    if is_huggingface:
+        try:
+            from huggingface_hub import snapshot_download
+        except ImportError:
+            raise Exception("huggingface_hub is required for streaming mode.")
+        from huggingface_hub import hf_hub_download, list_repo_files
+        repo_id = "/".join(urlparse(url).path.strip("/").split("/")[-2:])
+        try:
+            files = list_repo_files(repo_id=repo_id)
+            for file_key in files:
+                local_file_stream = None
+                try:
+                    local_file_stream = hf_hub_download(repo_id=repo_id, filename=file_key, cache_dir="/tmp/huggingface/hub", force_download=True, local_dir=None, local_dir_use_symlinks=False, resume_download=True)
+                    with open(local_file_stream, 'rb') as fdata:
+                        s3_key_full = f"{temp_prefix}{file_key}"
+                        s3_client.upload_fileobj(fdata, s3_bucket, s3_key_full)
+                        content_size += os.path.getsize(local_file_stream)
+                        streamed_s3_keys.append(s3_key_full)
+                except Exception as err:
+                    logger.exception(f"Failed to stream file {file_key} from HF to S3 (skipping): {err}")
+                    continue
+        except Exception as e:
+            logger.error("HF streaming download failed: %s", e)
+            raise Exception(f"Hugging Face download failed (streaming): {e}")
+    elif is_github:
+        import subprocess
+        import shutil
+        try:
+            with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
+                parsed_url = urlparse(url)
+                path_parts = parsed_url.path.strip('/').split('/')
+                owner, repo = path_parts[0], path_parts[1]
+                repo_git_url = f"https://github.com/{owner}/{repo}.git"
+                repo_path = os.path.join(tmpdir, repo)
+                result = subprocess.run(['git', 'clone', '--depth', '1', repo_git_url, repo_path], capture_output=True, text=True, timeout=300, check=True)
+                git_dir = os.path.join(repo_path, '.git')
+                if os.path.exists(git_dir):
+                    shutil.rmtree(git_dir)
+                for root, dirs, files in os.walk(repo_path):
+                    for filename in files:
+                        file_path = os.path.join(root, filename)
+                        arcname = os.path.relpath(file_path, repo_path)
+                        s3_key_full = f"{temp_prefix}{arcname}"
+                        with open(file_path, 'rb') as fdata:
+                            s3_client.upload_fileobj(fdata, s3_bucket, s3_key_full)
+                            content_size += os.path.getsize(file_path)
+                            streamed_s3_keys.append(s3_key_full)
+        except Exception as ex:
+            logger.error("GitHub streaming download failed: %s", ex)
+            raise Exception(f"GitHub streaming download failed: {ex}")
+    else:
+        response = requests.get(url, stream=True, timeout=60)
+        response.raise_for_status()
+        s3_key_full = f"{temp_prefix}{artifact_name}"
+        s3_client.upload_fileobj(response.raw, s3_bucket, s3_key_full)
+        streamed_s3_keys.append(s3_key_full)
+        content_size = int(response.headers.get('content-length', 0))
+    zip_key = s3_key
+    zip_s3_files_streaming(s3_bucket, streamed_s3_keys, zip_key)
+    logger.info("Zip archive uploaded: %s", zip_key)
+    return {
+        "artifact_name": artifact_name,
+        "content_size_bytes": content_size,
+        "zip_size_bytes": None,
+        "s3_bucket": s3_bucket,
+        "s3_key": zip_key,
+        "is_github": is_github,
+        "is_huggingface": is_huggingface
+    }
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     request_id = context.aws_request_id if context else "local"
     start_time = time.time()
-    invocation_type = event.get("invocation_type", "api")
+    logger.info(f"[{request_id}] Starting artifact creation request. Event: {json.dumps(event)}")
     try:
         path_params = event.get("pathParameters", {})
         artifact_type = (path_params.get("artifact_type", "") or "").upper()
@@ -52,47 +121,72 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         url = body.get("url")
         if not url:
             return {"statusCode": 400, "body": json.dumps({"error": "Missing 'url' in request body"})}
-
-        if invocation_type == "api":
-            job_id = str(uuid.uuid4())
-            update_job_status(job_id, 'PROCESSING', url=url, artifact_type=artifact_type, created_at=int(time.time()))
-            lambda_client = boto3.client('lambda')
-            async_event = {**event, "invocation_type": "async", "job_id": job_id}
-            lambda_client.invoke(
-                FunctionName=context.function_name,
-                InvocationType='Event',
-                Payload=json.dumps(async_event)
-            )
-            logger.info(f"[{request_id}] Async job started: {job_id}")
-            return {
-                "statusCode": 202,
-                "body": json.dumps({
-                    "message": "Upload job started",
-                    "job_id": job_id,
-                    "status_url": f"/artifacts/status/{job_id}"
-                })
-            }
-
-        else:  # async invocation
-            job_id = event.get("job_id")
-            logger.info(f"[{request_id}] Async processing: {job_id}")
-            update_job_status(job_id, 'PROCESSING')
+        logger.info(f"[{request_id}] Request details: Type={artifact_type}, URL={url}")
+        try:
+            category, ctx = build_context_for_url(url)
+            logger.info(f"[{request_id}] Built context: category={category}")
+        except Exception as e:
+            logger.error(f"[{request_id}] Failed to build context: {e}", exc_info=True)
+            return {"statusCode": 400, "body": json.dumps({"error": f"Invalid or unsupported URL: {str(e)}"})}
+        if artifact_type and category and artifact_type.lower() != category.lower():
+            logger.warning(f"[{request_id}] Artifact type mismatch: Got path {artifact_type}, url resolved {category}")
+            return {"statusCode": 400, "body": json.dumps({"error": f"Artifact type mismatch: {artifact_type} vs {category}"})}
+        name = getattr(ctx, 'hf_id', None) or getattr(ctx, 'name', None) or url.split('/')[-1]
+        version = 'hf' if getattr(ctx, 'hf_id', None) else 'git'
+        canonical_key = f"{category.lower()}::{name}::{version}"
+        s3_key = f"{category.lower()}/{name}/{version}/artifact_bundle.zip"
+        logger.info(f"[{request_id}] Preparing to store artifact content in s3://{S3_BUCKET_NAME}/{s3_key}")
+        try:
+            download_metadata = download_and_zip_streaming(url, S3_BUCKET_NAME, s3_key)
+            logger.info(f"[{request_id}] Successfully uploaded artifact to s3://{S3_BUCKET_NAME}/{s3_key}")
+        except Exception as e:
+            logger.error(f"[{request_id}] Failed to download/zip artifact: {e}", exc_info=True)
+            return {"statusCode": 500, "body": json.dumps({"error": f"Failed to process artifact: {str(e)}"})}
+        if category and category.upper() == "DATASET":
+            logger.info(f"[{request_id}] DATASET category - skipping metric evaluation and rating")
+            db_conn = open_db()
             try:
-                category, ctx = build_context_for_url(url)
-                name = getattr(ctx, 'hf_id', None) or getattr(ctx, 'name', None) or url.split('/')[-1]
-                version = 'hf' if getattr(ctx, 'hf_id', None) else 'git'
-                canonical_key = f"{category.lower()}::{name}::{version}"
-                s3_key = f"{category.lower()}/{name}/{version}/artifact_bundle.zip"
-                download_metadata = download_and_zip_streaming(url, S3_BUCKET_NAME, s3_key)
-                db_conn = open_db()
                 base_dict = {"url": url, "s3_bucket": S3_BUCKET_NAME, "s3_key": s3_key, "category": category, "name": name, "version": version, "download_metadata": download_metadata}
-                rid = upsert_resource(db_conn, category=category, canonical_key=canonical_key, base=base_dict, files=getattr(ctx, 'files', []))
+                rid = upsert_resource(db_conn, category=category, canonical_key=canonical_key, base=base_dict, files=[])
                 db_conn.commit()
-                db_conn.close()
-                scores, net_score, latencies = evaluate_metrics(rid, category, ctx)
-                update_job_status(job_id, 'COMPLETED', resource_id=rid, canonical_key=canonical_key, s3_key=s3_key, net_score=net_score, metrics=scores)
+                logger.info(f"[{request_id}] Stored DATASET metadata with resource_id={rid}")
+                elapsed = time.time() - start_time
+                return {"statusCode": 201, "body": json.dumps({"message": "Dataset uploaded successfully (no rating applied)", "resource_id": rid, "canonical_key": canonical_key, "s3_key": s3_key, "content_size_bytes": download_metadata.get("content_size_bytes"), "zip_size_bytes": download_metadata.get("zip_size_bytes"), "elapsed_time_seconds": round(elapsed, 2)})}
             except Exception as e:
-                update_job_status(job_id, 'FAILED', error=str(e))
+                logger.error(f"[{request_id}] Database error for DATASET: {e}", exc_info=True)
+                db_conn.rollback()
+                return {"statusCode": 500, "body": json.dumps({"error": "Database error saving dataset metadata."})}
+            finally:
+                db_conn.close()
+        logger.info(f"[{request_id}] Artifact is a {category}. Proceeding with evaluation and rating.")
+        db_conn = open_db()
+        try:
+            base_dict = {"url": url, "s3_bucket": S3_BUCKET_NAME, "s3_key": s3_key, "category": category, "name": name, "version": version, "download_metadata": download_metadata}
+            rid = upsert_resource(db_conn, category=category, canonical_key=canonical_key, base=base_dict, files=getattr(ctx, 'files', []))
+            db_conn.commit()
+            logger.info(f"[{request_id}] Inserted artifact {canonical_key} with ID {rid} for evaluation.")
+        except Exception as e:
+            logger.error(f"[{request_id}] Database error during insert: {e}", exc_info=True)
+            db_conn.rollback()
+            return {"statusCode": 500, "body": json.dumps({"error": "Database error during initial save."})}
+        finally:
+            db_conn.close()
+        try:
+            scores, net_score, latencies = evaluate_metrics(rid, category, ctx)
+            logger.info(f"[{request_id}] Metrics evaluation complete: net_score={net_score:.3f}")
+        except Exception as e:
+            logger.error(f"[{request_id}] Metric evaluation failed: {e}", exc_info=True)
+            return {"statusCode": 400, "body": json.dumps({"error": f"Metric evaluation failed: {str(e)}"})}
+        if not check_ingest_threshold(scores, ctx):
+            logger.warning(f"[{request_id}] Ingest rejected for {canonical_key} due to low score.")
+            try:
+                delete_resource(rid)
+            except Exception:
+                pass
+            return {"statusCode": 424, "body": json.dumps({"error": "Artifact is not registered due to disqualified rating."})}
+        logger.info(f"[{request_id}] Ingest approved for {canonical_key}")
+        elapsed = time.time() - start_time
+        return {"statusCode": 201, "body": json.dumps({"message": "Artifact uploaded and evaluated successfully", "resource_id": rid, "canonical_key": canonical_key, "s3_key": s3_key, "content_size_bytes": download_metadata.get("content_size_bytes"), "zip_size_bytes": download_metadata.get("zip_size_bytes"), "net_score": round(net_score, 3), "metrics": {k: round(v, 3) for k, v in scores.items()}, "elapsed_time_seconds": round(elapsed, 2)})}
     except Exception as e:
         logger.error(f"[{request_id}] Unexpected error: {e}\n{traceback.format_exc()}")
         return {"statusCode": 500, "body": json.dumps({"error": f"Internal server error: {str(e)}"})}
