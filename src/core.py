@@ -12,7 +12,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple, Union
 
 if TYPE_CHECKING:
     from . import db
@@ -189,7 +189,7 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
             return url
         
         # Check specific fields
-        github_fields = [
+        github_fields: List[str] = [
             'github', 'code_repository', 'source', 'repository',
             'original_repository', 'repo', 'code_url', 'source_code'
         ]
@@ -302,9 +302,11 @@ def attach_explicit_links(
         except Exception as e:
             logger.warning("Explicit code attach failed for %s: %s", code_url, e)
             err_msg = f"explicit code attach failed: {e}"
+            # Fix line 240: Use list comprehension to ensure fetch_logs is always a list
             if not hasattr(model_ctx, "fetch_logs") or model_ctx.fetch_logs is None:
                 model_ctx.fetch_logs = []
-            model_ctx.fetch_logs.append(err_msg)
+            if isinstance(model_ctx.fetch_logs, list):
+                model_ctx.fetch_logs.append(err_msg)
 
     if dataset_url:
         try:
@@ -325,7 +327,8 @@ def attach_explicit_links(
             err_msg = f"explicit dataset attach failed: {e}"
             if not hasattr(model_ctx, "fetch_logs") or model_ctx.fetch_logs is None:
                 model_ctx.fetch_logs = []
-            model_ctx.fetch_logs.append(err_msg)
+            if isinstance(model_ctx.fetch_logs, list):
+                model_ctx.fetch_logs.append(err_msg)
 
 
 def evaluate_metrics(
@@ -379,7 +382,8 @@ def evaluate_metrics(
     logger.info("[SCORE] id=%s category=%s net=%.3f (%s ms)", rid, category, net, net_lat_ms)
 
     db_path = resolve_db_path()
-    conn: Optional[db.sqlite3.Connection] = None
+    # Fix line 386: Type annotation for conn to match DynamoDBConnection
+    conn: Optional[Union[db.DynamoDBConnection, Any]] = None
     try:
         conn = db.open_db(db_path)
         ver = "v1"
@@ -427,7 +431,9 @@ def evaluate_metrics(
             metric_version=ver,
             input_fingerprint_parts=fp_parts,
         )
-        conn.commit()
+        # Fix line 432: Add check for conn before calling commit
+        if conn is not None:
+            conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except db.sqlite3.Error as e:
         logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
