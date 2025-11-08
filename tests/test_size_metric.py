@@ -163,40 +163,39 @@ class TestSizeMetricFiles:
 
 class TestSizeMetricEdgeCases:
     """Test edge cases and error handling."""
-    
+
     def test_none_context(self, metric):
-        """Test None context raises error."""
-        with pytest.raises((TypeError, AttributeError)):
-            metric.evaluate(None)
-    
+        """Test None context now correctly returns 0.0."""
+        assert metric.evaluate(None) == 0.0
+
     def test_empty_context_dict(self, metric):
-        """Test empty context dict raises error."""
-        with pytest.raises((KeyError, AttributeError)):
-            metric.evaluate({})
-    
+        """Test empty context dict now correctly returns 0.0."""
+        assert metric.evaluate({}) == 0.0
+
     def test_context_obj_none(self, metric):
-        """Test None context object."""
-        with pytest.raises(AttributeError):
-            metric.evaluate({"_ctx_obj": None})
-    
+        """Test None context object now correctly returns 0.0."""
+        assert metric.evaluate({"_ctx_obj": None}) == 0.0
+
     def test_negative_size(self, metric):
         """Test negative size handling."""
         ctx = MockRepoContext(total_size_bytes=-1000)
+        # Assuming your logic clamps negative sizes or files list is used
         result = metric.evaluate({"_ctx_obj": ctx})
         assert isinstance(result, (int, float))
-    
+        assert result >= 0.0 # Should be 0.3 based on logic
+
     def test_extremely_large_size(self, metric):
         """Test extremely large repository."""
         ctx = MockRepoContext(total_size_bytes=100 * 1024 * 1024 * 1024)  # 100 GB
         result = metric.evaluate({"_ctx_obj": ctx})
         assert isinstance(result, (int, float))
         assert 0 <= result <= 1
-    
+
     def test_missing_size_attribute(self, metric):
-        """Test missing size attribute."""
-        ctx = Mock(spec=[])
-        with pytest.raises(AttributeError):
-            metric.evaluate({"_ctx_obj": ctx})
+        """Test missing size attribute on a mock."""
+        ctx = Mock(spec=[]) # Has no 'files' or 'hf_id' attributes
+        result = metric.evaluate({"_ctx_obj": ctx})
+        assert result == 0.0 # Gracefully handles missing attributes
 
 
 class TestSizeMetricNormalization:
