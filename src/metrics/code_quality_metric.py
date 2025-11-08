@@ -5,9 +5,9 @@ Code Quality Metric - evaluates code quality through various signals.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
 
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,8 @@ class CodeQualityMetric(BaseMetric):
         }
         
         test_indicators = ['test', 'spec', '__tests__']
-        ci_indicators = ['.github/workflows', '.travis.yml', '.circleci', 'jenkinsfile', '.gitlab-ci']
+        ci_indicators = ['.github/workflows', '.travis.yml',
+                         '.circleci', 'jenkinsfile', '.gitlab-ci']
         lint_indicators = ['.pylintrc', '.flake8', '.eslintrc', 'tslint.json', '.rubocop.yml']
         doc_indicators = ['docs/', 'documentation/', 'readme.md', 'api.md']
         type_indicators = ['.pyi', 'py.typed', 'tsconfig.json']

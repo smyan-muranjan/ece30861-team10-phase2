@@ -273,7 +273,8 @@ class LicenseMetric(BaseMetric):
             if slugs_hf:
                 ok, perm, detected = _classify(slugs_hf)
                 logger.info("HF license: detected=%s, compatible=%s", detected, ok)
-                return self._store_and_return(repo_context, ok, perm, detected, slugs_hf, "huggingface")
+                return self._store_and_return(repo_context, ok, perm, detected,
+                                              slugs_hf, "huggingface")
             
             # Fallback to linked GitHub
             linked_code = getattr(ctx_obj, 'linked_code', [])
@@ -284,10 +285,12 @@ class LicenseMetric(BaseMetric):
                         slugs_github = _collect_candidates_github(code_ctx)
                         if slugs_github:
                             ok, perm, detected = _classify(slugs_github)
-                            return self._store_and_return(repo_context, ok, perm, detected, slugs_github, "linked_github")
+                            return self._store_and_return(repo_context, ok, perm, detected,
+                                                          slugs_github, "linked_github")
             
             logger.warning("No license found for HF model")
-            return self._store_and_return(repo_context, False, 0.0, "unknown", [], "huggingface_no_license")
+            return self._store_and_return(repo_context, False, 0.0, "unknown",
+                                          [], "huggingface_no_license")
         else:
             slugs = _collect_candidates_github(ctx_obj)
             ok, perm, detected = _classify(slugs)

@@ -266,13 +266,15 @@ class TestAPIClientErrorHandling:
     @patch("api.hf_client.HfApi")
     def test_hf_client_rate_limit_error(self, mock_hfapi_class) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.hf_client import HFClient
         from huggingface_hub.utils import HfHubHTTPError
+
+        from api.hf_client import HFClient
 
         mock_api_instance = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 429
-        mock_api_instance.model_info.side_effect = HfHubHTTPError("Rate limit", response=mock_response)
+        mock_api_instance.model_info.side_effect = HfHubHTTPError("Rate limit",
+                                                                  response=mock_response)
         mock_hfapi_class.return_value = mock_api_instance
         
         client = HFClient()

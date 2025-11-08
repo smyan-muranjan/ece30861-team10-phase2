@@ -1,11 +1,11 @@
 # File: tests/test_code_quality_metric.py
 """Tests for refactored CodeQualityMetric public interface."""
 
-import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from src.metrics.code_quality_metric import CodeQualityMetric
-from src.repo_context import RepoContext, FileInfo
+from src.repo_context import RepoContext
+
 
 def make_ctx(files=None, readme=None, hf_id=None, gh_url=None, linked_code=None):
     """Create a mock repository context for testing."""
@@ -21,6 +21,7 @@ def make_ctx(files=None, readme=None, hf_id=None, gh_url=None, linked_code=None)
         ctx.files = [MagicMock(path=str(f)) for f in files]
     
     return ctx
+
 
 class TestCodeQualityMetric:
 

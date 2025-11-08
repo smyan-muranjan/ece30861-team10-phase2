@@ -1,10 +1,11 @@
 # File: tests/test_dataset_availability_metric.py
 """Tests for DatasetAvailabilityMetric."""
 
-import pytest
 from unittest.mock import MagicMock
+
 from src.metrics.dataset_availability_metric import DatasetAvailabilityMetric
-from src.repo_context import RepoContext, FileInfo
+from src.repo_context import FileInfo, RepoContext
+
 
 def make_ctx(hf_id=None, gh_url=None, files=None, linked_dataset=None, linked_code=None):
     """Create a mock repository context for testing."""
@@ -13,12 +14,15 @@ def make_ctx(hf_id=None, gh_url=None, files=None, linked_dataset=None, linked_co
     ctx.gh_url = gh_url
     # Ensure files are FileInfo objects
     if files:
-        ctx.files = [f if isinstance(f, FileInfo) else FileInfo(path=str(f), size_bytes=100, ext=str(f).split('.')[-1]) for f in files]
+        ctx.files = [f if isinstance(f, FileInfo)
+                     else FileInfo(path=str(f), size_bytes=100,
+                                   ext=str(f).split('.')[-1]) for f in files]
     else:
         ctx.files = []
     ctx.linked_dataset = linked_dataset if linked_dataset is not None else []
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
+
 
 class TestDatasetAvailabilityMetric:
 
@@ -57,7 +61,8 @@ class TestDatasetAvailabilityMetric:
         ]
         ctx = make_ctx(gh_url="github.com/org/repo", files=files)
         repo_context = {"_ctx_obj": ctx}
-        # FIX: 'dataset/data.jsonl' matches ext AND dir (count=2). 'my_data.parquet' matches ext (count=1).
+        # FIX: 'dataset/data.jsonl' matches ext AND dir (count=2).
+        # 'my_data.parquet' matches ext (count=1).
         # Total count = 3.
         # Score = 0.5 (base) + 3 * 0.05 = 0.65
         assert abs(metric.evaluate(repo_context) - 0.65) < 0.001

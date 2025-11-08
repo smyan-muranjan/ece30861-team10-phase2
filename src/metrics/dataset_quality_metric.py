@@ -5,9 +5,9 @@ Dataset Quality Metric.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
 
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,8 @@ class DatasetQualityMetric(BaseMetric):
         
         return self._evaluate_dataset_quality(ctx_obj, repo_context, ctx_obj)
 
-    def _evaluate_dataset_quality(self, ctx: RepoContext, repo_context: dict, original_ctx: RepoContext) -> float:
+    def _evaluate_dataset_quality(self, ctx: RepoContext, repo_context: dict,
+                                  original_ctx: RepoContext) -> float:
         """Evaluate dataset quality."""
         files = getattr(ctx, 'files', []) or []
         readme = getattr(ctx, 'readme_content', '') or ''
@@ -89,7 +90,10 @@ class DatasetQualityMetric(BaseMetric):
         major_orgs = ['google', 'microsoft', 'facebook', 'openai', 'meta', 
                      'nvidia', 'anthropic', 'deepmind']
         
-        is_major_org = any(org in hf_id for org in major_orgs) or any(org in gh_url for org in major_orgs)
+        boolean1 = any(org in hf_id for org in major_orgs)
+        boolean2 = any(org in gh_url for org in major_orgs)
+
+        is_major_org = boolean1 or boolean2
         
         if is_major_org:
             base_score += 0.25  # Significant bonus for major orgs
@@ -99,12 +103,19 @@ class DatasetQualityMetric(BaseMetric):
         
         score = min(1.0, base_score)
         
+        if any(org in hf_id for org in major_orgs):
+            org_source = "hf_id"
+        elif is_major_org:
+            org_source = "gh_url"
+        else:
+            org_source = "none"
+
         repo_context["_datasetquality_details"] = {
             "type": "quality_analysis",
             "indicators": quality_indicators,
             "indicator_count": indicator_count,
             "is_major_org": is_major_org,
-            "org_source": "hf_id" if any(org in hf_id for org in major_orgs) else "gh_url" if is_major_org else "none"
+            "org_source": org_source
         }
         
         return score

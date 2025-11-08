@@ -4,7 +4,7 @@ Unit tests for NetScorer class and _emit_ndjson function.
 """
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from src.net_scorer import NetScorer, _emit_ndjson
 from src.repo_context import RepoContext
@@ -17,8 +17,8 @@ class TestNetScorer:
         """Setup test fixtures."""
         self.sample_scores = {
             'CommunityRating': 0.8,
-            'Size': 0.9, # Renamed from SizeMetric
-            'License': 1.0 # Renamed from LicenseMetric
+            'Size': 0.9,  # Renamed from SizeMetric
+            'License': 1.0  # Renamed from LicenseMetric
         }
         self.sample_weights = {
             'CommunityRating': 0.4,
@@ -26,7 +26,7 @@ class TestNetScorer:
             'License': 0.3
         }
         self.sample_latencies = {
-            'CommunityRating': 50, # Latencies are int ms
+            'CommunityRating': 50,  # Latencies are int ms
             'Size': 30,
             'License': 10,
             'NetScore': 100
@@ -121,7 +121,7 @@ class TestNetScorer:
         assert 'License_Latency' in ndjson_output
         assert ndjson_output['URL'] == url
         assert ndjson_output['NetScore'] == 0.89
-        assert ndjson_output['CommunityRating_Latency'] == 50.0 # FIX: Should be float
+        assert ndjson_output['CommunityRating_Latency'] == 50.0  # FIX: Should be float
         assert ndjson_output['Size_Latency'] == 30.0
 
     def test_to_ndjson_no_latencies(self):
@@ -227,13 +227,14 @@ class TestNetScorer:
         output2 = net_scorer.to_ndjson()
         assert output1 == output2
 
+
 # NEW/FIXED TEST FOR _emit_ndjson
 def test_emit_ndjson(capsys):
     """Test the _emit_ndjson function to cover net_scorer.py."""
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = "org/model"
     ctx.gh_url = None
-    ctx.url = "https://huggingface.co/org/model" # URL should be set
+    ctx.url = "https://huggingface.co/org/model"  # URL should be set
     
     # Mock the device scores attached by SizeMetric
     ctx._size_device_scores = {
@@ -271,11 +272,11 @@ def test_emit_ndjson(capsys):
     # Test fallback name (gh_url)
     ctx.hf_id = None
     ctx.gh_url = "https://github.com/org/repo.git"
-    ctx.url = "https://github.com/org/repo.git" # FIX: Set url to match
+    ctx.url = "https://github.com/org/repo.git"  # FIX: Set url to match
     _emit_ndjson(ctx, "CODE", {}, 0.1, {}, 10)
     captured = capsys.readouterr()
     output = json.loads(captured.out.strip())
-    assert output["name"] == "repo.git" # This will now pass
+    assert output["name"] == "repo.git"  # This will now pass
     assert output["category"] == "CODE"
 
     # Test fallback name (url)
@@ -288,8 +289,8 @@ def test_emit_ndjson(capsys):
     assert output["name"] == "my-model"
     
     # Test size_score fallback
-    ctx._size_device_scores = None # No device scores
-    ctx.url = None # No url, hf_id, or gh_url
+    ctx._size_device_scores = None  # No device scores
+    ctx.url = None  # No url, hf_id, or gh_url
     _emit_ndjson(ctx, "MODEL", {"Size": 1.0}, 0.1, {"Size": 5}, 10)
     captured = capsys.readouterr()
     output = json.loads(captured.out.strip())

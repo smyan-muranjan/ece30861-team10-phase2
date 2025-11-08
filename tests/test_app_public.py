@@ -1,10 +1,10 @@
 """Tests for public app functions, covering token validation, URL parsing, and log file env."""
 
-import os
 import sys
 from pathlib import Path
 from typing import Any, Optional
 from unittest.mock import patch
+
 import pytest
 
 SRC_PATH = Path(__file__).parent.parent / "src"
@@ -12,6 +12,7 @@ if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
 from app import read_urls, require_github_token, validate_log_file_env
+
 
 @pytest.mark.parametrize(
     "token, should_pass",
@@ -24,7 +25,8 @@ from app import read_urls, require_github_token, validate_log_file_env
         (None, False),
     ],
 )
-def test_require_valid_github_token(monkeypatch: Any, token: Optional[str], should_pass: bool, capsys: Any) -> None:
+def test_require_valid_github_token(monkeypatch: Any, token: Optional[str],
+                                    should_pass: bool, capsys: Any) -> None:
     """Test GitHub token validation (both formats and failures)."""
     if token is not None:
         monkeypatch.setenv("GITHUB_TOKEN", token)
@@ -38,6 +40,7 @@ def test_require_valid_github_token(monkeypatch: Any, token: Optional[str], shou
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert "ERROR:" in captured.err
+
 
 def test_read_urls_basic_and_edge_cases(tmp_path: Path) -> None:
     """Test URL reading and parsing (various input cases)"""
@@ -65,10 +68,12 @@ def test_read_urls_basic_and_edge_cases(tmp_path: Path) -> None:
         ("https://github.com/c3", "https://hf.co/d4", "https://hf.co/m3"),
     ]
 
+
 def test_read_urls_file_not_found() -> None:
     """Test reading URLs from non-existent file raises."""
     with pytest.raises(FileNotFoundError):
         read_urls("not_a_file_that_exists.txt")
+
 
 def test_validate_log_file_env_success(tmp_path: Path, monkeypatch: Any) -> None:
     """Log file exists and is writable."""
@@ -77,6 +82,7 @@ def test_validate_log_file_env_success(tmp_path: Path, monkeypatch: Any) -> None
     monkeypatch.setenv("LOG_FILE", str(log_file))
     monkeypatch.setenv("LOG_LEVEL", "1")
     assert validate_log_file_env() == str(log_file.resolve())
+
 
 def test_validate_log_file_env_missing_var(monkeypatch: Any, capsys: Any) -> None:
     """No LOG_FILE variable set means SystemExit with error."""
@@ -88,6 +94,7 @@ def test_validate_log_file_env_missing_var(monkeypatch: Any, capsys: Any) -> Non
     captured = capsys.readouterr()
     assert "ERROR: LOG_FILE must be set" in captured.err
 
+
 def test_validate_log_file_env_not_exists_can_create(tmp_path: Path, monkeypatch: Any) -> None:
     """File does not exist but can be created, returns correct path."""
     log_file = tmp_path / "new_logs" / "app.log"
@@ -98,6 +105,7 @@ def test_validate_log_file_env_not_exists_can_create(tmp_path: Path, monkeypatch
     assert log_file.exists()
     assert log_file.parent.exists()
 
+
 def test_validate_log_file_env_not_writable(tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
     """Test validation fails if file is not writable, even after chmod attempt."""
     log_file = tmp_path / "log_ro.txt"
@@ -106,13 +114,15 @@ def test_validate_log_file_env_not_writable(tmp_path: Path, monkeypatch: Any, ca
     log_file.chmod(0o400)
     monkeypatch.setenv("LOG_FILE", str(log_file))
     monkeypatch.setenv("LOG_LEVEL", "1")
-    with patch("os.access", return_value=False), patch("os.chmod", side_effect=OSError("Permission denied")):
+    with patch("os.access", return_value=False), patch("os.chmod",
+                                                       side_effect=OSError("Permission denied")):
         with pytest.raises(SystemExit) as exc_info:
             validate_log_file_env()
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert "not writable" in captured.err or "Could not validate" in captured.err
     log_file.chmod(original_mode)
+
 
 def test_validate_log_file_env_level_zero(monkeypatch: Any) -> None:
     """If log level is zero, always return empty string regardless of LOG_FILE."""

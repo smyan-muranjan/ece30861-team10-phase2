@@ -1,12 +1,13 @@
 """Comprehensive public API tests for DatasetQualityMetric."""
 
-import pytest
 from unittest.mock import MagicMock
 
 from src.metrics.dataset_quality_metric import DatasetQualityMetric
 from src.repo_context import RepoContext
 
-def make_ctx(files=None, readme=None, tags=None, card_data=None, hf_id=None, gh_url=None, linked_dataset=None, linked_code=None):
+
+def make_ctx(files=None, readme=None, tags=None, card_data=None, hf_id=None,
+             gh_url=None, linked_dataset=None, linked_code=None):
     ctx = MagicMock(spec=RepoContext)
     ctx.files = files if files is not None else []
     ctx.readme_content = readme if readme is not None else ""
@@ -18,6 +19,7 @@ def make_ctx(files=None, readme=None, tags=None, card_data=None, hf_id=None, gh_
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
 
+
 def test_quality_minimal_repo():
     """Empty context, no indicators, returns 0.0."""
     metric = DatasetQualityMetric()
@@ -25,9 +27,11 @@ def test_quality_minimal_repo():
     repo_context = {"_ctx_obj": ctx}
     assert metric.evaluate(repo_context) == 0.0
 
+
 def test_quality_basic_indicators():
     """Typical well-formed context, some indicators present."""
-    files = [MagicMock(path="README.md"), MagicMock(path="schema.json"), MagicMock(path="test/validate.py")]
+    files = [MagicMock(path="README.md"), MagicMock(path="schema.json"),
+             MagicMock(path="test/validate.py")]
     readme = "# Dataset\nThis dataset contains validation and information."
     ctx = make_ctx(files=files, readme=readme)
     repo_context = {"_ctx_obj": ctx}
@@ -37,6 +41,7 @@ def test_quality_basic_indicators():
     details = repo_context["_datasetquality_details"]
     assert "indicators" in details
 
+
 def test_quality_with_major_org_bonus():
     """Major org in hf_id yields bonus points."""
     ctx = make_ctx(hf_id="openai/awesome-dataset")
@@ -45,6 +50,7 @@ def test_quality_with_major_org_bonus():
     score = metric.evaluate(repo_context)
     assert score > 0.2
 
+
 def test_quality_with_gh_url_org_bonus():
     """Major org in GitHub URL yields bonus points."""
     ctx = make_ctx(gh_url="https://github.com/meta/important-dataset", hf_id="other/other-dataset")
@@ -52,6 +58,7 @@ def test_quality_with_gh_url_org_bonus():
     metric = DatasetQualityMetric()
     score = metric.evaluate(repo_context)
     assert score > 0.2
+
 
 def test_quality_with_linked_dataset_priority():
     """A linked dataset with any context yields direct high score."""
@@ -62,6 +69,7 @@ def test_quality_with_linked_dataset_priority():
     metric = DatasetQualityMetric()
     assert metric.evaluate(repo_context) == 0.8
 
+
 def test_quality_bonus_for_hf_model_id():
     """hf_id that isn't a major org gives a small bonus."""
     ctx = make_ctx(hf_id="customorg/mydata")
@@ -69,6 +77,7 @@ def test_quality_bonus_for_hf_model_id():
     metric = DatasetQualityMetric()
     score = metric.evaluate(repo_context)
     assert 0.07 < score < 0.5
+
 
 def test_quality_edge_cases_missing_ctx():
     """Missing, invalid, or wrong type input handled as 0.0."""
@@ -78,13 +87,16 @@ def test_quality_edge_cases_missing_ctx():
     assert metric.evaluate({"_ctx_obj": None}) == 0.0
     assert metric.evaluate({"_ctx_obj": "not-a-ctx"}) == 0.0
 
+
 def test_quality_indicators_readme_content():
     """Presence of data keywords in README triggers indicators."""
-    ctx = make_ctx(readme="This benchmark uses BookCorpus and Wikipedia as training data and corpus.")
+    ctx = make_ctx(readme="This benchmark uses BookCorpus and "
+                          "Wikipedia as training data and corpus.")
     repo_context = {"_ctx_obj": ctx}
     metric = DatasetQualityMetric()
     score = metric.evaluate(repo_context)
     assert score > 0.0
+
 
 def test_quality_indicators_files_and_schema():
     """Files named 'schema', 'validate' bump indicators."""
@@ -99,6 +111,7 @@ def test_quality_indicators_files_and_schema():
     repo_context = {"_ctx_obj": ctx}
     metric = DatasetQualityMetric()
     assert metric.evaluate(repo_context) > 0.0
+
 
 def test_get_description_contains_dataset():
     """Description covers what the metric does."""

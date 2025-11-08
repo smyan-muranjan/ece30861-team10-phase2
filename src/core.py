@@ -12,7 +12,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Literal, Optional, Tuple
 
 if TYPE_CHECKING:
     from . import db
@@ -223,7 +223,6 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
         return None
 
 
-
 def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
     """Build RepoContext based on URL type."""
     _prune_closed_logging_handlers()
@@ -235,7 +234,11 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
             logger.debug("URL classified as MODEL: %s", url)
             model_ctx = build_model_context(url)
             logger.info("DEBUG: model_ctx attributes: %s", dir(model_ctx))
-            logger.info("DEBUG: card_data keys: %s", list(getattr(model_ctx, 'card_data', {}).keys()) if hasattr(model_ctx, 'card_data') else 'NO CARD_DATA')
+            if hasattr(model_ctx, 'card_data'):
+                string = list(getattr(model_ctx, 'card_data', {}).keys())
+            else:
+                string = 'NO CARD_DATA'
+            logger.info("DEBUG: card_data keys: %s", string)
             
             # After building model context, NOW try to find GitHub link
             gh_url = extract_github_url_from_model_card(model_ctx)
@@ -272,7 +275,6 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
     except Exception as e:
         logger.error("Error building context for %s: %s", url, e, exc_info=True)
         raise
-
 
 
 def attach_explicit_links(
@@ -430,7 +432,8 @@ def evaluate_metrics(
         conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except db.sqlite3.Error as e:
-        logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
+        logger.error("Failed to persist metrics for rid=%s due to DB error: %s",
+                     rid, e, exc_info=True)
         if conn:
             try:
                 conn.rollback()
@@ -486,7 +489,8 @@ def check_ingest_threshold(scores: Dict[str, float], ctx: Optional["RepoContext"
         logger.warning("Total weight is zero or negative")
         return False
     
-    weighted_sum = sum(applicable_scores[name] * weights.get(name, 0.0) for name in applicable_scores)
+    weighted_sum = sum(applicable_scores[name] * weights.get(name, 0.0)
+                       for name in applicable_scores)
     net_score = weighted_sum / total_weight
     
     logger.info("Ingest threshold check: net_score=%.3f (threshold=0.5)", net_score)

@@ -3,7 +3,7 @@ Tests for metric evaluation - Updated for -1.0 handling
 """
 
 import pytest
-from unittest.mock import Mock
+
 from src.metric_eval import MetricEval
 from src.metrics.base_metric import BaseMetric
 

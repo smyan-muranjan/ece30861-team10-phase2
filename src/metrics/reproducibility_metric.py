@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, Optional
 
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)

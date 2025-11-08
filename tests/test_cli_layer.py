@@ -91,9 +91,11 @@ def test_read_urls_success(tmp_path: Path) -> None:
         (None, None, "malformed_line_no_commas"),
     ]
 
+
 def test_read_urls_file_not_found() -> None:
     with pytest.raises(FileNotFoundError):
         read_urls("nonexistent_file_xyz.txt")
+
 
 def test_ensure_path_secure(tmp_path: Path) -> None:
     secure_path = tmp_path / "secure_dir" / "file.db"
@@ -104,6 +106,7 @@ def test_ensure_path_secure(tmp_path: Path) -> None:
         assert (secure_path.stat().st_mode & 0o777) == 0o600
     except Exception:
         pytest.skip("Permission check skipped.")
+
 
 @pytest.mark.parametrize(
     (
@@ -189,6 +192,7 @@ def test_main_cli_scenarios(
 
     assert exit_code == expected_exit_code
 
+
 def test_main_cli_no_args(mock_core_db_interactions: Dict[str, Any], capsys: Any) -> None:
     with patch("app.sys.argv", ["app.py"]):
         exit_code = main_cli()
@@ -196,12 +200,14 @@ def test_main_cli_no_args(mock_core_db_interactions: Dict[str, Any], capsys: Any
     captured = capsys.readouterr()
     assert "Usage:" in captured.err
 
+
 def test_main_cli_file_not_found(mock_core_db_interactions: Dict[str, Any], capsys: Any) -> None:
     with patch("app.sys.argv", ["app.py", "nonexistent_file_abc123.txt"]):
         exit_code = main_cli()
     assert exit_code == 1
     captured = capsys.readouterr()
     assert "Error: URL file not found" in captured.err
+
 
 def test_emit_error_ndjson(capsys: Any) -> None:
     _emit_error_ndjson("http://fail.com/model.git", "MODEL")

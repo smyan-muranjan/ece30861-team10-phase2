@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import boto3
 from botocore.exceptions import ClientError
@@ -305,7 +304,8 @@ def link_resources(
     For DynamoDB, this is handled in the resource record itself via linked_code/linked_datasets.
     This function exists for compatibility but may not be needed in DynamoDB implementation.
     """
-    logger.warning("link_resources called but not implemented for DynamoDB - links stored in resource records")
+    logger.warning("link_resources called but not implemented for DynamoDB "
+    "- links stored in resource records")
     pass
 
 
@@ -322,5 +322,6 @@ def resource_id_by_key(canonical_key: str) -> Optional[int]:
 
 # Expose these for compatibility
 import sqlite3
+
 sqlite3.Connection = DynamoDBConnection  # type: ignore
 sqlite3.Error = ClientError  # type: ignore

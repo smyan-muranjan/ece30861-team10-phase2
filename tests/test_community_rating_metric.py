@@ -1,10 +1,11 @@
 # File: tests/test_community_rating_metric.py
 """Tests for refactored CommunityRatingMetric."""
 
-import pytest
 from unittest.mock import MagicMock
+
 from src.metrics.community_rating_metric import CommunityRatingMetric
 from src.repo_context import RepoContext
+
 
 def make_ctx(hf_id=None, gh_url=None, linked_code=None):
     """Create a mock repository context for testing."""
@@ -13,6 +14,7 @@ def make_ctx(hf_id=None, gh_url=None, linked_code=None):
     ctx.gh_url = gh_url
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
+
 
 class TestCommunityRatingMetric:
 

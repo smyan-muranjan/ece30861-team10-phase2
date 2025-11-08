@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict
 
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)
@@ -61,7 +61,8 @@ class RampUpTimeMetric(BaseMetric):
         }
         
         # Comprehensive checks with multiple patterns
-        if re.search(r'install|setup|pip\s+install|requirements|dependencies|conda\s+install', doc_lower):
+        if re.search(r'install|setup|pip\s+install|requirements|dependencies|conda\s+install',
+                     doc_lower):
             rampup_indicators['installation'] = True
         
         if re.search(r'quickstart|getting\s+started|quick\s+start|first\s+steps', doc_lower):

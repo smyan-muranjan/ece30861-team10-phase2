@@ -2,21 +2,22 @@
 """High-coverage tests for core module public interface and threshold logic."""
 
 import logging
-import platform
 from pathlib import Path
-from unittest.mock import MagicMock, patch, ANY
+from unittest.mock import ANY, MagicMock, patch
+
 import pytest
 
 # Need to import RepoContext to use it in mocks
 from src import core, metric_eval, repo_context
-from src.repo_context import RepoContext
 from src.url_router import ParsedUrl, UrlType
+
 
 @patch("core.os.environ.get")
 @patch("core.Path.mkdir")
 @patch("core.Path.parent")
 def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     caplog.set_level(logging.INFO)
+
     def getenv_side_effect(key, default=None):
         if key == "DB_PATH":
             return "/test/db/from/db_path.sqlite"
@@ -44,6 +45,7 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     mock_getenv.assert_any_call("ACME_DB")
     mock_getenv.assert_any_call("DB_PATH")
 
+
 @patch("core.os.environ.get", return_value=None)
 @patch("core.Path.mkdir")
 @patch("core.Path.parent")
@@ -61,6 +63,7 @@ def test_resolve_db_path_fallback(
     assert path == expected_path
     mock_mkdir.assert_called()
     assert "Using database path in user cache" in caplog.text
+
 
 @patch("src.core.UrlRouter")
 @patch("src.core.build_model_context")
@@ -109,6 +112,7 @@ def test_build_context_routing(
     assert mock_build_ds.call_count == 1
     assert mock_build_code.call_count == 1
 
+
 @patch("src.core.build_context_for_url")
 def test_attach_explicit_links_success(mock_build_ctx):
     model_ctx = repo_context.RepoContext(hf_id="model/main", fetch_logs=[])
@@ -141,6 +145,7 @@ def test_attach_explicit_links_success(mock_build_ctx):
     assert getattr(model_ctx.linked_datasets[0], "_link_source", None) == "explicit"
     assert not model_ctx.fetch_logs
 
+
 @patch("src.core.build_context_for_url", side_effect=ValueError("Simulated build failure"))
 def test_attach_explicit_links_build_fails(mock_build_ctx, caplog):
     caplog.set_level(logging.WARNING)
@@ -150,6 +155,7 @@ def test_attach_explicit_links_build_fails(mock_build_ctx, caplog):
     assert len(model_ctx.linked_datasets) == 0
     assert "explicit code attach failed: Simulated build failure" in model_ctx.fetch_logs
     assert "explicit dataset attach failed: Simulated build failure" in model_ctx.fetch_logs
+
 
 @patch("src.core.resolve_db_path", return_value=Path("/tmp/test_eval.db"))
 @patch("src.core.db")
@@ -187,6 +193,7 @@ def test_evaluate_metrics_success(
     assert net_score == pytest.approx(0.76)
     assert latencies == {"MetricA": 10, "MetricB": 15, "NetScore": ANY}
 
+
 def test_evaluate_metrics_non_model_skip(caplog):
     caplog.set_level(logging.INFO)
     ctx = repo_context.RepoContext(hf_id="datasets/ds")
@@ -194,6 +201,7 @@ def test_evaluate_metrics_non_model_skip(caplog):
     assert scores == {}
     assert net_score == 0.0
     assert latencies == {}
+
 
 def test_check_ingest_threshold_net_score_logic():
     """Logic changed: net score threshold > 0.5 passes, not individual."""
@@ -218,15 +226,18 @@ def test_check_ingest_threshold_net_score_logic():
     with patch("src.core.init_weights", return_value=mock_weights):
         assert core.check_ingest_threshold(scores) is False
 
+
 def test_check_ingest_threshold_with_minus_one():
     mock_weights = {"BusFactor": 0.5, "CodeQuality": 0.5}
     scores = {"BusFactor": 0.9, "CodeQuality": -1.0}
     with patch("src.core.init_weights", return_value=mock_weights):
         assert core.check_ingest_threshold(scores) is True
 
+
 def test_check_ingest_threshold_empty_scores():
     with patch("src.core.init_weights", return_value={"Any": 1.0}):
         assert core.check_ingest_threshold({}, None) is False
+
 
 def test_check_ingest_threshold_no_applicables():
     mock_weights = {"A": 0.5, "B": 0.5}
