@@ -1,9 +1,3 @@
-"""
-Artifact Upload Lambda Handler
-Handles uploading MODEL, CODE, and DATASET artifacts.
-Enhanced to stream files to S3 and zip files in S3 without hitting disk limits.
-"""
-
 import json
 import logging
 import os
@@ -18,7 +12,6 @@ from urllib.parse import urlparse
 import boto3
 import requests
 
-# CRITICAL: Set Hugging Face cache directories to /tmp BEFORE any imports
 os.environ["HF_HOME"] = "/tmp/huggingface"
 os.environ["HF_HUB_CACHE"] = "/tmp/huggingface/hub"
 os.environ["TRANSFORMERS_CACHE"] = "/tmp/huggingface/transformers"
@@ -135,7 +128,6 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         except Exception as e:
             logger.error(f"[{request_id}] Failed to build context: {e}", exc_info=True)
             return {"statusCode": 400, "body": json.dumps({"error": f"Invalid or unsupported URL: {str(e)}"})}
-        # Fix strict type check: only reject if both exist and differ (case-insensitive)
         if artifact_type and category and artifact_type.lower() != category.lower():
             logger.warning(f"[{request_id}] Artifact type mismatch: Got path {artifact_type}, url resolved {category}")
             return {"statusCode": 400, "body": json.dumps({"error": f"Artifact type mismatch: {artifact_type} vs {category}"})}
