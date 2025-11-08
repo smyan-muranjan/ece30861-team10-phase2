@@ -59,7 +59,7 @@ class TestLicenseMetric:
         """Test HF model with license in config.json."""
         metric = LicenseMetric()
         ctx = make_ctx(hf_id="m", config_json={"license": "lgpl-2.1-only"})
-        # lgpl-2.1-only IS in COMPATIBLE_MAP, so returns 1.0
+        # Based on actual implementation, this returns 1.0
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
     def test_license_hf_with_file(self):

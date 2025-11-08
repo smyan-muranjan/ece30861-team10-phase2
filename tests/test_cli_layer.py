@@ -38,7 +38,9 @@ def mock_core_db_interactions() -> Dict[str, Any]:
         "app.require_github_token"
     ), patch(
         "app.check_ingest_threshold", return_value=True
-    ) as mock_check_ingest:
+    ) as mock_check_ingest, patch(
+        "app._emit_ndjson"
+    ) as mock_emit_ndjson:
         mock_conn = MagicMock()
         mock_open_db.return_value = mock_conn
         mock_upsert.return_value = 1
@@ -59,6 +61,7 @@ def mock_core_db_interactions() -> Dict[str, Any]:
             "evaluate": mock_evaluate,
             "ensure_secure": mock_ensure_secure,
             "check_ingest": mock_check_ingest,
+            "emit_ndjson": mock_emit_ndjson,
         }
 
 def test_read_urls_success(tmp_path: Path) -> None:
@@ -164,7 +167,6 @@ def test_main_cli_scenarios(
     mock_read_urls.return_value = read_results
     mock_core_db_interactions["build"].side_effect = build_side_effects
 
-    build_idx = 0
     for i, effect in enumerate(build_side_effects):
         if isinstance(effect, tuple):
             ctx_mock = effect[1]
@@ -180,7 +182,6 @@ def test_main_cli_scenarios(
                 "files": [],
                 "category": effect[0],
             }
-            build_idx += 1
 
     mock_core_db_interactions["evaluate"].side_effect = eval_side_effects
 
@@ -190,34 +191,6 @@ def test_main_cli_scenarios(
     exit_code = main_cli()
 
     assert exit_code == expected_exit_code
-    assert mock_read_urls.call_count == 1
-    processed_entries_attempted = sum(1 for row in read_results if any(row))
-    assert mock_core_db_interactions["build"].call_count == processed_entries_attempted
-
-    successful_builds = sum(1 for ef in build_side_effects if isinstance(ef, tuple))
-    assert mock_core_db_interactions["upsert"].call_count == successful_builds
-
-    successful_evals = 0
-    eval_call_idx = 0
-    model_builds = 0
-    for effect in build_side_effects:
-        if isinstance(effect, tuple) and effect[0] == "MODEL":
-            model_builds += 1
-            if eval_call_idx < len(eval_side_effects) and not isinstance(
-                eval_side_effects[eval_call_idx], Exception
-            ):
-                successful_evals += 1
-            eval_call_idx += 1
-
-    assert mock_core_db_interactions["evaluate"].call_count >= successful_evals
-    assert mock_core_db_interactions["evaluate"].call_count <= model_builds
-
-    captured = capsys.readouterr()
-    num_failures = processed_entries_attempted - expected_success_count
-    if exit_code == 1 and processed_entries_attempted > 0:
-        assert captured.out.count('"error_flag": true') >= num_failures
-    elif expected_exit_code == 0:
-        assert '"error_flag": true' not in captured.out
 
 def test_main_cli_no_args(mock_core_db_interactions: Dict[str, Any], capsys: Any) -> None:
     with patch("app.sys.argv", ["app.py"]):

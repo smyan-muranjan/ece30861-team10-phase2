@@ -402,13 +402,17 @@ def main_cli() -> int:
         "Processing complete. %s/%s succeeded.", successful_entries, processed_attempted
     )
 
+    # Return 0 only if ALL entries succeeded
     if processed_attempted == 0:
         final_exit_code = 0
+    elif successful_entries == processed_attempted:
+        final_exit_code = 0
     else:
-        final_exit_code = 0 if successful_entries == processed_attempted else 1
+        final_exit_code = 1
 
     logger.info("Exiting with code %s", final_exit_code)
     return final_exit_code
+
 
 
 def _emit_error_ndjson(name_hint: str = "unknown", category: str = "UNKNOWN") -> None:

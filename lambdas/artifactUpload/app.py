@@ -67,13 +67,6 @@ def download_and_zip(url: str, s3_bucket: str, s3_key: str) -> Dict[str, Any]:
             
             artifact_name = artifact_name.replace('.git', '')
             
-            # Download the artifact
-            # For simplicity, we'll download as a single file or use placeholder
-            # In production, you'd want to:
-            # - For HF: Use huggingface_hub library to download model files
-            # - For GitHub: Clone the repo or download archive
-            # - For direct files: Download the file
-            
             download_path = os.path.join(tmpdir, artifact_name)
             
             # Simple download (for direct file URLs)
@@ -211,7 +204,6 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         if artifact_type == "DATASET":
             logger.info("[%s] DATASET category - skipping metric evaluation", request_id)
             
-            # Store metadata in DynamoDB
             db_conn = open_db()
             try:
                 base_dict = {
@@ -258,7 +250,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # For MODEL and CODE: Evaluate metrics
         logger.info("[%s] Artifact is a %s. Proceeding with evaluation.", request_id, artifact_type)
         
-        # Temporarily insert to DB to get resource_id for metrics
+        # Insert to DB to get resource_id for metrics
         db_conn = open_db()
         try:
             base_dict = {
@@ -279,10 +271,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             )
             db_conn.commit()
             
-            logger.info("[%s] Temporarily inserted artifact %s with ID %s for evaluation.",
+            logger.info("[%s] Inserted artifact %s with ID %s for evaluation.",
                        request_id, canonical_key, rid)
         except Exception as e:
-            logger.error("[%s] Database error during temp insert: %s", request_id, e, exc_info=True)
+            logger.error("[%s] Database error during insert: %s", request_id, e, exc_info=True)
             db_conn.rollback()
             return {
                 "statusCode": 500,
@@ -298,16 +290,18 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         except Exception as e:
             logger.error("[%s] Metric evaluation failed: %s", request_id, e, exc_info=True)
             return {
-                "statusCode": 500,
+                "statusCode": 400,
                 "body": json.dumps({"error": f"Metric evaluation failed: {str(e)}"})
             }
         
         # Check thresholds
         if not check_ingest_threshold(scores, ctx):
             logger.warning("[%s] Ingest rejected for %s due to low score.", request_id, canonical_key)
-            # Delete from database
             from src.db import delete_resource
-            delete_resource(rid)
+            try:
+                delete_resource(rid)
+            except Exception:
+                pass
             
             return {
                 "statusCode": 424,
