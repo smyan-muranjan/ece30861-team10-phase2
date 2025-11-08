@@ -13,8 +13,8 @@ from src.url_router import ParsedUrl, UrlType
 
 
 @patch("src.core.os.environ.get")
-@patch("core.Path.mkdir")
-@patch("core.Path.parent")
+@patch("src.core.Path.mkdir")
+@patch("src.core.Path.parent")
 def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     caplog.set_level(logging.INFO)
 
@@ -29,10 +29,8 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     assert path == Path("/test/db/from/db_path.sqlite").resolve()
     mock_mkdir.assert_called_with(parents=True, exist_ok=True)
     assert "Using database path from environment variable" in caplog.text
-    # Assert only DB_PATH was called
     assert mock_getenv.call_args_list == [unittest.mock.call("DB_PATH")]
 
-    # Reset mock before second scenario
     mock_getenv.reset_mock()
 
     def getenv_side_effect_legacy(key, default=None):
@@ -46,17 +44,16 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     path = core.resolve_db_path()
     assert path == Path("/test/db/from/acme_db.sqlite").resolve()
     assert "Using database path from environment variable" in caplog.text
-    # Assert both DB_PATH and ACME_DB are called in order
     assert mock_getenv.call_args_list == [
         unittest.mock.call("DB_PATH"),
         unittest.mock.call("ACME_DB")
     ]
 
 
-@patch("core.os.environ.get", return_value=None)
-@patch("core.Path.mkdir")
-@patch("core.Path.parent")
-@patch("core.Path.cwd", return_value=Path("/mock/project/dir"))
+@patch("src.core.os.environ.get", return_value=None)
+@patch("src.core.Path.mkdir")
+@patch("src.core.Path.parent")
+@patch("src.core.Path.cwd", return_value=Path("/mock/project/dir"))
 @patch("src.core._find_project_root")
 @patch("src.core._user_cache_base")
 def test_resolve_db_path_fallback(
@@ -82,7 +79,6 @@ def test_build_context_routing(
     mock_router_instance = MagicMock()
     mock_url_router_cls.return_value = mock_router_instance
 
-    # FIX: Provide card_data={} to prevent AttributeError in logging
     mock_model_ctx = repo_context.RepoContext(url="http://hf.co/model", card_data={})
     mock_ds_ctx = repo_context.RepoContext(url="http://hf.co/datasets/ds")
     mock_code_ctx = repo_context.RepoContext(url="http://github.com/repo")
