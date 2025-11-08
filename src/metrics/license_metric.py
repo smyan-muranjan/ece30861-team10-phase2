@@ -213,9 +213,10 @@ def _classify(slugs: Iterable[str]) -> Tuple[bool, float, str]:
             saw_file = True
             continue
 
-        # Check for incompatible licenses
-        if any(k in s for k in INCOMP_KEYS):
+        # Check for incompatible licenses (exact match only to avoid false positives)
+        if s in INCOMP_KEYS:
             return False, 0.0, s
+
         if "lgpl" in s and ("or-later" in s or s.endswith("+")):
             return False, 0.0, s
 

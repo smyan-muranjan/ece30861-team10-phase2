@@ -39,7 +39,7 @@ def mock_core_db_interactions() -> Dict[str, Any]:
     ), patch(
         "app.check_ingest_threshold", return_value=True
     ) as mock_check_ingest, patch(
-        "net_scorer._emit_ndjson"  # FIX: Patch the actual location
+        "app._emit_ndjson"
     ) as mock_emit_ndjson:
         mock_conn = MagicMock()
         mock_open_db.return_value = mock_conn
