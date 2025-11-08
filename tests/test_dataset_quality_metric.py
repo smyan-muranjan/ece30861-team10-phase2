@@ -1,174 +1,108 @@
-"""Test module for dataset quality metric functionality."""
+"""Comprehensive public API tests for DatasetQualityMetric."""
 
-from unittest.mock import patch
+import pytest
+from unittest.mock import MagicMock
 
 from src.metrics.dataset_quality_metric import DatasetQualityMetric
+from src.repo_context import RepoContext
 
+def make_ctx(files=None, readme=None, tags=None, card_data=None, hf_id=None, gh_url=None, linked_dataset=None, linked_code=None):
+    ctx = MagicMock(spec=RepoContext)
+    ctx.files = files if files is not None else []
+    ctx.readme_content = readme if readme is not None else ""
+    ctx.tags = tags if tags is not None else []
+    ctx.card_data = card_data if card_data is not None else {}
+    ctx.hf_id = hf_id
+    ctx.gh_url = gh_url
+    ctx.linked_dataset = linked_dataset if linked_dataset is not None else []
+    ctx.linked_code = linked_code if linked_code is not None else []
+    return ctx
 
-def make_fake_repo_context():
-    """Create a fake repository context for testing."""
-    return {
-        "tags": ["validation", "diversity", "completeness"],
-        "card_data": {
-            "schema": True,
-            "classes": 5,
-            "splits": ["train", "test"]
-        },
-        "readme_text": "# Dataset\nA diverse dataset with validation."
-    }
-
-
-def test_dataset_quality_basic():
-    """Test basic dataset quality evaluation."""
-    metric = DatasetQualityMetric(use_llm=False)
-    repo_context = make_fake_repo_context()
-    score = metric.evaluate(repo_context)
-    assert 0.0 <= score <= 1.0
-
-
-def test_dataset_quality_no_ctx():
-    """Test dataset quality evaluation with no context."""
-    metric = DatasetQualityMetric(use_llm=False)
-    repo_context = {}
-    score = metric.evaluate(repo_context)
-    assert 0.0 <= score <= 1.0
-
-
-def test_dataset_quality_with_llm():
-    """Test dataset quality evaluation with LLM enabled."""
-    metric = DatasetQualityMetric(use_llm=True)
-    repo_context = make_fake_repo_context()
-    with patch.object(metric, "_llm", create=True):
-        score = metric.evaluate(repo_context)
-        assert 0.0 <= score <= 1.0
-
-
-def test_pick_explicit_dataset_none():
-    """Test _pick_explicit_dataset with no _ctx_obj."""
+def test_quality_minimal_repo():
+    """Empty context, no indicators, returns 0.0."""
     metric = DatasetQualityMetric()
-    # No _ctx_obj
-    repo_context = {}
-    assert metric._pick_explicit_dataset(repo_context) is None
-
-
-def test_pick_explicit_dataset_not_repo_context():
-    """Test _pick_explicit_dataset with non-RepoContext _ctx_obj."""
-    metric = DatasetQualityMetric()
-    # _ctx_obj is not a RepoContext
-    repo_context = {"_ctx_obj": object()}
-    assert metric._pick_explicit_dataset(repo_context) is None
-
-
-def test_pick_explicit_dataset_explicit_self():
-    """Test _pick_explicit_dataset with explicit self."""
-    metric = DatasetQualityMetric()
-    # The implementation requires a real RepoContext,
-    # so this will always return None in test
-
-    class Dummy:
-        """Mock class for testing."""
-        hf_id = "datasets/abc"
-        __dict__ = {"_link_source": "explicit"}
-
-    repo_context = {"_ctx_obj": Dummy()}
-    ds = metric._pick_explicit_dataset(repo_context)
-    assert ds is None
-
-
-def test_pick_explicit_dataset_explicit_linked():
-    """Test _pick_explicit_dataset with explicit linked dataset."""
-    metric = DatasetQualityMetric()
-    # The implementation requires a real RepoContext,
-    # so this will always return None in test
-
-    class Dummy:
-        """Mock class for testing."""
-        hf_id = "datasets/abc"
-        __dict__ = {"_link_source": "not-explicit"}
-
-    class Linked:
-        """Mock linked class for testing."""
-        hf_id = "datasets/linked"
-        __dict__ = {"_link_source": "explicit"}
-
-    ctx = Dummy()
-    ctx.linked_datasets = [Linked()]
+    ctx = make_ctx()
     repo_context = {"_ctx_obj": ctx}
-    ds = metric._pick_explicit_dataset(repo_context)
-    assert ds is None
+    assert metric.evaluate(repo_context) == 0.0
 
-
-def test_heuristics_from_dataset_minimal():
-    """Test _heuristics_from_dataset with minimal dataset."""
+def test_quality_basic_indicators():
+    """Typical well-formed context, some indicators present."""
+    files = [MagicMock(path="README.md"), MagicMock(path="schema.json"), MagicMock(path="test/validate.py")]
+    readme = "# Dataset\nThis dataset contains validation and information."
+    ctx = make_ctx(files=files, readme=readme)
+    repo_context = {"_ctx_obj": ctx}
     metric = DatasetQualityMetric()
+    score = metric.evaluate(repo_context)
+    assert 0.0 < score <= 1.0
+    details = repo_context["_datasetquality_details"]
+    assert "indicators" in details
 
-    class Minimal:
-        """Minimal class for testing."""
-
-    h = metric._heuristics_from_dataset(Minimal())
-    expected_keys = {"has_validation", "data_diversity", "data_completeness"}
-    assert set(h.keys()) == expected_keys
-    for v in h.values():
-        assert 0.0 <= v <= 1.0
-
-
-def test_compute_heuristics_all_branches():
-    """Test _compute_heuristics with all branches covered."""
+def test_quality_with_major_org_bonus():
+    """Major org in hf_id yields bonus points."""
+    ctx = make_ctx(hf_id="openai/awesome-dataset")
+    repo_context = {"_ctx_obj": ctx}
     metric = DatasetQualityMetric()
-    # validation: both keywords and files
-    tags = ["multilinguality:multilingual", "language:en",
-            "modality:text", "size_categories:large"]
-    card = {"splits": True, "train-eval-index": [{"col_mapping": {"a": 1}}]}
-    readme = "validation schema train test multiple domains"
-    files = ["dataset_infos.json", "script.py"]
-    h = metric._compute_heuristics(tags, card, readme, files)
-    assert h["has_validation"] > 0.9
-    assert h["data_diversity"] > 0.5
-    assert h["data_completeness"] > 0.5
+    score = metric.evaluate(repo_context)
+    assert score > 0.2
 
-
-def test_combine_heuristics_none_values():
-    """Test _combine_heuristics with None values."""
+def test_quality_with_gh_url_org_bonus():
+    """Major org in GitHub URL yields bonus points."""
+    ctx = make_ctx(gh_url="https://github.com/meta/important-dataset", hf_id="other/other-dataset")
+    repo_context = {"_ctx_obj": ctx}
     metric = DatasetQualityMetric()
-    # All None
-    score = metric._combine_heuristics()
-    assert score == 0.0
+    score = metric.evaluate(repo_context)
+    assert score > 0.2
 
-
-def test_apply_engagement_floor_branches():
-    """Test _apply_engagement_floor with different scenarios."""
+def test_quality_with_linked_dataset_priority():
+    """A linked dataset with any context yields direct high score."""
+    base_ctx = make_ctx()
+    linked_ds = [make_ctx()]
+    base_ctx.linked_dataset = linked_ds
+    repo_context = {"_ctx_obj": base_ctx}
     metric = DatasetQualityMetric()
+    assert metric.evaluate(repo_context) == 0.8
 
-    class DS:
-        """Dataset mock class for testing."""
+def test_quality_bonus_for_hf_model_id():
+    """hf_id that isn't a major org gives a small bonus."""
+    ctx = make_ctx(hf_id="customorg/mydata")
+    repo_context = {"_ctx_obj": ctx}
+    metric = DatasetQualityMetric()
+    score = metric.evaluate(repo_context)
+    assert 0.07 < score < 0.5
 
-        def __init__(self, likes, downloads, hf_id):
-            """Initialize dataset mock."""
-            self.likes = likes
-            self.downloads_all_time = downloads
-            self.hf_id = hf_id
+def test_quality_edge_cases_missing_ctx():
+    """Missing, invalid, or wrong type input handled as 0.0."""
+    metric = DatasetQualityMetric()
+    assert metric.evaluate({}) == 0.0
+    assert metric.evaluate(None) == 0.0
+    assert metric.evaluate({"_ctx_obj": None}) == 0.0
+    assert metric.evaluate({"_ctx_obj": "not-a-ctx"}) == 0.0
 
-    # likes > 1500
-    ds = DS(2000, 0, "datasets/bookcorpus/bookcorpus")
-    score = metric._apply_engagement_floor(0.5, ds)
-    assert score >= 0.9
+def test_quality_indicators_readme_content():
+    """Presence of data keywords in README triggers indicators."""
+    ctx = make_ctx(readme="This benchmark uses BookCorpus and Wikipedia as training data and corpus.")
+    repo_context = {"_ctx_obj": ctx}
+    metric = DatasetQualityMetric()
+    score = metric.evaluate(repo_context)
+    assert score > 0.0
 
-    # downloads > 400_000
-    ds = DS(0, 500_000, "datasets/other")
-    score = metric._apply_engagement_floor(0.5, ds)
-    assert score >= 0.84
+def test_quality_indicators_files_and_schema():
+    """Files named 'schema', 'validate' bump indicators."""
+    files = [
+        MagicMock(path="data/README.md"),
+        MagicMock(path="data/schema.xsd"),
+        MagicMock(path="test/validate.py"),
+        MagicMock(path="docs/documentation.md"),
+        MagicMock(path="meta/metadata.json"),
+    ]
+    ctx = make_ctx(files=files)
+    repo_context = {"_ctx_obj": ctx}
+    metric = DatasetQualityMetric()
+    assert metric.evaluate(repo_context) > 0.0
 
-    # likes > 100
-    ds = DS(150, 0, "datasets/other")
-    score = metric._apply_engagement_floor(0.5, ds)
-    assert score >= 0.78
-
-    # famous dataset
-    ds = DS(0, 0, "datasets/squad/squad")
-    score = metric._apply_engagement_floor(0.5, ds)
-    assert score >= 0.9
-
-    # normal case
-    ds = DS(0, 0, "datasets/other")
-    score = metric._apply_engagement_floor(0.5, ds)
-    assert 0.55 < score < 0.7
+def test_get_description_contains_dataset():
+    """Description covers what the metric does."""
+    metric = DatasetQualityMetric()
+    desc = metric.get_description()
+    assert isinstance(desc, str)
+    assert "dataset" in desc.lower() or "documentation" in desc.lower()

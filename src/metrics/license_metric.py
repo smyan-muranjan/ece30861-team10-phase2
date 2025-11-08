@@ -1,12 +1,15 @@
 # metrics/license_metric.py
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Iterable, List, Optional, Tuple
 
 from src.repo_context import RepoContext
 
 from .base_metric import BaseMetric
+
+logger = logging.getLogger(__name__)
 
 LICENSE_FILE_RE = re.compile(
     r"""(?ix)
@@ -104,24 +107,28 @@ def _from_tags(tags: Optional[Iterable[str]]) -> List[str]:
     return out
 
 
-def _collect_candidates(repo_dict: dict) -> List[str]:
-    """Collect license candidates from repo_context dict fields."""
-    card = repo_dict.get("card_data") or {}
-    tags = repo_dict.get("tags") or []
-    mindex = repo_dict.get("model_index") or {}
-    cfg = repo_dict.get("config_json") or {}
-    files = repo_dict.get("files") or []
+def _collect_candidates_hf(ctx: RepoContext) -> List[str]:
+    """Collect license candidates from HF model card fields."""
+    card_data = getattr(ctx, 'card_data', {}) or {}
+    tags = getattr(ctx, 'tags', []) or []
+    model_index = getattr(ctx, 'model_index', {}) or {}
+    config_json = getattr(ctx, 'config_json', {}) or {}
+    files = getattr(ctx, 'files', []) or []
 
     cands: List[str] = []
-    if isinstance(card, dict):
-        cands += _to_list(card.get("license"))
-        if "github_license" in card:
-            cands += _to_list(card["github_license"])
+    
+    if isinstance(card_data, dict):
+        cands += _to_list(card_data.get("license"))
+        if "github_license" in card_data:
+            cands += _to_list(card_data["github_license"])
+    
     cands += _from_tags(tags)
-    if isinstance(mindex, dict):
-        cands += _to_list(mindex.get("license"))
-    if isinstance(cfg, dict):
-        cands += _to_list(cfg.get("license"))
+    
+    if isinstance(model_index, dict):
+        cands += _to_list(model_index.get("license"))
+    
+    if isinstance(config_json, dict):
+        cands += _to_list(config_json.get("license"))
 
     for fi in files:
         name = str(getattr(fi, "path", "")).split("/")[-1]
@@ -130,6 +137,60 @@ def _collect_candidates(repo_dict: dict) -> List[str]:
 
     seen, uniq = set(), []
     for s in cands:
+        if s not in seen:
+            seen.add(s)
+            uniq.append(s)
+    return uniq
+
+
+def _collect_candidates_github(ctx: RepoContext) -> List[str]:
+    """Collect license candidates from GitHub repo."""
+    files = getattr(ctx, 'files', []) or []
+    readme = getattr(ctx, 'readme_content', '') or ''
+    
+    slugs = []
+    
+    # Check for LICENSE files
+    for f in files:
+        path = str(getattr(f, 'path', '')).lower()
+        filename = path.split('/')[-1]
+        if LICENSE_FILE_RE.match(filename):
+            slugs.append("present-file")
+            logger.info("Found LICENSE file: %s", path)
+    
+    # Parse README for license information
+    if readme:
+        readme_lower = readme.lower()
+        
+        # Look for explicit license declarations
+        license_patterns = [
+            (r'apache\s*(?:license)?(?:\s*version)?\s*2\.?0', 'apache-2.0'),
+            (r'apache-2\.0', 'apache-2.0'),
+            (r'mit\s*license', 'mit'),
+            (r'bsd\s*3-clause', 'bsd-3-clause'),
+            (r'bsd\s*2-clause', 'bsd-2-clause'),
+            (r'\bgpl\s*v?3', 'gpl-3.0'),
+            (r'\blgpl', 'lgpl-2.1'),
+        ]
+        
+        for pattern, license_name in license_patterns:
+            if re.search(pattern, readme_lower):
+                slugs.append(license_name)
+                logger.info("Found license '%s' in README via pattern", license_name)
+                break
+    
+    # If no license found yet, check for common indicators
+    if not slugs and readme:
+        # Check for Apache license markers
+        if 'licensed under the apache license' in readme.lower():
+            slugs.append('apache-2.0')
+            logger.info("Found Apache license mention in README")
+        elif 'apache software license' in readme.lower():
+            slugs.append('apache-2.0')
+            logger.info("Found Apache Software License in README")
+    
+    seen, uniq = set(), []
+    for s in slugs:
         if s not in seen:
             seen.add(s)
             uniq.append(s)
@@ -186,7 +247,7 @@ class LicenseMetric(BaseMetric):
     Stores details in repo_context for diagnostics.
     """
 
-    def __init__(self, weight: float = 0.1, expose_parts: bool = True):
+    def __init__(self, weight: float = 0.12, expose_parts: bool = True):
         super().__init__(name="License", weight=weight)
         self._expose_parts = expose_parts
 
@@ -194,25 +255,51 @@ class LicenseMetric(BaseMetric):
         # Defensive: handle None or non-dict input
         if not isinstance(repo_context, dict):
             return 0.0
-        ctx = repo_context.get("_ctx_obj")
-        if isinstance(ctx, RepoContext):
-            base = {
-                "card_data": ctx.card_data,
-                "tags": ctx.tags,
-                "model_index": ctx.model_index,
-                "config_json": ctx.config_json,
-                "files": ctx.files,
-            }
-            slugs = _collect_candidates(base)
+        
+        ctx_obj = repo_context.get("_ctx_obj")
+        if not isinstance(ctx_obj, RepoContext):
+            return 0.0
+
+        # Check if this is HF model - CHECK HF CARD FIRST!
+        is_hf = bool(getattr(ctx_obj, 'hf_id', None))
+        
+        if is_hf:
+            # For HF models, ALWAYS check card data first
+            slugs_hf = _collect_candidates_hf(ctx_obj)
+            if slugs_hf:
+                ok, perm, detected = _classify(slugs_hf)
+                if ok or detected:  # If we found any license info in HF
+                    logger.info("License: Found in HuggingFace model card: %s", detected)
+                    return self._store_and_return(repo_context, ok, perm, detected, slugs_hf, "huggingface")
+            
+            # If no license in HF card, check linked GitHub as fallback
+            linked_code = getattr(ctx_obj, 'linked_code', [])
+            if linked_code:
+                for code_ctx in linked_code:
+                    if hasattr(code_ctx, 'files'):
+                        logger.info("License: Checking linked GitHub context as fallback")
+                        slugs_github = _collect_candidates_github(code_ctx)
+                        if slugs_github:
+                            ok, perm, detected = _classify(slugs_github)
+                            return self._store_and_return(repo_context, ok, perm, detected, slugs_github, "linked_github")
+            
+            # No license found anywhere
+            return self._store_and_return(repo_context, False, 0.0, "unknown", [], "huggingface_no_license")
         else:
-            slugs = _collect_candidates(repo_context)
+            # For pure GitHub repos
+            slugs = _collect_candidates_github(ctx_obj)
+            ok, perm, detected = _classify(slugs)
+            return self._store_and_return(repo_context, ok, perm, detected, slugs, "github")
 
-        ok, perm, detected = _classify(slugs)
 
+    def _store_and_return(self, repo_context: dict, ok: bool, perm: float, 
+                         detected: str, slugs: List[str], source_type: str) -> float:
+        """Store license details and return score."""
         if self._expose_parts:
             repo_context["_license_detected"] = detected
             repo_context["_license_perm_score"] = perm
             repo_context["_license_candidates"] = slugs
+            repo_context["_license_source"] = source_type
 
         return 1.0 if ok else 0.0
 
@@ -220,5 +307,6 @@ class LicenseMetric(BaseMetric):
         return (
             "Binary license compatibility with ACME's LGPL-2.1 (1.0 or 0.0). "
             "Also computes permissiveness score (MIT/PD=1.0 > BSD=0.8 > "
-            "Apache=0.6 > MPL=0.4 > LGPL-2.1-only=0.2) in aux."
+            "Apache=0.6 > MPL=0.4 > LGPL-2.1-only=0.2) in aux. "
+            "Works for both GitHub repos and HF models."
         )

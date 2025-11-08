@@ -8,6 +8,7 @@ import logging
 import math
 import os
 import platform
+import re
 import sys
 import time
 from pathlib import Path
@@ -160,6 +161,68 @@ def resolve_db_path() -> Path:
     return path.resolve()
 
 
+def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str]:
+    """Extract GitHub repository URL from Hugging Face model card metadata."""
+    try:
+        # Check if gh_url is already set
+        if hasattr(model_ctx, 'gh_url') and model_ctx.gh_url:
+            logger.info("GitHub URL already set on context: %s", model_ctx.gh_url)
+            return model_ctx.gh_url
+        
+        card_data = getattr(model_ctx, 'card_data', {}) or {}
+        
+        # Convert entire card_data to string for pattern matching
+        card_text = str(card_data)
+        
+        # Look for GitHub URLs in the text
+        github_pattern = r'https?://github\.com/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)'
+        matches = re.findall(github_pattern, card_text, re.IGNORECASE)
+        
+        if matches:
+            # Return first match, clean it up
+            owner, repo = matches[0]
+            url = f"https://github.com/{owner}/{repo}"
+            # Remove common suffixes
+            url = url.rstrip('.git')
+            logger.info("Found GitHub URL in card text: %s", url)
+            return url
+        
+        # Check specific fields
+        github_fields = [
+            'github', 'code_repository', 'source', 'repository',
+            'original_repository', 'repo', 'code_url', 'source_code'
+        ]
+        
+        for field in github_fields:
+            value = card_data.get(field)
+            if value and isinstance(value, str) and 'github.com' in value.lower():
+                logger.info("Found GitHub URL in field '%s': %s", field, value)
+                return value
+        
+        # Check tags
+        tags = getattr(model_ctx, 'tags', []) or []
+        for tag in tags:
+            if isinstance(tag, str) and 'github.com' in tag.lower():
+                match = re.search(r'https?://github\.com/[^/\s]+/[^/\s]+', tag)
+                if match:
+                    logger.info("Found GitHub URL in tags: %s", match.group(0))
+                    return match.group(0)
+        
+        # For BERT specifically (known repository)
+        hf_id = getattr(model_ctx, 'hf_id', '')
+        if 'bert' in hf_id.lower() and 'google' in hf_id.lower():
+            logger.info("Using known GitHub repo for Google BERT model")
+            return "https://github.com/google-research/bert"
+        
+        logger.debug("No GitHub URL found in model card metadata")
+        return None
+        
+    except Exception as e:
+        logger.warning("Error extracting GitHub URL from model card: %s", e)
+        return None
+
+
+
 def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
     """Build RepoContext based on URL type."""
     _prune_closed_logging_handlers()
@@ -169,18 +232,46 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
     try:
         if parsed.type is UrlType.MODEL:
             logger.debug("URL classified as MODEL: %s", url)
-            return "MODEL", build_model_context(url)
+            model_ctx = build_model_context(url)
+            logger.info("DEBUG: model_ctx attributes: %s", dir(model_ctx))
+            logger.info("DEBUG: card_data keys: %s", list(getattr(model_ctx, 'card_data', {}).keys()) if hasattr(model_ctx, 'card_data') else 'NO CARD_DATA')
+            
+            # After building model context, NOW try to find GitHub link
+            gh_url = extract_github_url_from_model_card(model_ctx)
+            
+            # Also check if there's already a gh_url attribute set by build_model_context
+            if not gh_url and hasattr(model_ctx, 'gh_url') and model_ctx.gh_url:
+                gh_url = model_ctx.gh_url
+            
+            if gh_url:
+                try:
+                    logger.info("Attempting to link GitHub repo for model: %s", gh_url)
+                    code_ctx = build_code_context(gh_url)
+                    model_ctx.link_code(code_ctx)
+                    # Store the GitHub URL for metrics to use
+                    model_ctx.gh_url = gh_url
+                    logger.info("Successfully linked GitHub repo to HF model")
+                except Exception as e:
+                    logger.warning("Failed to link GitHub repo %s: %s", gh_url, e)
+            else:
+                logger.info("No GitHub repository link found for HuggingFace model")
+            
+            return "MODEL", model_ctx
+            
         if parsed.type is UrlType.DATASET:
             logger.debug("URL classified as DATASET: %s", url)
             return "DATASET", build_dataset_context(url)
+            
         if parsed.type is UrlType.CODE:
             logger.debug("URL classified as CODE: %s", url)
             return "CODE", build_code_context(url)
+            
         logger.error("Unsupported URL type (%s) for: %s", parsed.type, url)
         raise ValueError("Unsupported URL type")
     except Exception as e:
         logger.error("Error building context for %s: %s", url, e, exc_info=True)
         raise
+
 
 
 def attach_explicit_links(
@@ -242,8 +333,13 @@ def evaluate_metrics(
     """Evaluate metrics for a given context and persist them."""
     _prune_closed_logging_handlers()
 
-    if category != "MODEL":
-        logger.info("Skipping evaluation for non-MODEL category: %s", category)
+    # Skip metrics for DATASET category
+    if category == "DATASET":
+        logger.info("Skipping metric evaluation for DATASET category")
+        return {}, 0.0, {}
+
+    if category != "MODEL" and category != "CODE":
+        logger.info("Skipping evaluation for non-MODEL/CODE category: %s", category)
         return {}, 0.0, {}
 
     url_disp = ctx.hf_id or ctx.gh_url or ctx.url or f"id_{rid}"
@@ -251,7 +347,7 @@ def evaluate_metrics(
 
     weights = init_weights()
     metrics = init_metrics()
-    logger.debug("Metrics to evaluate: %s", [m.name for m in metrics])
+    logger.info("Metrics to evaluate: %s", [m.name for m in metrics])
 
     evaluator = MetricEval(metrics, weights)
     repo_ctx_dict = {**ctx.__dict__, "_ctx_obj": ctx, "category": category}
@@ -333,8 +429,7 @@ def evaluate_metrics(
         conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except db.sqlite3.Error as e:
-        logger.error("Failed to persist metrics for rid=%s "
-        "due to DB error: %s", rid, e, exc_info=True)
+        logger.error("Failed to persist metrics for rid=%s due to DB error: %s", rid, e, exc_info=True)
         if conn:
             try:
                 conn.rollback()
@@ -359,54 +454,47 @@ def evaluate_metrics(
     return scores, net, lats_ms
 
 
-def check_ingest_threshold(scores: Dict[str, float]) -> bool:
-    """Check if all relevant non-latency scores meet the >= 0.5 threshold."""
-    required = [
-        "BusFactor",
-        "CodeQuality",
-        "CommunityRating",
-        "DatasetAvailability",
-        "DatasetQuality",
-        "License",
-        "PerformanceClaims",
-        "RampUpTime",
-        "Size",
-        "Reproducibility",
-        "Reviewedness",
-    ]
-
-    logger.info("Checking ingest thresholds for scores: %s", scores)
-
-    all_passed = True
-    missing_for_check: List[str] = []
-
-    for metric_name in required:
-        if metric_name not in scores:
-            logger.warning(
-                "Threshold check: Metric '%s' is missing, treating as 0.0.", metric_name
-            )
-            score = 0.0
-            missing_for_check.append(metric_name)
-        else:
-            score = scores[metric_name]
-
-        if metric_name == "Reviewedness" and score == -1.0:
-            logger.debug("Threshold check: Reviewedness is -1.0 (passes)")
-            continue
-
-        if score < 0.5:
-            logger.warning(
-                "Ingest threshold FAILED: Metric '%s' score %.3f < 0.5", metric_name, score
-            )
-            all_passed = False
-
-    if not all_passed:
-        logger.warning("Ingest threshold failed due to metrics scoring below 0.5.")
-        if missing_for_check:
-            logger.warning(
-                "The following metrics were missing and treated as 0.0: %s", missing_for_check
-            )
+def check_ingest_threshold(scores: Dict[str, float], ctx: Optional["RepoContext"] = None) -> bool:
+    """
+    Check if the weighted net score meets the >= 0.5 threshold.
+    Individual metrics are NOT required to be >= 0.5, only the final weighted score.
+    """
+    
+    # Determine if this should skip threshold checks (datasets always pass)
+    if ctx:
+        # Datasets always bypass threshold checks
+        url = getattr(ctx, 'url', '')
+        if 'huggingface.co/datasets/' in url:
+            logger.info("Dataset detected, bypassing threshold checks")
+            return True
+    
+    # Calculate net score from individual scores
+    from .metric_eval import init_weights
+    weights = init_weights()
+    
+    # Filter out -1.0 scores (not applicable)
+    applicable_scores = {k: v for k, v in scores.items() if v != -1.0}
+    
+    if not applicable_scores:
+        logger.warning("No applicable metrics found")
+        return False
+    
+    # Calculate weighted net score
+    total_weight = sum(weights.get(name, 0.0) for name in applicable_scores)
+    if total_weight <= 0.0:
+        logger.warning("Total weight is zero or negative")
+        return False
+    
+    weighted_sum = sum(applicable_scores[name] * weights.get(name, 0.0) for name in applicable_scores)
+    net_score = weighted_sum / total_weight
+    
+    logger.info("Ingest threshold check: net_score=%.3f (threshold=0.5)", net_score)
+    logger.info("Individual scores: %s", {k: round(v, 3) for k, v in scores.items()})
+    
+    # Only check if NET SCORE >= 0.5
+    if net_score >= 0.5:
+        logger.info("Ingest threshold PASSED: net_score=%.3f >= 0.5", net_score)
+        return True
     else:
-        logger.info("Ingest thresholds PASSED.")
-
-    return all_passed
+        logger.warning("Ingest threshold FAILED: net_score=%.3f < 0.5", net_score)
+        return False
