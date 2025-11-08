@@ -39,7 +39,7 @@ def mock_core_db_interactions() -> Dict[str, Any]:
     ), patch(
         "app.check_ingest_threshold", return_value=True
     ) as mock_check_ingest, patch(
-        "app._emit_ndjson"
+        "net_scorer._emit_ndjson"  # FIX: Patch the actual location
     ) as mock_emit_ndjson:
         mock_conn = MagicMock()
         mock_open_db.return_value = mock_conn
@@ -63,6 +63,7 @@ def mock_core_db_interactions() -> Dict[str, Any]:
             "check_ingest": mock_check_ingest,
             "emit_ndjson": mock_emit_ndjson,
         }
+
 
 def test_read_urls_success(tmp_path: Path) -> None:
     """Test base success scenario for reading URL files."""

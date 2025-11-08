@@ -117,29 +117,38 @@ def _collect_candidates_hf(ctx: RepoContext) -> List[str]:
 
     cands: List[str] = []
     
+    # Check card_data
     if isinstance(card_data, dict):
         cands += _to_list(card_data.get("license"))
         if "github_license" in card_data:
             cands += _to_list(card_data["github_license"])
     
+    # Check tags
     cands += _from_tags(tags)
     
+    # Check model_index
     if isinstance(model_index, dict):
         cands += _to_list(model_index.get("license"))
     
+    # Check config_json - THIS IS IMPORTANT!
     if isinstance(config_json, dict):
         cands += _to_list(config_json.get("license"))
+        logger.debug("Checked config_json for license, found: %s", config_json.get("license"))
 
+    # Check for LICENSE files
     for fi in files:
         name = str(getattr(fi, "path", "")).split("/")[-1]
         if LICENSE_FILE_RE.match(name):
             cands.append("present-file")
 
+    # Remove duplicates while preserving order
     seen, uniq = set(), []
     for s in cands:
         if s not in seen:
             seen.add(s)
             uniq.append(s)
+    
+    logger.info("HF license candidates collected: %s", uniq)
     return uniq
 
 
@@ -166,7 +175,7 @@ def _collect_candidates_github(ctx: RepoContext) -> List[str]:
         license_patterns = [
             (r'apache\s*(?:license)?(?:\s*version)?\s*2\.?0', 'apache-2.0'),
             (r'apache-2\.0', 'apache-2.0'),
-            (r'\bmit\b(?:\s*license)?', 'mit'), # <-- FIX: Make 'license' optional and check word boundary
+            (r'\bmit\b(?:\s*license)?', 'mit'),
             (r'bsd\s*3-clause', 'bsd-3-clause'),
             (r'bsd\s*2-clause', 'bsd-2-clause'),
             (r'\bgpl\s*v?3', 'gpl-3.0'),
@@ -181,7 +190,6 @@ def _collect_candidates_github(ctx: RepoContext) -> List[str]:
     
     # If no license found yet, check for common indicators
     if not slugs and readme:
-        # Check for Apache license markers
         if 'licensed under the apache license' in readme.lower():
             slugs.append('apache-2.0')
             logger.info("Found Apache license mention in README")
@@ -208,16 +216,18 @@ def _classify(slugs: Iterable[str]) -> Tuple[bool, float, str]:
             saw_file = True
             continue
 
+        # Check for incompatible licenses FIRST
         if any(k in s for k in INCOMP_KEYS):
             return False, 0.0, s
         if "lgpl" in s and ("or-later" in s or s.endswith("+")):
             return False, 0.0, s
 
+        # Check for compatible licenses
         if s in COMPATIBLE_MAP and COMPATIBLE_MAP[s] > best:
             best, detected = COMPATIBLE_MAP[s], s
             continue
 
-        # partials
+        # Check partials
         def _bump(key: str, label: str) -> None:
             nonlocal best, detected
             val = COMPATIBLE_MAP[label]
@@ -260,19 +270,19 @@ class LicenseMetric(BaseMetric):
         if not isinstance(ctx_obj, RepoContext):
             return 0.0
 
-        # Check if this is HF model - CHECK HF CARD FIRST!
+        # Check if this is HF model
         is_hf = bool(getattr(ctx_obj, 'hf_id', None))
         
         if is_hf:
-            # For HF models, ALWAYS check card data first
+            # For HF models, check ALL HF sources (card, tags, model_index, config_json, files)
             slugs_hf = _collect_candidates_hf(ctx_obj)
             if slugs_hf:
                 ok, perm, detected = _classify(slugs_hf)
-                if ok or detected:  # If we found any license info in HF
-                    logger.info("License: Found in HuggingFace model card: %s", detected)
-                    return self._store_and_return(repo_context, ok, perm, detected, slugs_hf, "huggingface")
+                # Return result regardless of whether license was found
+                logger.info("License: HF model license check - detected=%s, compatible=%s", detected, ok)
+                return self._store_and_return(repo_context, ok, perm, detected, slugs_hf, "huggingface")
             
-            # If no license in HF card, check linked GitHub as fallback
+            # If no license in any HF field, check linked GitHub as fallback
             linked_code = getattr(ctx_obj, 'linked_code', [])
             if linked_code:
                 for code_ctx in linked_code:
@@ -283,7 +293,8 @@ class LicenseMetric(BaseMetric):
                             ok, perm, detected = _classify(slugs_github)
                             return self._store_and_return(repo_context, ok, perm, detected, slugs_github, "linked_github")
             
-            # No license found anywhere
+            # No license found anywhere for HF model
+            logger.warning("License: No license found for HF model")
             return self._store_and_return(repo_context, False, 0.0, "unknown", [], "huggingface_no_license")
         else:
             # For pure GitHub repos

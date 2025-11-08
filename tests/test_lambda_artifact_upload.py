@@ -18,8 +18,8 @@ if str(LAMBDA_APP_DIR) not in sys.path:
 if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
-sys.path.insert(0, str(LAMBDA_APP_DIR))
-import app as upload_handler  # noqa: E402
+# DON'T import app here - we'll reference it through the module path
+# This ensures we import the LAMBDA app, not src/app.py
 
 try:
     from repo_context import RepoContext
@@ -29,22 +29,34 @@ except ImportError:
 
 @pytest.fixture(autouse=True)
 def mock_upload_dependencies():
-    """Mock all dependencies at correct import paths."""
-    with patch("src.core.build_context_for_url") as mock_build, \
-         patch("src.core.evaluate_metrics") as mock_eval, \
-         patch("src.core.check_ingest_threshold") as mock_check, \
-         patch("src.db.open_db") as mock_open_db, \
-         patch("src.db.upsert_resource") as mock_upsert, \
-         patch("boto3.client") as mock_boto_client:
+    """Mock all dependencies - patch in the LAMBDA handler's namespace."""
+    # Patch in lambdas.artifactUpload.app namespace
+    with patch("lambdas.artifactUpload.app.build_context_for_url") as mock_build, \
+         patch("lambdas.artifactUpload.app.evaluate_metrics") as mock_eval, \
+         patch("lambdas.artifactUpload.app.check_ingest_threshold") as mock_check, \
+         patch("lambdas.artifactUpload.app.open_db") as mock_open_db, \
+         patch("lambdas.artifactUpload.app.upsert_resource") as mock_upsert, \
+         patch("lambdas.artifactUpload.app.download_and_zip") as mock_download, \
+         patch("lambdas.artifactUpload.app.boto3.client") as mock_boto_client:
         
+        # Setup DB mocks
         mock_conn = MagicMock()
         mock_open_db.return_value = mock_conn
         mock_upsert.return_value = 123
         mock_check.return_value = True
         mock_eval.return_value = ({"NetScore": 0.8}, 0.8, {"NetScore": 50})
         
+        # Setup S3 mock
         mock_s3 = MagicMock()
         mock_boto_client.return_value = mock_s3
+        
+        # Setup download_and_zip mock
+        mock_download.return_value = {
+            "artifact_name": "test_artifact",
+            "zip_size_bytes": 1024,
+            "s3_bucket": "test-bucket",
+            "s3_key": "test/key.zip"
+        }
         
         yield {
             "build": mock_build,
@@ -54,11 +66,15 @@ def mock_upload_dependencies():
             "upsert": mock_upsert,
             "s3_client": mock_s3,
             "boto_client": mock_boto_client,
+            "download": mock_download,
         }
 
 
 @mock_aws
 def test_upload_success_model(mock_upload_dependencies):
+    # Import here to ensure mocks are in place
+    from lambdas.artifactUpload import app as upload_handler
+    
     mock_ctx = RepoContext(hf_id="org/model", files=[], url="http://hf.co/org/model")
     mock_ctx.__dict__ = dict(mock_ctx.__dict__)
     mock_upload_dependencies["build"].return_value = ("MODEL", mock_ctx)
@@ -79,6 +95,8 @@ def test_upload_success_model(mock_upload_dependencies):
 
 @mock_aws
 def test_upload_success_dataset(mock_upload_dependencies):
+    from lambdas.artifactUpload import app as upload_handler
+    
     mock_ctx = RepoContext(hf_id="datasets/org/ds", files=[], url="http://hf.co/datasets/org/ds")
     mock_ctx.__dict__ = dict(mock_ctx.__dict__)
     mock_upload_dependencies["build"].return_value = ("DATASET", mock_ctx)
@@ -99,6 +117,8 @@ def test_upload_success_dataset(mock_upload_dependencies):
 
 @mock_aws
 def test_upload_invalid_artifact_type(mock_upload_dependencies):
+    from lambdas.artifactUpload import app as upload_handler
+    
     mock_upload_dependencies["build"].side_effect = Exception("Invalid type")
     event = {
         "pathParameters": {"artifact_type": "junktype"},
@@ -110,6 +130,8 @@ def test_upload_invalid_artifact_type(mock_upload_dependencies):
 
 
 def test_upload_missing_url(mock_upload_dependencies):
+    from lambdas.artifactUpload import app as upload_handler
+    
     event = {"pathParameters": {"artifact_type": "model"}, "body": "{}"}
     context = MagicMock(aws_request_id="test-req-missing")
     response = upload_handler.lambda_handler(event, context)
@@ -117,6 +139,8 @@ def test_upload_missing_url(mock_upload_dependencies):
 
 
 def test_upload_build_fails(mock_upload_dependencies):
+    from lambdas.artifactUpload import app as upload_handler
+    
     mock_upload_dependencies["build"].side_effect = Exception("fail build")
     event = {
         "pathParameters": {"artifact_type": "model"},
@@ -128,6 +152,8 @@ def test_upload_build_fails(mock_upload_dependencies):
 
 
 def test_upload_already_exists(mock_upload_dependencies):
+    from lambdas.artifactUpload import app as upload_handler
+    
     mock_ctx = RepoContext(hf_id="org/model", files=[], url="http://hf.co/org/model")
     mock_ctx.__dict__ = dict(mock_ctx.__dict__)
     mock_upload_dependencies["build"].return_value = ("MODEL", mock_ctx)
@@ -144,6 +170,8 @@ def test_upload_already_exists(mock_upload_dependencies):
 
 
 def test_upload_below_threshold(mock_upload_dependencies):
+    from lambdas.artifactUpload import app as upload_handler
+    
     mock_upload_dependencies["check"].return_value = False
     mock_ctx = RepoContext(hf_id="org/model", files=[], url="http://hf.co/org/model")
     mock_ctx.__dict__ = dict(mock_ctx.__dict__)
@@ -161,7 +189,9 @@ def test_upload_below_threshold(mock_upload_dependencies):
 
 
 def test_upload_s3_upload_fails(mock_upload_dependencies):
-    mock_upload_dependencies["s3_client"].upload_file.side_effect = Exception("S3 fail")
+    from lambdas.artifactUpload import app as upload_handler
+    
+    mock_upload_dependencies["download"].side_effect = Exception("S3 fail")
     mock_ctx = RepoContext(hf_id="org/model", files=[], url="http://hf.co/org/model")
     mock_ctx.__dict__ = dict(mock_ctx.__dict__)
     mock_upload_dependencies["build"].return_value = ("MODEL", mock_ctx)
