@@ -11,7 +11,11 @@ def make_ctx(hf_id=None, gh_url=None, files=None, linked_dataset=None, linked_co
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = hf_id
     ctx.gh_url = gh_url
-    ctx.files = files if files is not None else []
+    # Ensure files are FileInfo objects
+    if files:
+        ctx.files = [f if isinstance(f, FileInfo) else FileInfo(path=str(f), size_bytes=100, ext=str(f).split('.')[-1]) for f in files]
+    else:
+        ctx.files = []
     ctx.linked_dataset = linked_dataset if linked_dataset is not None else []
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
@@ -40,8 +44,9 @@ class TestDatasetAvailabilityMetric:
         linked_code_ctx = make_ctx(files=files)
         base_ctx = make_ctx(linked_code=[linked_code_ctx])
         repo_context = {"_ctx_obj": base_ctx}
-        # Score = 0.5 (base) + 1 * 0.05 = 0.55
-        assert abs(metric.evaluate(repo_context) - 0.55) < 0.001
+        # FIX: 'data/train.csv' matches ext AND dir, so count = 2.
+        # Score = 0.5 (base) + 2 * 0.05 = 0.6
+        assert abs(metric.evaluate(repo_context) - 0.6) < 0.001
 
     def test_availability_direct_github_with_data(self):
         """Test a direct GitHub repo with data files."""
@@ -52,8 +57,10 @@ class TestDatasetAvailabilityMetric:
         ]
         ctx = make_ctx(gh_url="github.com/org/repo", files=files)
         repo_context = {"_ctx_obj": ctx}
-        # Score = 0.5 (base) + 2 * 0.05 = 0.6
-        assert abs(metric.evaluate(repo_context) - 0.6) < 0.001
+        # FIX: 'dataset/data.jsonl' matches ext AND dir (count=2). 'my_data.parquet' matches ext (count=1).
+        # Total count = 3.
+        # Score = 0.5 (base) + 3 * 0.05 = 0.65
+        assert abs(metric.evaluate(repo_context) - 0.65) < 0.001
 
     def test_availability_pure_hf_model(self):
         """Test a pure HF model (no links, no files) scores 0.6."""

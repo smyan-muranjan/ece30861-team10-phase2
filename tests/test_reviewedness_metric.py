@@ -17,7 +17,7 @@ def make_ctx(hf_id=None, gh_url=None, linked_code=None):
 @pytest.fixture
 def mock_gh_client():
     """Fixture to patch the GHClient import inside the metric."""
-    with patch("src.metrics.reviewedness_metric.GHClient") as mock_client_class:
+    with patch("src.api.gh_client.GHClient") as mock_client_class:
         mock_client_instance = MagicMock()
         mock_client_class.return_value = mock_client_instance
         yield mock_client_instance
