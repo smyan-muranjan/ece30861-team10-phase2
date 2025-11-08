@@ -1,9 +1,9 @@
 """High-coverage tests for core module public interface and threshold logic."""
 
 import logging
+import unittest
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
-import unittest
 
 import pytest
 
