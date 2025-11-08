@@ -12,7 +12,7 @@ from src import core, metric_eval, repo_context
 from src.url_router import ParsedUrl, UrlType
 
 
-@patch("core.os.environ.get")
+@patch("src.core.os.environ.get")
 @patch("core.Path.mkdir")
 @patch("core.Path.parent")
 def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
