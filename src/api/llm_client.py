@@ -165,5 +165,9 @@ class LLMClient:
         choices = data.get("choices") or []
         if not choices:
             return ""
-        msg = choices.get("message") or {}
+        # Fix: Check if choices is a list before indexing
+        if isinstance(choices, list) and len(choices) > 0:
+            msg = choices[0].get("message") or {}
+        else:
+            return ""
         return msg.get("content") or ""
