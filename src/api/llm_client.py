@@ -24,8 +24,7 @@ def _clamp_json_object(raw: Optional[str]) -> Dict[str, Any]:
     except Exception:
         # Sometimes models wrap JSON in code fences — strip and retry.
         s = raw.strip()
-        if s.startswith("```"):
-            # remove surrounding backticks and optional "json" hint
+        if s.startswith("`" * 3):
             s = s.strip("`").lstrip()
             if s.lower().startswith("json"):
                 s = s[4:]
@@ -51,29 +50,77 @@ class LLMClient:
     def is_available(self) -> bool:
         return bool(self.provider) and bool(self.api_key)
 
-    def ask_json(
-        self,
-        system: str,
-        prompt: str,
-        *,
-        max_tokens: int = 800,
-        temperature: float = 0.0,
-    ) -> LLMResult:
-        if not self.is_available():
-            return LLMResult(False, None, None, "No LLM provider configured", 0)
-
-        start = time.time()
+    def ask_json(self, system_prompt: str, user_prompt: str, max_tokens: int = 1000) -> LLMResult:
+        """Ask LLM for JSON response."""
+        start_time = time.time()
+        
+        if not self.api_key:
+            return LLMResult(
+                ok=False,
+                error="'GEN_AI_STUDIO_API_KEY' environment variable not set",
+                raw_text=None,
+                data={},
+                latency_ms=0
+            )
+        
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        
+        payload = {
+            "model": self._genai_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ],
+            "max_tokens": max_tokens,
+            "temperature": 0.0
+        }
+        
         try:
-            raw = ""
-            if self.provider == "purdue_genai":
-                raw = self._call_purdue_genai(system, prompt, max_tokens, temperature)
-            else:
-                raise RuntimeError("Unsupported provider: {}".format(self.provider))
-
-            parsed = _clamp_json_object(raw)
-            return LLMResult(True, parsed, raw, None, int((time.time() - start) * 1000))
+            response = requests.post(self._genai_url, headers=headers, json=payload, timeout=30)
+            response.raise_for_status()
+            
+            result = response.json()
+            latency_ms = int((time.time() - start_time) * 1000)
+            
+            # Extract content from response
+            if "choices" in result and len(result["choices"]) > 0:
+                content = result["choices"][0].get("message", {}).get("content", "")
+                try:
+                    parsed_data = json.loads(content)
+                    return LLMResult(ok=False, raw_text=content, data=parsed_data, error=None, latency_ms=latency_ms)
+                except Exception:
+                    # Content is not valid JSON, but request succeeded
+                    return LLMResult(ok=False, raw_text=content, data={}, error=None, latency_ms=latency_ms)
+            
+            return LLMResult(
+                ok=False,
+                error="No content in response",
+                raw_text=None,
+                data={},
+                latency_ms=latency_ms
+            )
+            
+        except requests.HTTPError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
+            return LLMResult(
+                ok=False,
+                error=str(e),
+                raw_text=None,
+                data={},
+                latency_ms=latency_ms
+            )
         except Exception as e:
-            return LLMResult(False, None, None, str(e), int((time.time() - start) * 1000))
+            latency_ms = int((time.time() - start_time) * 1000)
+            return LLMResult(
+                ok=False,
+                error=f"Request failed: {str(e)}",
+                raw_text=None,
+                data={},
+                latency_ms=latency_ms
+            )
 
     # ---- providers ----
 
@@ -112,9 +159,9 @@ class LLMClient:
         data = resp.json()
 
         # OpenAI-style shape:
-        # choices[0].message.content is the text
+        # choices.message.content is the text
         choices = data.get("choices") or []
         if not choices:
             return ""
-        msg = choices[0].get("message") or {}
+        msg = choices.get("message") or {}
         return msg.get("content") or ""

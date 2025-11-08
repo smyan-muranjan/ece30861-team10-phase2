@@ -20,6 +20,9 @@ class ReproducibilityMetric(BaseMetric):
         super().__init__(name="Reproducibility", weight=weight)
 
     def evaluate(self, repo_context: dict) -> float:
+        if not isinstance(repo_context, dict):
+            return 0.0
+        
         ctx_obj = repo_context.get("_ctx_obj")
         if not isinstance(ctx_obj, RepoContext):
             return 0.0

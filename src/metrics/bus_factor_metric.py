@@ -18,6 +18,9 @@ class BusFactorMetric(BaseMetric):
         super().__init__(name="BusFactor", weight=weight)
 
     def evaluate(self, repo_context: dict) -> float:
+        if not isinstance(repo_context, dict):
+            return 0.0
+        
         ctx_obj = repo_context.get("_ctx_obj")
         if not isinstance(ctx_obj, RepoContext):
             return 0.0
@@ -102,4 +105,4 @@ class BusFactorMetric(BaseMetric):
         return 0.3
 
     def get_description(self) -> str:
-        return "Evaluates project sustainability from contributor dominance and team size"
+        return "Bus Factor: Evaluates project sustainability from contributor dominance and team size"

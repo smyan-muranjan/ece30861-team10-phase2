@@ -67,18 +67,6 @@ jobs:
           aws-region: us-east-1
       - name: SAM Build
         run: sam build
-      - name: Check and Delete Failed Stack
-        run: |
-          STACK_NAME="ece461-pr-${{ github.event.number }}"
-          STACK_STATUS=$(aws cloudformation describe-stacks --stack-name $STACK_NAME --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo "DOES_NOT_EXIST")
-          if [ "$STACK_STATUS" = "ROLLBACK_COMPLETE" ]; then
-            echo "Stack is in ROLLBACK_COMPLETE state. Deleting it first..."
-            aws cloudformation delete-stack --stack-name $STACK_NAME
-            aws cloudformation wait stack-delete-complete --stack-name $STACK_NAME
-            echo "Stack deleted successfully"
-          else
-            echo "Stack status: $STACK_STATUS"
-          fi
       - name: SAM Deploy Preview
         run: |
           STACK_NAME="ece461-pr-${{ github.event.number }}"

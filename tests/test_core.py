@@ -1,3 +1,4 @@
+# File: tests/test_core.py
 """High-coverage tests for core module public interface and threshold logic."""
 
 import logging
@@ -6,7 +7,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch, ANY
 import pytest
 
+# Need to import RepoContext to use it in mocks
 from src import core, metric_eval, repo_context
+from src.repo_context import RepoContext
 from src.url_router import ParsedUrl, UrlType
 
 @patch("core.os.environ.get")
@@ -69,7 +72,8 @@ def test_build_context_routing(
     mock_router_instance = MagicMock()
     mock_url_router_cls.return_value = mock_router_instance
 
-    mock_model_ctx = repo_context.RepoContext(url="http://hf.co/model")
+    # FIX: Provide card_data={} to prevent AttributeError in logging
+    mock_model_ctx = repo_context.RepoContext(url="http://hf.co/model", card_data={})
     mock_ds_ctx = repo_context.RepoContext(url="http://hf.co/datasets/ds")
     mock_code_ctx = repo_context.RepoContext(url="http://github.com/repo")
 

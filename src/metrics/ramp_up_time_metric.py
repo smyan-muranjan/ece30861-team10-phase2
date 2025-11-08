@@ -19,6 +19,9 @@ class RampUpTimeMetric(BaseMetric):
         super().__init__(name="RampUpTime", weight=weight)
 
     def evaluate(self, repo_context: dict) -> float:
+        if not isinstance(repo_context, dict):
+            return 0.0
+        
         ctx_obj = repo_context.get("_ctx_obj")
         if not isinstance(ctx_obj, RepoContext):
             return 0.0
@@ -43,7 +46,7 @@ class RampUpTimeMetric(BaseMetric):
         doc_content = readme + str(card_data)
         doc_lower = doc_content.lower()
         
-        if not doc_content:
+        if not doc_content.strip() or doc_content.strip() == "{}":
             return 0.0
         
         rampup_indicators = {
@@ -83,9 +86,9 @@ class RampUpTimeMetric(BaseMetric):
             rampup_indicators['citation'] = True
         
         # Code examples boost score significantly
-        has_code_blocks = '```'
+        has_code_blocks = '```' in doc_lower
         has_imports = re.search(r'\bimport\s+\w+|\bfrom\s+\w+', doc_content)
-        has_code = has_code_blocks or has_imports
+        has_code = bool(has_code_blocks or has_imports)
         
         # Calculate score
         indicator_count = sum(rampup_indicators.values())

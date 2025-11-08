@@ -1,313 +1,117 @@
-"""
-Comprehensive tests for LicenseMetric module.
-Tests only public APIs, achieves 80%+ coverage.
-"""
+"""Tests for refactored LicenseMetric."""
+
 import pytest
-from unittest.mock import Mock, patch
-from src.metrics.license_metric import LicenseMetric  # FIXED: lowercase module name
+from unittest.mock import MagicMock
+from src.metrics.license_metric import LicenseMetric
+from src.repo_context import RepoContext, FileInfo
 
+def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None, tags=None, model_index=None, config_json=None, readme_content=None, linked_code=None):
+    """Create a mock repository context for testing."""
+    ctx = MagicMock(spec=RepoContext)
+    ctx.hf_id = hf_id
+    ctx.gh_url = gh_url
+    if files:
+        ctx.files = [f if isinstance(f, FileInfo) else FileInfo(path=str(f), size_bytes=0, ext=str(f).split('.')[-1]) for f in files]
+    else:
+        ctx.files = []
+    ctx.card_data = card_data if card_data is not None else {}
+    ctx.tags = tags if tags is not None else []
+    ctx.model_index = model_index if model_index is not None else {}
+    ctx.config_json = config_json if config_json is not None else {}
+    ctx.readme_content = readme_content if readme_content is not None else ""
+    ctx.linked_code = linked_code if linked_code is not None else []
+    return ctx
 
-class MockRepoContext:
-    """Mock RepoContext for testing."""
-    def __init__(self, **kwargs):
-        self.license_info = kwargs.get('license_info', {})
-        self.readme_text = kwargs.get('readme_text', '')
-        self.files = kwargs.get('files', {})
-        self.tags = kwargs.get('tags', [])
-        self.github_url = kwargs.get('github_url', None)
-        self.model_index = kwargs.get('model_index', {})
-        self.config_json = kwargs.get('config_json', {})
+class TestLicenseMetric:
 
+    def test_license_bad_input(self):
+        """Test bad inputs return 0.0."""
+        metric = LicenseMetric()
+        assert metric.evaluate(None) == 0.0
+        assert metric.evaluate({}) == 0.0
+        assert metric.evaluate({"_ctx_obj": None}) == 0.0
 
-@pytest.fixture
-def metric():
-    """Create LicenseMetric instance."""
-    return LicenseMetric()
+    def test_license_hf_model_card(self):
+        """Test HF model with license in card_data."""
+        metric = LicenseMetric()
+        ctx = make_ctx(hf_id="m", card_data={"license": "mit"})
+        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
+        
+        ctx_gpl = make_ctx(hf_id="m", card_data={"license": "gpl-3.0"})
+        assert metric.evaluate({"_ctx_obj": ctx_gpl}) == 0.0
 
+    def test_license_hf_tags(self):
+        """Test HF model with license in tags."""
+        metric = LicenseMetric()
+        ctx = make_ctx(hf_id="m", tags=["license:apache-2.0"])
+        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
+        
+        ctx_gpl = make_ctx(hf_id="m", tags=["license:agpl-3.0"])
+        assert metric.evaluate({"_ctx_obj": ctx_gpl}) == 0.0
 
-@pytest.fixture
-def compatible_license_context():
-    """Context with MIT license."""
-    ctx = MockRepoContext(
-        license_info={'license': 'MIT'},
-        tags=['license:mit']
-    )
-    return {"_ctx_obj": ctx}
+    def test_license_hf_model_index(self):
+        """Test HF model with license in model_index."""
+        metric = LicenseMetric()
+        ctx = make_ctx(hf_id="m", model_index={"license": "bsd-3-clause"})
+        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
+    def test_license_hf_config_json(self):
+        """Test HF model with license in config.json."""
+        metric = LicenseMetric()
+        ctx = make_ctx(hf_id="m", config_json={"license": "lgpl-2.1-only"})
+        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
-@pytest.fixture
-def incompatible_license_context():
-    """Context with GPL license."""
-    ctx = MockRepoContext(
-        license_info={'license': 'GPL-3.0'},
-        tags=['license:gpl-3.0']
-    )
-    return {"_ctx_obj": ctx}
+    def test_license_hf_with_file(self):
+        """Test HF model with a LICENSE file."""
+        metric = LicenseMetric()
+        ctx = make_ctx(hf_id="m", files=["LICENSE"])
+        # "present-file" is not a known compatible license
+        assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
 
+    def test_license_github_repo_readme(self):
+        """Test GitHub repo with license in README."""
+        metric = LicenseMetric()
+        ctx = make_ctx(gh_url="g", readme_content="Licensed under Apache 2.0")
+        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
+        
+        ctx_gpl = make_ctx(gh_url="g", readme_content="This is GPLv3")
+        assert metric.evaluate({"_ctx_obj": ctx_gpl}) == 0.0
 
-@pytest.fixture
-def no_license_context():
-    """Context with no license."""
-    ctx = MockRepoContext(
-        license_info={},
-        tags=[]
-    )
-    return {"_ctx_obj": ctx}
+    def test_license_github_repo_file(self):
+        """Test GitHub repo with LICENSE file."""
+        metric = LicenseMetric()
+        ctx = make_ctx(gh_url="g", files=["LICENSE.md"])
+        assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
 
+    def test_license_github_readme_and_file(self):
+        """Test GitHub repo with license in README and file."""
+        metric = LicenseMetric()
+        ctx = make_ctx(gh_url="g", files=["LICENSE"], readme_content="We use the MIT license.")
+        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
-class TestLicenseMetricBasics:
-    """Test basic functionality."""
-    
-    def test_get_description(self, metric):
-        """Test description contains license keywords."""
+    def test_license_hf_linked_github(self):
+        """Test HF model with license found in linked GitHub repo."""
+        metric = LicenseMetric()
+        linked_ctx = make_ctx(gh_url="g", readme_content="Licensed under MIT")
+        base_ctx = make_ctx(hf_id="m", linked_code=[linked_ctx])
+        assert metric.evaluate({"_ctx_obj": base_ctx}) == 1.0
+
+    def test_license_hf_priority(self):
+        """Test HF card data takes priority over linked GitHub."""
+        metric = LicenseMetric()
+        linked_ctx = make_ctx(gh_url="g", readme_content="Licensed under MIT")
+        base_ctx = make_ctx(hf_id="m", card_data={"license": "gpl-3.0"}, linked_code=[linked_ctx])
+        assert metric.evaluate({"_ctx_obj": base_ctx}) == 0.0
+
+    def test_license_hf_no_license(self):
+        """Test HF model with no license info returns 0.0."""
+        metric = LicenseMetric()
+        ctx = make_ctx(hf_id="m")
+        assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
+
+    def test_license_get_description(self):
+        """Test description method."""
+        metric = LicenseMetric()
         desc = metric.get_description()
         assert isinstance(desc, str)
-        assert len(desc) > 0
-        assert 'license' in desc.lower() or 'compatibility' in desc.lower()
-    
-    def test_evaluate_returns_number_or_none(self, metric, compatible_license_context):
-        """Test evaluate returns numeric value or None."""
-        result = metric.evaluate(compatible_license_context)
-        assert result is None or isinstance(result, (int, float))
-        if result is not None:
-            assert 0 <= result <= 1
-
-
-class TestLicenseMetricCompatibility:
-    """Test license compatibility scoring."""
-    
-    def test_mit_license(self, metric):
-        """Test MIT license detection."""
-        ctx = MockRepoContext(license_info={'license': 'mit'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-        if result is not None:
-            assert result >= 0
-    
-    def test_apache_license(self, metric):
-        """Test Apache license detection."""
-        ctx = MockRepoContext(license_info={'license': 'apache-2.0'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-        if result is not None:
-            assert result >= 0
-    
-    def test_bsd_license(self, metric):
-        """Test BSD license detection."""
-        ctx = MockRepoContext(license_info={'license': 'bsd-3-clause'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-        if result is not None:
-            assert result >= 0
-    
-    def test_gpl_license(self, metric, incompatible_license_context):
-        """Test GPL license scoring."""
-        result = metric.evaluate(incompatible_license_context)
-        assert result is None or isinstance(result, (int, float))
-        if result is not None:
-            assert result >= 0
-    
-    def test_no_license(self, metric, no_license_context):
-        """Test missing license."""
-        result = metric.evaluate(no_license_context)
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_unknown_license(self, metric):
-        """Test unknown license type."""
-        ctx = MockRepoContext(license_info={'license': 'some-unknown-license'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-
-
-class TestLicenseMetricSources:
-    """Test different license information sources."""
-    
-    def test_license_from_tags(self, metric):
-        """Test license detection from tags."""
-        ctx = MockRepoContext(
-            tags=['license:apache-2.0', 'task:text-generation']
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_license_from_model_index(self, metric):
-        """Test license from model_index."""
-        ctx = MockRepoContext(
-            model_index={'license': 'MIT'}
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_license_from_config_json(self, metric):
-        """Test license from config.json."""
-        ctx = MockRepoContext(
-            config_json={'license': 'Apache-2.0'}
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_license_from_readme(self, metric):
-        """Test license detection from README."""
-        ctx = MockRepoContext(
-            readme_text='This project is licensed under the MIT License.'
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_license_file_present(self, metric):
-        """Test LICENSE file presence."""
-        ctx = MockRepoContext(
-            files={'LICENSE': 'MIT License\n\nCopyright...'}
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_copying_file_present(self, metric):
-        """Test COPYING file presence."""
-        ctx = MockRepoContext(
-            files={'COPYING': 'Apache License Version 2.0'}
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-
-
-class TestLicenseMetricEdgeCases:
-    """Test edge cases and error handling."""
-    
-    def test_none_context(self, metric):
-        """Test None context raises error."""
-        with pytest.raises((TypeError, AttributeError)):
-            metric.evaluate(None)
-    
-    def test_empty_context_dict(self, metric):
-        """Test empty context dict raises error."""
-        with pytest.raises((KeyError, AttributeError)):
-            metric.evaluate({})
-    
-    def test_context_obj_none(self, metric):
-        """Test None context object."""
-        with pytest.raises(AttributeError):
-            metric.evaluate({"_ctx_obj": None})
-    
-    def test_malformed_license_info(self, metric):
-        """Test malformed license information."""
-        ctx = MockRepoContext(license_info="not a dict")
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_empty_license_string(self, metric):
-        """Test empty license string."""
-        ctx = MockRepoContext(license_info={'license': ''})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_whitespace_license(self, metric):
-        """Test whitespace-only license."""
-        ctx = MockRepoContext(license_info={'license': '   '})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-
-
-class TestLicenseMetricCCLicenses:
-    """Test Creative Commons licenses."""
-    
-    def test_cc0_license(self, metric):
-        """Test CC0 public domain."""
-        ctx = MockRepoContext(license_info={'license': 'cc0-1.0'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_cc_by_license(self, metric):
-        """Test CC-BY license."""
-        ctx = MockRepoContext(license_info={'license': 'cc-by-4.0'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_cc_by_nc_license(self, metric):
-        """Test CC-BY-NC license."""
-        ctx = MockRepoContext(license_info={'license': 'cc-by-nc-4.0'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-
-
-class TestLicenseMetricGitHubIntegration:
-    """Test GitHub-specific license handling."""
-    
-    def test_github_license_api(self, metric):
-        """Test GitHub license API response."""
-        ctx = MockRepoContext(
-            github_url='https://github.com/user/repo',
-            license_info={'license': 'mit', 'spdx_id': 'MIT'}
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_multiple_license_sources_priority(self, metric):
-        """Test priority when multiple sources present."""
-        ctx = MockRepoContext(
-            license_info={'license': 'MIT'},
-            tags=['license:apache-2.0'],
-            readme_text='GPL license'
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-
-
-class TestLicenseMetricLGPL:
-    """Test LGPL license variants."""
-    
-    def test_lgpl_with_or_later(self, metric):
-        """Test LGPL with 'or later' clause."""
-        ctx = MockRepoContext(license_info={'license': 'lgpl-3.0-or-later'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_lgpl_only(self, metric):
-        """Test LGPL without 'or later'."""
-        ctx = MockRepoContext(license_info={'license': 'lgpl-3.0'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-
-
-class TestLicenseMetricCaseSensitivity:
-    """Test case-insensitive license matching."""
-    
-    def test_uppercase_license(self, metric):
-        """Test uppercase license names."""
-        ctx = MockRepoContext(license_info={'license': 'MIT'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_lowercase_license(self, metric):
-        """Test lowercase license names."""
-        ctx = MockRepoContext(license_info={'license': 'mit'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_mixed_case_license(self, metric):
-        """Test mixed case license names."""
-        ctx = MockRepoContext(license_info={'license': 'Apache-2.0'})
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-
-
-class TestLicenseMetricRepoContext:
-    """Test repo context integration."""
-    
-    def test_with_full_context(self, metric):
-        """Test with comprehensive repo context."""
-        ctx = MockRepoContext(
-            license_info={'license': 'MIT'},
-            readme_text='# My Project\n## License\nMIT',
-            files={'LICENSE': 'MIT License'},
-            tags=['license:mit'],
-            github_url='https://github.com/user/repo'
-        )
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
-    
-    def test_with_minimal_context(self, metric):
-        """Test with minimal repo context."""
-        ctx = MockRepoContext()
-        result = metric.evaluate({"_ctx_obj": ctx})
-        assert result is None or isinstance(result, (int, float))
+        assert "license" in desc.lower()
