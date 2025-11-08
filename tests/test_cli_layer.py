@@ -176,13 +176,9 @@ def test_main_cli_scenarios(
             ctx_mock.url = f"u/{i}"
             ctx_mock.files = []
             ctx_mock.category = effect[0]
-            ctx_mock.__dict__ = {
-                "hf_id": f"m/{i}",
-                "gh_url": None,
-                "url": f"u/{i}",
-                "files": [],
-                "category": effect[0],
-            }
+            # REMOVE the manual __dict__ assignment!
+            # ctx_mock.__dict__ = {...}
+            # MagicMock already stores attributes correctly.
 
     mock_core_db_interactions["evaluate"].side_effect = eval_side_effects
 
