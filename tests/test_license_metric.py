@@ -1,8 +1,7 @@
-# File: tests/test_license_metric.py
 """Tests for refactored LicenseMetric."""
 
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from src.metrics.license_metric import LicenseMetric
 from src.repo_context import RepoContext, FileInfo
 
@@ -26,7 +25,7 @@ def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None, tags=None, mod
 class TestLicenseMetric:
 
     def test_license_bad_input(self):
-        """Test bad inputs return 0.0 (after adding robustness)."""
+        """Test bad inputs return 0.0."""
         metric = LicenseMetric()
         assert metric.evaluate(None) == 0.0
         assert metric.evaluate({}) == 0.0
@@ -60,14 +59,14 @@ class TestLicenseMetric:
         """Test HF model with license in config.json."""
         metric = LicenseMetric()
         ctx = make_ctx(hf_id="m", config_json={"license": "lgpl-2.1-only"})
-        # lgpl-2.1-only IS compatible (permissiveness=0.2), returns 1.0
+        # lgpl-2.1-only IS in COMPATIBLE_MAP, so returns 1.0
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
     def test_license_hf_with_file(self):
         """Test HF model with a LICENSE file."""
         metric = LicenseMetric()
         ctx = make_ctx(hf_id="m", files=["LICENSE"])
-        # "present-file" is not a known compatible license, so classifies as unknown
+        # "present-file" is not a known compatible license
         assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
 
     def test_license_github_repo_readme(self):
@@ -83,13 +82,12 @@ class TestLicenseMetric:
         """Test GitHub repo with LICENSE file."""
         metric = LicenseMetric()
         ctx = make_ctx(gh_url="g", files=["LICENSE.md"])
-        assert metric.evaluate({"_ctx_obj": ctx}) == 0.0 # 'present-file' is unknown
+        assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
 
     def test_license_github_readme_and_file(self):
         """Test GitHub repo with license in README and file."""
         metric = LicenseMetric()
         ctx = make_ctx(gh_url="g", files=["LICENSE"], readme_content="We use the MIT license.")
-        # README parse finds "mit"
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
     def test_license_hf_linked_github(self):
@@ -97,8 +95,6 @@ class TestLicenseMetric:
         metric = LicenseMetric()
         linked_ctx = make_ctx(gh_url="g", readme_content="Licensed under MIT")
         base_ctx = make_ctx(hf_id="m", linked_code=[linked_ctx])
-        
-        # Metric finds "mit" in linked repo, should return 1.0
         assert metric.evaluate({"_ctx_obj": base_ctx}) == 1.0
 
     def test_license_hf_priority(self):
@@ -106,8 +102,6 @@ class TestLicenseMetric:
         metric = LicenseMetric()
         linked_ctx = make_ctx(gh_url="g", readme_content="Licensed under MIT")
         base_ctx = make_ctx(hf_id="m", card_data={"license": "gpl-3.0"}, linked_code=[linked_ctx])
-        
-        # Metric finds "gpl-3.0" in HF card and stops, returning 0.0
         assert metric.evaluate({"_ctx_obj": base_ctx}) == 0.0
 
     def test_license_hf_no_license(self):

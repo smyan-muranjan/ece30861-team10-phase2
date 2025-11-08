@@ -36,7 +36,7 @@ def mock_core_db_interactions() -> Dict[str, Any]:
         "app._ensure_path_secure"
     ) as mock_ensure_secure, patch(
         "app.require_github_token"
-    ), patch(  # --- THIS IS THE FIX ---
+    ), patch(
         "app.check_ingest_threshold", return_value=True
     ) as mock_check_ingest:
         mock_conn = MagicMock()
@@ -58,7 +58,7 @@ def mock_core_db_interactions() -> Dict[str, Any]:
             "link": mock_link,
             "evaluate": mock_evaluate,
             "ensure_secure": mock_ensure_secure,
-            "check_ingest": mock_check_ingest, # <-- Added to yield
+            "check_ingest": mock_check_ingest,
         }
 
 def test_read_urls_success(tmp_path: Path) -> None:
