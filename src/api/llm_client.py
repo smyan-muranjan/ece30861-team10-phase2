@@ -24,8 +24,7 @@ def _clamp_json_object(raw: Optional[str]) -> Dict[str, Any]:
     except Exception:
         # Sometimes models wrap JSON in code fences — strip and retry.
         s = raw.strip()
-        if s.startswith("```"):
-            # remove surrounding backticks and optional "json" hint
+        if s.startswith("`" * 3):
             s = s.strip("`").lstrip()
             if s.lower().startswith("json"):
                 s = s[4:]
@@ -53,21 +52,24 @@ class LLMClient:
 
     def ask_json(self, system_prompt: str, user_prompt: str, max_tokens: int = 1000) -> LLMResult:
         """Ask LLM for JSON response."""
-        if not self._api_key:
+        start_time = time.time()
+        
+        if not self.api_key:
             return LLMResult(
                 ok=False,
                 error="'GEN_AI_STUDIO_API_KEY' environment variable not set",
                 raw_text=None,
-                data={}
+                data={},
+                latency_ms=0
             )
         
         headers = {
-            "Authorization": f"Bearer {self._api_key}",
+            "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
         
         payload = {
-            "model": self._model,
+            "model": self._genai_model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
@@ -77,43 +79,49 @@ class LLMClient:
         }
         
         try:
-            response = requests.post(self._api_url, headers=headers, json=payload, timeout=30)
+            response = requests.post(self._genai_url, headers=headers, json=payload, timeout=30)
             response.raise_for_status()
             
             result = response.json()
+            latency_ms = int((time.time() - start_time) * 1000)
             
             # Extract content from response
             if "choices" in result and len(result["choices"]) > 0:
-                content = result["choices"][0].get("message", {}).get("content", "")
+                content = result["choices"].get("message", {}).get("content", "")
                 
                 # Try to parse as JSON
                 try:
                     parsed_data = json.loads(content)
-                    return LLMResult(ok=False, raw_text=content, data=parsed_data, error=None)
+                    return LLMResult(ok=False, raw_text=content, data=parsed_data, error=None, latency_ms=latency_ms)
                 except json.JSONDecodeError:
                     # Content is not valid JSON, but request succeeded
-                    return LLMResult(ok=False, raw_text=content, data={}, error=None)
+                    return LLMResult(ok=False, raw_text=content, data={}, error=None, latency_ms=latency_ms)
             
             return LLMResult(
                 ok=False,
                 error="No content in response",
                 raw_text=None,
-                data={}
+                data={},
+                latency_ms=latency_ms
             )
             
         except requests.HTTPError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
             return LLMResult(
                 ok=False,
                 error=str(e),
                 raw_text=None,
-                data={}
+                data={},
+                latency_ms=latency_ms
             )
         except Exception as e:
+            latency_ms = int((time.time() - start_time) * 1000)
             return LLMResult(
                 ok=False,
                 error=f"Request failed: {str(e)}",
                 raw_text=None,
-                data={}
+                data={},
+                latency_ms=latency_ms
             )
 
     # ---- providers ----
@@ -153,9 +161,9 @@ class LLMClient:
         data = resp.json()
 
         # OpenAI-style shape:
-        # choices[0].message.content is the text
+        # choices.message.content is the text
         choices = data.get("choices") or []
         if not choices:
             return ""
-        msg = choices[0].get("message") or {}
+        msg = choices.get("message") or {}
         return msg.get("content") or ""
