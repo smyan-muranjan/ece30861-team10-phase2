@@ -87,9 +87,10 @@ class TestPythonToDynamoDB:
 class TestUpsertResource:
     """Test upsert_resource error paths and edge cases."""
 
-    @patch('src.db.table')
-    def test_upsert_resource_with_dict_files(self, mock_table):
+    @patch('src.db._get_table')
+    def test_upsert_resource_with_dict_files(self, mock_get_table):
         """Test upserting with dict-based file objects."""
+        mock_table = mock_get_table.return_value
         mock_table.query.return_value = {'Items': []}
         mock_table.update_item.return_value = {'Attributes': {'next_id': 1}}
         mock_table.put_item.return_value = {}
@@ -110,9 +111,10 @@ class TestUpsertResource:
         assert result == 1
         mock_table.put_item.assert_called_once()
 
-    @patch('src.db.table')
-    def test_upsert_resource_with_object_files(self, mock_table):
+    @patch('src.db._get_table')
+    def test_upsert_resource_with_object_files(self, mock_get_table):
         """Test upserting with object-based file objects."""
+        mock_table = mock_get_table.return_value
         mock_table.query.return_value = {'Items': []}
         mock_table.update_item.return_value = {'Attributes': {'next_id': 2}}
         mock_table.put_item.return_value = {}
@@ -133,9 +135,10 @@ class TestUpsertResource:
         
         assert result == 2
 
-    @patch('src.db.table')
-    def test_upsert_resource_update_existing(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_upsert_resource_update_existing(self, mock_get_table, caplog):
         """Test updating an existing resource."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.INFO)
         mock_table.query.return_value = {
             'Items': [{'resource_id': 42, 'canonical_key': 'code::test::1'}]
@@ -153,9 +156,10 @@ class TestUpsertResource:
         assert result == 42
         assert "Updating existing resource_id=42" in caplog.text
 
-    @patch('src.db.table')
-    def test_upsert_resource_client_error(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_upsert_resource_client_error(self, mock_get_table, caplog):
         """Test ClientError during upsert."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         from botocore.exceptions import ClientError
         
@@ -175,9 +179,10 @@ class TestUpsertResource:
         
         assert "DynamoDB error in upsert_resource" in caplog.text
 
-    @patch('src.db.table')
-    def test_upsert_resource_generic_exception(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_upsert_resource_generic_exception(self, mock_get_table, caplog):
         """Test generic exception during upsert."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         mock_table.query.side_effect = Exception("Unexpected error")
         
@@ -196,9 +201,10 @@ class TestUpsertResource:
 class TestGetNextResourceId:
     """Test _get_next_resource_id fallback logic."""
 
-    @patch('src.db.table')
-    def test_get_next_resource_id_success(self, mock_table):
+    @patch('src.db._get_table')
+    def test_get_next_resource_id_success(self, mock_get_table):
         """Test successful counter increment."""
+        mock_table = mock_get_table.return_value
         mock_table.update_item.return_value = {
             'Attributes': {'next_id': 100}
         }
@@ -206,9 +212,10 @@ class TestGetNextResourceId:
         result = db._get_next_resource_id()
         assert result == 100
 
-    @patch('src.db.table')
-    def test_get_next_resource_id_fallback(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_get_next_resource_id_fallback(self, mock_get_table, caplog):
         """Test fallback to scanning for max ID."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         mock_table.update_item.side_effect = Exception("Counter failed")
         mock_table.scan.return_value = {
@@ -223,9 +230,10 @@ class TestGetNextResourceId:
         assert result == 11
         assert "Error getting next resource ID" in caplog.text
 
-    @patch('src.db.table')
-    def test_get_next_resource_id_fallback_empty(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_get_next_resource_id_fallback_empty(self, mock_get_table, caplog):
         """Test fallback when no items exist."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         mock_table.update_item.side_effect = Exception("Counter failed")
         mock_table.scan.return_value = {'Items': []}
@@ -237,9 +245,10 @@ class TestGetNextResourceId:
 class TestUpsertMetric:
     """Test upsert_metric error paths."""
 
-    @patch('src.db.table')
-    def test_upsert_metric_success(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_upsert_metric_success(self, mock_get_table, caplog):
         """Test successful metric upsert."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.DEBUG)
         mock_table.update_item.return_value = {}
         
@@ -256,9 +265,10 @@ class TestUpsertMetric:
         
         assert "Stored metric TestMetric for resource_id=1" in caplog.text
 
-    @patch('src.db.table')
-    def test_upsert_metric_client_error(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_upsert_metric_client_error(self, mock_get_table, caplog):
         """Test ClientError during metric upsert."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         from botocore.exceptions import ClientError
         
@@ -281,9 +291,10 @@ class TestUpsertMetric:
         
         assert "DynamoDB error in upsert_metric" in caplog.text
 
-    @patch('src.db.table')
-    def test_upsert_metric_generic_exception(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_upsert_metric_generic_exception(self, mock_get_table, caplog):
         """Test generic exception during metric upsert."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         mock_table.update_item.side_effect = Exception("Unexpected")
         
@@ -305,17 +316,19 @@ class TestUpsertMetric:
 class TestGetResourceById:
     """Test get_resource_by_id error handling."""
 
-    @patch('src.db.table')
-    def test_get_resource_by_id_not_found(self, mock_table):
+    @patch('src.db._get_table')
+    def test_get_resource_by_id_not_found(self, mock_get_table):
         """Test getting non-existent resource."""
+        mock_table = mock_get_table.return_value
         mock_table.get_item.return_value = {}
         
         result = db.get_resource_by_id(999)
         assert result is None
 
-    @patch('src.db.table')
-    def test_get_resource_by_id_client_error(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_get_resource_by_id_client_error(self, mock_get_table, caplog):
         """Test ClientError during get."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         from botocore.exceptions import ClientError
         
@@ -332,17 +345,19 @@ class TestGetResourceById:
 class TestGetResourceByCanonicalKey:
     """Test get_resource_by_canonical_key error handling."""
 
-    @patch('src.db.table')
-    def test_get_resource_by_key_not_found(self, mock_table):
+    @patch('src.db._get_table')
+    def test_get_resource_by_key_not_found(self, mock_get_table):
         """Test getting non-existent resource by key."""
+        mock_table = mock_get_table.return_value
         mock_table.query.return_value = {'Items': []}
         
         result = db.get_resource_by_canonical_key('code::test::1')
         assert result is None
 
-    @patch('src.db.table')
-    def test_get_resource_by_key_client_error(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_get_resource_by_key_client_error(self, mock_get_table, caplog):
         """Test ClientError during query."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         from botocore.exceptions import ClientError
         
@@ -359,9 +374,10 @@ class TestGetResourceByCanonicalKey:
 class TestDeleteResource:
     """Test delete_resource error handling."""
 
-    @patch('src.db.table')
-    def test_delete_resource_success(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_delete_resource_success(self, mock_get_table, caplog):
         """Test successful deletion."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.INFO)
         mock_table.delete_item.return_value = {}
         
@@ -369,9 +385,10 @@ class TestDeleteResource:
         assert result is True
         assert "Deleted resource_id=1" in caplog.text
 
-    @patch('src.db.table')
-    def test_delete_resource_client_error(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_delete_resource_client_error(self, mock_get_table, caplog):
         """Test ClientError during deletion."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         from botocore.exceptions import ClientError
         
@@ -421,9 +438,10 @@ class TestDynamoDBConnection:
 class TestLatestMetric:
     """Test latest_metric function."""
 
-    @patch('src.db.table')
-    def test_latest_metric_resource_not_found(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_latest_metric_resource_not_found(self, mock_get_table, caplog):
         """Test when resource doesn't exist."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.WARNING)
         mock_table.get_item.return_value = {}
         
@@ -431,9 +449,10 @@ class TestLatestMetric:
         assert result is None
         assert "Resource 999 not found" in caplog.text
 
-    @patch('src.db.table')
-    def test_latest_metric_metric_not_found(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_latest_metric_metric_not_found(self, mock_get_table, caplog):
         """Test when metric doesn't exist for resource."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.WARNING)
         mock_table.get_item.return_value = {
             'Item': {'resource_id': 1, 'metric_data': {}}
@@ -443,9 +462,10 @@ class TestLatestMetric:
         assert result is None
         assert "Metric NonExistentMetric not found" in caplog.text
 
-    @patch('src.db.table')
-    def test_latest_metric_client_error(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_latest_metric_client_error(self, mock_get_table, caplog):
         """Test ClientError during get."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         from botocore.exceptions import ClientError
         
@@ -458,9 +478,10 @@ class TestLatestMetric:
         assert result is None
         assert "DynamoDB error in latest_metric" in caplog.text
 
-    @patch('src.db.table')
-    def test_latest_metric_generic_exception(self, mock_table, caplog):
+    @patch('src.db._get_table')
+    def test_latest_metric_generic_exception(self, mock_get_table, caplog):
         """Test generic exception."""
+        mock_table = mock_get_table.return_value
         caplog.set_level(logging.ERROR)
         mock_table.get_item.side_effect = Exception("Unexpected")
         
