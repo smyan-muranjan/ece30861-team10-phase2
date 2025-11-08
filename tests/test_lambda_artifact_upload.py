@@ -137,5 +137,66 @@ def test_upload_success_dataset(mock_upload_dependencies):
     mock_upload_dependencies["s3_client"].upload_file.assert_called_once()
     mock_upload_dependencies["eval"].assert_not_called()
 
-# Other cases (invalid_type, missing_url, build_fails, exists, below_threshold)
-# can be added here following the same fixture pattern and assertions.
+@mock_aws
+def test_upload_invalid_artifact_type(mock_upload_dependencies):
+    event = {
+        "pathParameters": {"artifact_type": "junktype"},
+        "body": json.dumps({"url": "http://hf.co/foo"}),
+    }
+    context = MagicMock(aws_request_id="test-req-junk")
+    response = upload_handler.lambda_handler(event, context)
+    assert response["statusCode"] == 400
+    # Add optional: message check/assert
+
+def test_upload_missing_url(mock_upload_dependencies):
+    event = {"pathParameters": {"artifact_type": "model"}, "body": "{}"}
+    context = MagicMock(aws_request_id="test-req-missing")
+    response = upload_handler.lambda_handler(event, context)
+    assert response["statusCode"] == 400
+
+def test_upload_build_fails(mock_upload_dependencies):
+    mock_upload_dependencies["build"].side_effect = Exception("fail build")
+    event = {
+        "pathParameters": {"artifact_type": "model"},
+        "body": json.dumps({"url": "http://hf.co/org/model"})
+    }
+    context = MagicMock(aws_request_id="test-req-fail")
+    response = upload_handler.lambda_handler(event, context)
+    assert response["statusCode"] == 400
+
+def test_upload_already_exists(mock_upload_dependencies):
+    mock_upload_dependencies["res_id"].return_value = 234  # simulate existing resource
+    event = {
+        "pathParameters": {"artifact_type": "model"},
+        "body": json.dumps({"url": "http://hf.co/org/model"})
+    }
+    context = MagicMock(aws_request_id="test-req-exists")
+    response = upload_handler.lambda_handler(event, context)
+    assert response["statusCode"] in (400, 409)
+
+def test_upload_below_threshold(mock_upload_dependencies):
+    mock_upload_dependencies["check"].return_value = False
+    event = {
+        "pathParameters": {"artifact_type": "model"},
+        "body": json.dumps({"url": "http://hf.co/org/model"})
+    }
+    context = MagicMock(aws_request_id="test-req-thresh")
+    response = upload_handler.lambda_handler(event, context)
+    assert response["statusCode"] in (400, 422)
+
+def test_upload_s3_upload_fails(mock_upload_dependencies):
+    mock_upload_dependencies["s3_client"].upload_file.side_effect = Exception("fail")
+    mock_ctx = RepoContext(hf_id="org/model", files=[], url="http://hf.co/org/model")
+    mock_ctx.__dict__ = dict(mock_ctx.__dict__)
+    mock_upload_dependencies["build"].return_value = ("MODEL", mock_ctx)
+    os.environ["S3_BUCKET_NAME"] = "test-bucket"
+    os.environ["DB_PATH"] = "/tmp/test_upload.db"
+    event = {
+        "pathParameters": {"artifact_type": "model"},
+        "body": json.dumps({"url": "http://hf.co/org/model"}),
+        "requestContext": {"requestId": "test-req-fail-s3"},
+    }
+    context = MagicMock(aws_request_id="test-req-fail-s3")
+    # Should NOT crash, should still return 201 or error based on your Lambda logic
+    response = upload_handler.lambda_handler(event, context)
+    assert response["statusCode"] in (201, 500, 400)

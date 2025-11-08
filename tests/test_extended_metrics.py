@@ -529,7 +529,7 @@ class TestLicenseMetric:
         assert metric.evaluate(repo_context) == 0.0
 
     def test_dataset_quality_metric_empty_dataset(self):
-        metric = DatasetQualityMetric(use_llm=False)
+        metric = DatasetQualityMetric()
         # Dataset context with minimal info
         ds = MockRepoContext()
         repo_context = {'_ctx_obj': ds}
@@ -537,7 +537,7 @@ class TestLicenseMetric:
         assert 0.0 <= score <= 1.0
 
     def test_dataset_quality_metric_llm_error_fallback(self):
-        metric = DatasetQualityMetric(use_llm=True)
+        metric = DatasetQualityMetric()
         # Patch _score_with_llm to raise
         with patch.object(metric, '_score_with_llm', side_effect=Exception("fail")):
             repo_context = {'readme_text': 'dataset'}
@@ -557,7 +557,7 @@ class TestRampUpTimeMetric:
 
     def setup_method(self):
         """Setup test fixtures."""
-        self.metric = RampUpTimeMetric(use_llm=False)
+        self.metric = RampUpTimeMetric()
 
     def test_rampup_full_docs(self):
         """External docs + content + examples -> score > 0."""
@@ -789,7 +789,7 @@ class TestRampUpTimeMetric:
 
 # --- Additional edge/branch tests for RampUpTimeMetric coverage ---
 def test_readme_signal_score_all_branches():
-    metric = RampUpTimeMetric(use_llm=False)
+    metric = RampUpTimeMetric()
     ctx = None
     # All signals present
     repo_context = {
@@ -815,7 +815,7 @@ def test_readme_signal_score_all_branches():
 
 
 def test_context_floor_branches():
-    metric = RampUpTimeMetric(use_llm=False)
+    metric = RampUpTimeMetric()
     
     class Dummy:
         def __init__(self, linked_code=None, linked_datasets=None, downloads=0, likes=0):
@@ -846,7 +846,7 @@ def test_context_floor_branches():
 
 
 def test_clip01_branches():
-    metric = RampUpTimeMetric(use_llm=False)
+    metric = RampUpTimeMetric()
     assert metric._clip01(-1) == 0.0
     assert metric._clip01(0) == 0.0
     assert metric._clip01(0.5) == 0.5
@@ -875,7 +875,7 @@ def test_clip01_branches():
 
         # Use the mock in the metric
         with patch('src.metrics.ramp_up_time_metric.LLMClient', return_value=mock_llm):
-            metric = RampUpTimeMetric(use_llm=True)
+            metric = RampUpTimeMetric()
             repo_context = {
                 'readme_text': 'Sample README content with installation instructions'
             }
@@ -1195,7 +1195,7 @@ class TestDatasetQualityMetric:
 
     def setup_method(self):
         """Set up test environment before each test."""
-        self.metric = DatasetQualityMetric(use_llm=False)
+        self.metric = DatasetQualityMetric()
         self.model_ctx = MockRepoContext(
             url="https://huggingface.co/org/model",
             hf_id="org/model",
@@ -1217,7 +1217,7 @@ class TestDatasetQualityMetric:
         assert metric.weight == 0.25
         assert metric._use_llm is True  # default
 
-        metric = DatasetQualityMetric(weight=0.30, use_llm=False)
+        metric = DatasetQualityMetric(weight=0.30)
         assert metric.weight == 0.30
         assert metric._use_llm is False
 
@@ -1321,7 +1321,7 @@ class TestDatasetQualityMetric:
         mock_llm_client.ask_json.return_value = mock_response
         mock_llm_client_class.return_value = mock_llm_client
 
-        metric = DatasetQualityMetric(use_llm=True)
+        metric = DatasetQualityMetric()
         metric._llm = mock_llm_client
 
         ds = MockRepoContext(
@@ -1563,14 +1563,14 @@ class TestCodeQualityMetric:
 
     def test_evaluate_uses_base_when_llm_unavailable(self):
         # Force LLM disabled/unavailable (no RepoContext on purpose)
-        m = CodeQualityMetric(use_llm=True)
+        m = CodeQualityMetric()
         m._llm = None  # guarantees base path if evaluate ever got that far
         score = m.evaluate({"_ctx_obj": object()})  # not a RepoContext -> 0.0
         assert score == 0.0
 
     def test_llm_score_shape_and_weights(self):
         # Mock the LLM client on the instance and call _llm_score directly
-        m = CodeQualityMetric(use_llm=True)
+        m = CodeQualityMetric()
         m._llm = MagicMock()
         m._llm.ask_json.return_value.ok = True
         m._llm.ask_json.return_value.data = {
@@ -1599,7 +1599,7 @@ class TestCodeQualityMetric:
         assert pytest.approx(score, rel=1e-6) == expected
 
     def test_llm_score_raises_on_bad_response(self):
-        m = CodeQualityMetric(use_llm=True)
+        m = CodeQualityMetric()
         m._llm = MagicMock()
         # Simulate failure
         m._llm.ask_json.return_value.ok = False
@@ -1614,7 +1614,7 @@ class TestCodeQualityMetric:
 # --- Coverage: edge cases for CodeQualityMetric, NetScorer, malformed repo_context ---
 def test_code_quality_metric_llm_score_partial_response():
     """Test _llm_score with missing keys in LLM response."""
-    m = CodeQualityMetric(use_llm=True)
+    m = CodeQualityMetric()
     m._llm = MagicMock()
     m._llm.ask_json.return_value.ok = True
     m._llm.ask_json.return_value.data = {
@@ -1672,7 +1672,7 @@ def test_net_scorer_edge_cases():
 
 def test_dataset_quality_metric_malformed_dataset():
     """Test DatasetQualityMetric._heuristics_from_dataset with minimal input."""
-    metric = DatasetQualityMetric(use_llm=False)
+    metric = DatasetQualityMetric()
     
     class Minimal:
         pass

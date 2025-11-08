@@ -259,6 +259,67 @@ def open_db(db_path: Any = None) -> DynamoDBConnection:
     return DynamoDBConnection(table)
 
 
+def latest_metric(
+    conn: Any,
+    resource_id: int,
+    metric_name: str
+) -> Optional[Dict[str, Any]]:
+    """
+    Retrieve the latest metric value for a given resource and metric name.
+    Returns metric data or None if not found.
+    """
+    try:
+        response = table.get_item(Key={'resource_id': resource_id})
+        
+        if 'Item' not in response:
+            logger.warning("Resource %s not found", resource_id)
+            return None
+        
+        item = convert_decimals(response['Item'])
+        
+        # Get metric_data map
+        metric_data = item.get('metric_data', {})
+        
+        if metric_name not in metric_data:
+            logger.warning("Metric %s not found for resource %s", metric_name, resource_id)
+            return None
+        
+        return metric_data[metric_name]
+        
+    except ClientError as e:
+        logger.error("DynamoDB error in latest_metric: %s", e)
+        return None
+    except Exception as e:
+        logger.error("Error in latest_metric: %s", e)
+        return None
+
+
+def link_resources(
+    conn: Any,
+    parent_id: int,
+    child_id: int,
+    link_type: str
+) -> None:
+    """
+    Link two resources together (e.g., model -> code, model -> dataset).
+    For DynamoDB, this is handled in the resource record itself via linked_code/linked_datasets.
+    This function exists for compatibility but may not be needed in DynamoDB implementation.
+    """
+    logger.warning("link_resources called but not implemented for DynamoDB - links stored in resource records")
+    pass
+
+
+def resource_id_by_key(canonical_key: str) -> Optional[int]:
+    """
+    Get resource ID by canonical key.
+    Wrapper around get_resource_by_canonical_key for compatibility.
+    """
+    resource = get_resource_by_canonical_key(canonical_key)
+    if resource:
+        return resource.get('resource_id')
+    return None
+
+
 # Expose these for compatibility
 import sqlite3
 sqlite3.Connection = DynamoDBConnection  # type: ignore
