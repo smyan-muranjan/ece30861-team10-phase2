@@ -12,10 +12,15 @@ import pytest
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from src.api.hf_client import (GitHubMatcher, HFClient,  # noqa: E402
-                               HFFileInfo, _create_session,
-                               _normalize_card_data, _retry,
-                               _TimeoutHTTPAdapter)
+from src.api.hf_client import (  # noqa: E402
+    GitHubMatcher,
+    HFClient,
+    HFFileInfo,
+    _create_session,
+    _normalize_card_data,
+    _retry,
+    _TimeoutHTTPAdapter,
+)
 
 
 def test_hfclient_parse_tree_html_and_resolve_url():

@@ -1,46 +1,180 @@
-# This is an AWS Serverless Application Model (SAM) template
+# template.yaml
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: ECE 461 Project API (from OpenAPI spec)
+Description: ECE 461 Project API - Model Registry
+
+Parameters:
+  ModelRegistryBucketName:
+    Type: String
+    Default: ece461-p2-registry
+    Description: Name of the S3 bucket for the model registry
+  
+  LogLevel:
+    Type: String
+    Default: INFO
+    AllowedValues:
+      - DEBUG
+      - INFO
+      - WARNING
+      - ERROR
+    Description: Logging level for Lambda functions
 
 Globals:
   Function:
+    Timeout: 120
+    MemorySize: 1024
     Runtime: python3.12
-    Timeout: 10
-    MemorySize: 128
-    Handler: app.lambda_handler 
-    
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        LOG_LEVEL: !Ref LogLevel
+
 Resources:
-  # 2. The Lambda Function
-  GetTracksFunction:
-    Type: AWS::Serverless::Function 
+  # DynamoDB Table for Artifact Metadata
+  ArtifactMetadataTable:
+    Type: AWS::DynamoDB::Table
     Properties:
-      # Make sure this 'lambdas' path is correct
-      CodeUri: lambdas/getTracks/ 
-      Description: Handles the GET /tracks endpoint
+      TableName: !Sub '${AWS::StackName}-artifact-metadata'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: resource_id
+          AttributeType: N
+        - AttributeName: canonical_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: resource_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: canonical-key-index
+          KeySchema:
+            - AttributeName: canonical_key
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  # S3 Bucket for Model Registry
+  ModelRegistryBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${ModelRegistryBucketName}-${AWS::StackName}'
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldVersions
+            Status: Enabled
+            NoncurrentVersionExpirationInDays: 30
+
+  # API Gateway
+  ApiGateway:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: Prod
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key'"
+        AllowOrigin: "'*'"
+
+  # Artifact Upload Function
+  ArtifactUploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ArtifactUploadFunction'
+      CodeUri: .
+      Handler: lambdas.artifactUpload.app.lambda_handler
+      Timeout: 300
+      MemorySize: 2048
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          LOG_LEVEL: !Ref LogLevel
+          GITHUB_TOKEN: !Sub "{{resolve:secretsmanager:ece461/github-token:SecretString}}"
+      Policies:
+        - S3FullAccessPolicy:
+            BucketName: !Ref ModelRegistryBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArtifactMetadataTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:Scan
+              Resource:
+                - !GetAtt ArtifactMetadataTable.Arn
+                - !Sub '${ArtifactMetadataTable.Arn}/index/*'
+        - Statement:
+            - Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ece461/github-token*"
       Events:
-        ApiEvent:
+        UploadArtifact:
           Type: Api
           Properties:
-            Path: /tracks
-            Method: get
+            RestApiId: !Ref ApiGateway
+            Path: /artifacts/upload/{artifact_type}
+            Method: POST
 
-# --- Add all your other functions below this line ---
-# Example for your 'DELETE /reset' endpoint:
-#
-# ResetFunction:
-#   Type: AWS::Serverless::Function
-#   Properties:
-#     CodeUri: lambdas/reset/
-#     Description: Resets the registry
-#     Events:
-#       ApiEvent:
-#         Type: Api
-#         Properties:
-#           RestApiId: !Ref Ece461Api
-#           OperationId: RegistryReset
+  # Artifact Download Function
+  ArtifactDownloadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ArtifactDownloadFunction'
+      CodeUri: .
+      Handler: lambdas.artifactDownload.app.lambda_handler
+      Timeout: 60
+      MemorySize: 512
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          LOG_LEVEL: !Ref LogLevel
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref ModelRegistryBucket
+        - DynamoDBReadPolicy:
+            TableName: !Ref ArtifactMetadataTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource:
+                - !GetAtt ArtifactMetadataTable.Arn
+                - !Sub '${ArtifactMetadataTable.Arn}/index/*'
+      Events:
+        DownloadArtifact:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /artifacts/download/{artifact_id}
+            Method: GET
 
 Outputs:
-  ApiUrl:
-    Description: "The invoke URL for your API's 'Prod' stage"
-    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/"
+  ApiEndpoint:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/'
+  
+  UploadEndpoint:
+    Description: Upload artifact endpoint
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifacts/upload/{artifact_type}'
+  
+  DownloadEndpoint:
+    Description: Download artifact endpoint
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifacts/download/{artifact_id}'
+  
+  S3BucketName:
+    Description: S3 bucket for artifact storage
+    Value: !Ref ModelRegistryBucket
+  
+  DynamoDBTableName:
+    Description: DynamoDB table for metadata
+    Value: !Ref ArtifactMetadataTable

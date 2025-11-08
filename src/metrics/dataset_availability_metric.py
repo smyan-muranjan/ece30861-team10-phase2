@@ -1,57 +1,79 @@
+"""
+Dataset Availability Metric.
+"""
+
 from __future__ import annotations
 
-from typing import Iterable, Optional
+import logging
 
 from src.repo_context import RepoContext
 
 from .base_metric import BaseMetric
 
+logger = logging.getLogger(__name__)
+
 
 class DatasetAvailabilityMetric(BaseMetric):
-    def __init__(self, weight: float = 0.10):
+    def __init__(self, weight: float = 0.08):
         super().__init__(name="DatasetAvailability", weight=weight)
 
-    # ----- helpers -----
-
-    def _as_ctx(self, repo_dict: dict) -> Optional[RepoContext]:
-        ctx = repo_dict.get("_ctx_obj")
-        return ctx if isinstance(ctx, RepoContext) else None
-
-    @staticmethod
-    def _has_with_source(objs: Iterable[RepoContext], source: str) -> bool:
-        for o in objs or []:
-            if getattr(o, "__dict__", {}).get("_link_source") == source:
-                return True
-        return False
-
-    # ----- scoring policy (strict) -----
-    # - 1.00 if BOTH dataset and code are provided explicitly in urls.txt
-    # - 0.50 if EXACTLY ONE of (dataset, code) is provided explicitly
-    # - 0.00 otherwise
-    #
-    # No bonus for README "signals" or card hints; provenance rules everything.
-
     def evaluate(self, repo_context: dict) -> float:
-        ctx = self._as_ctx(repo_context)
+        if not isinstance(repo_context, dict):
+            return 0.0
+        
+        ctx_obj = repo_context.get("_ctx_obj")
+        if not isinstance(ctx_obj, RepoContext):
+            return 0.0
 
-        linked_datasets = (
-            ctx.linked_datasets if ctx else repo_context.get("linked_datasets") or []) or []
-        linked_code = (
-            ctx.linked_code if ctx else repo_context.get("linked_code") or []) or []
-
-        # Provenance booleans
-        explicit_ds = self._has_with_source(linked_datasets, "explicit")
-        explicit_code = self._has_with_source(linked_code, "explicit")
-
-        if explicit_ds and explicit_code:
+        # Check for linked code/dataset contexts
+        linked_code = getattr(ctx_obj, 'linked_code', [])
+        linked_dataset = getattr(ctx_obj, 'linked_dataset', [])
+        
+        if linked_code:
+            for code_ctx in linked_code:
+                result = self._check_dataset_files(code_ctx, repo_context)
+                if result > 0:
+                    return result
+        
+        if linked_dataset:
+            logger.info("DatasetAvailability: Dataset context linked")
+            repo_context["_datasetavailability_details"] = {"type": "linked_dataset"}
             return 1.0
-        if (explicit_ds ^ explicit_code):  # exactly one explicit
-            return 0.5
+        
+        # Check direct context
+        return self._check_dataset_files(ctx_obj, repo_context)
+
+    def _check_dataset_files(self, ctx: RepoContext, repo_context: dict) -> float:
+        """Check for dataset files in context."""
+        files = getattr(ctx, 'files', []) or []
+        
+        dataset_extensions = ['.csv', '.json', '.jsonl', '.parquet', '.tfrecord', 
+                            '.txt', '.tsv', '.h5', '.hdf5', '.pkl', '.pickle']
+        dataset_dirs = ['data/', 'dataset/', 'datasets/', 'corpus/']
+        
+        dataset_file_count = 0
+        for f in files:
+            path = str(getattr(f, 'path', '')).lower()
+            if any(path.endswith(ext) for ext in dataset_extensions):
+                dataset_file_count += 1
+            if any(dir_name in path for dir_name in dataset_dirs):
+                dataset_file_count += 1
+        
+        if dataset_file_count > 0:
+            score = min(1.0, 0.5 + (dataset_file_count * 0.05))
+            repo_context["_datasetavailability_details"] = {
+                "type": "files_detected",
+                "count": dataset_file_count
+            }
+            return score
+        
+        # For HF models, check if it's a known model type that doesn't need datasets
+        is_hf = bool(getattr(ctx, 'hf_id', None))
+        if is_hf:
+            repo_context["_datasetavailability_details"] = {"type": "hf_model"}
+            return 0.6  # Moderate score for HF models
+        
         return 0.0
 
     def get_description(self) -> str:
-        return (
-            "Strict availability: 1.0 if both dataset and code were provided "
-            "explicitly in the input file; 0.5 if exactly one is explicit; "
-            "0.2 if only linked in the README; 0.0 otherwise."
-        )
+        return "Checks for availability of training/evaluation datasets"
