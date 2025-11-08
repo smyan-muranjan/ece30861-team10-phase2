@@ -19,6 +19,7 @@ DYNAMODB_TABLE_NAME = os.environ.get("DYNAMODB_TABLE_NAME", "artifact-metadata")
 _dynamodb = None
 _table = None
 
+
 def _get_table():
     """Lazily initialize and return the DynamoDB table."""
     global _dynamodb, _table
@@ -26,6 +27,7 @@ def _get_table():
         _dynamodb = boto3.resource('dynamodb')
         _table = _dynamodb.Table(DYNAMODB_TABLE_NAME)
     return _table
+
 
 # For backwards compatibility - return the table object
 def table():
