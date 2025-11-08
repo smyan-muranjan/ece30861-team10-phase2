@@ -87,13 +87,11 @@ class LLMClient:
             
             # Extract content from response
             if "choices" in result and len(result["choices"]) > 0:
-                content = result["choices"].get("message", {}).get("content", "")
-                
-                # Try to parse as JSON
+                content = result["choices"][0].get("message", {}).get("content", "")
                 try:
                     parsed_data = json.loads(content)
                     return LLMResult(ok=False, raw_text=content, data=parsed_data, error=None, latency_ms=latency_ms)
-                except json.JSONDecodeError:
+                except Exception:
                     # Content is not valid JSON, but request succeeded
                     return LLMResult(ok=False, raw_text=content, data={}, error=None, latency_ms=latency_ms)
             

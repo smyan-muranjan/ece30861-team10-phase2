@@ -284,7 +284,7 @@ def main_cli() -> int:
         logger.error("Invalid arguments.")
         return 1
 
-    url_file = sys.argv
+    url_file = sys.argv[1]
     logger.info("Starting CLI.")
 
     try:
@@ -301,11 +301,9 @@ def main_cli() -> int:
         url_rows = read_urls(url_file)
     except FileNotFoundError:
         logger.error("URL file not found: %s", url_file)
-        print(
-            "Error: URL file not found: {f}".format(f=url_file),
-            file=sys.stderr,
-        )
+        print(f"Error: URL file not found: {url_file}", file=sys.stderr)
         return 1
+
     except Exception:
         return 1
 

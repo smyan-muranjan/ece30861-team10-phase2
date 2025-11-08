@@ -135,7 +135,6 @@ def _collect_candidates_hf(ctx: RepoContext) -> List[str]:
         license_value = config_json.get("license")
         if license_value:
             cands += _to_list(license_value)
-            logger.info("Found license in config_json: %s", license_value)
 
     # Check for LICENSE files
     for fi in files:
