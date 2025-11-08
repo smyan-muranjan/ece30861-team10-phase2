@@ -2,9 +2,8 @@
 
 import logging
 import os
-import platform
 from pathlib import Path
-from unittest.mock import MagicMock, patch, PropertyMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -194,7 +193,8 @@ class TestExtractGithubUrl:
         
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/owner/repo"
-        assert ("Found GitHub URL in field" in caplog.text or "Found GitHub URL in card text" in caplog.text)
+        assert ("Found GitHub URL in field" in caplog.text or
+                "Found GitHub URL in card text" in caplog.text)
 
     def test_extract_github_url_from_field(self, caplog):
         """Test extracting from specific fields."""
@@ -206,7 +206,8 @@ class TestExtractGithubUrl:
         
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/owner/repo"
-        assert ("Found GitHub URL in field" in caplog.text or "Found GitHub URL in card text" in caplog.text)
+        assert ("Found GitHub URL in field" in caplog.text or
+                "Found GitHub URL in card text" in caplog.text)
 
     def test_extract_github_url_from_tags(self, caplog):
         """Test extracting from tags."""
@@ -267,12 +268,14 @@ class TestBuildContextForUrl:
     @patch("src.core.UrlRouter")
     @patch("src.core.build_model_context")
     @patch("src.core.extract_github_url_from_model_card", return_value=None)
-    def test_build_context_model_no_github(self, mock_extract, mock_build_model, mock_router_cls, caplog):
+    def test_build_context_model_no_github(self, mock_extract, mock_build_model,
+                                           mock_router_cls, caplog):
         """Test building model context without GitHub link."""
         caplog.set_level(logging.INFO)
         mock_router = MagicMock()
         mock_router_cls.return_value = mock_router
-        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL, hf_id="model/test")
+        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL,
+                                                   hf_id="model/test")
         
         mock_ctx = RepoContext(hf_id="model/test", card_data={})
         mock_build_model.return_value = mock_ctx
@@ -285,14 +288,18 @@ class TestBuildContextForUrl:
 
     @patch("src.core.UrlRouter")
     @patch("src.core.build_model_context")
-    @patch("src.core.extract_github_url_from_model_card", return_value="https://github.com/owner/repo")
+    @patch("src.core.extract_github_url_from_model_card",
+           return_value="https://github.com/owner/repo")
     @patch("src.core.build_code_context")
-    def test_build_context_model_with_github_link_success(self, mock_build_code, mock_extract, mock_build_model, mock_router_cls, caplog):
+    def test_build_context_model_with_github_link_success(self, mock_build_code,
+                                                          mock_extract, mock_build_model,
+                                                          mock_router_cls, caplog):
         """Test building model context with successful GitHub link."""
         caplog.set_level(logging.INFO)
         mock_router = MagicMock()
         mock_router_cls.return_value = mock_router
-        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL, hf_id="model/test")
+        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL,
+                                                   hf_id="model/test")
         
         mock_model_ctx = RepoContext(hf_id="model/test", card_data={})
         mock_code_ctx = RepoContext(gh_url="https://github.com/owner/repo")
@@ -307,14 +314,18 @@ class TestBuildContextForUrl:
 
     @patch("src.core.UrlRouter")
     @patch("src.core.build_model_context")
-    @patch("src.core.extract_github_url_from_model_card", return_value="https://github.com/owner/repo")
+    @patch("src.core.extract_github_url_from_model_card",
+           return_value="https://github.com/owner/repo")
     @patch("src.core.build_code_context", side_effect=Exception("GitHub API error"))
-    def test_build_context_model_with_github_link_failure(self, mock_build_code, mock_extract, mock_build_model, mock_router_cls, caplog):
+    def test_build_context_model_with_github_link_failure(self, mock_build_code,
+                                                          mock_extract, mock_build_model,
+                                                          mock_router_cls, caplog):
         """Test building model context when GitHub link fails."""
         caplog.set_level(logging.WARNING)
         mock_router = MagicMock()
         mock_router_cls.return_value = mock_router
-        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL, hf_id="model/test")
+        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL,
+                                                   hf_id="model/test")
         
         mock_model_ctx = RepoContext(hf_id="model/test", card_data={})
         mock_build_model.return_value = mock_model_ctx
@@ -363,7 +374,8 @@ class TestEvaluateMetrics:
     @patch("src.core.init_weights", return_value={"MetricA": 1.0})
     @patch("src.core.init_metrics")
     @patch("src.core.MetricEval")
-    def test_evaluate_metrics_db_error(self, mock_eval_class, mock_init_metrics, mock_init_weights, mock_db, mock_resolve, caplog):
+    def test_evaluate_metrics_db_error(self, mock_eval_class, mock_init_metrics,
+                                       mock_init_weights, mock_db, mock_resolve, caplog):
         """Test database error during metric persistence."""
         caplog.set_level(logging.ERROR)
         
@@ -392,7 +404,8 @@ class TestEvaluateMetrics:
     @patch("src.core.init_weights", return_value={"MetricA": 1.0})
     @patch("src.core.init_metrics")
     @patch("src.core.MetricEval")
-    def test_evaluate_metrics_commit_fails(self, mock_eval_class, mock_init_metrics, mock_init_weights, mock_db, mock_resolve, caplog):
+    def test_evaluate_metrics_commit_fails(self, mock_eval_class, mock_init_metrics,
+                                           mock_init_weights, mock_db, mock_resolve, caplog):
         """Test when commit fails after metric persistence."""
         caplog.set_level(logging.ERROR)
         
