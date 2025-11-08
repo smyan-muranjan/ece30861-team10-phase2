@@ -326,5 +326,6 @@ def resource_id_by_key(canonical_key: str) -> Optional[int]:
 
 # Expose these for compatibility
 import sqlite3
+
 sqlite3.Connection = DynamoDBConnection  # type: ignore[misc,assignment]
 sqlite3.Error = ClientError  # type: ignore[misc,assignment]

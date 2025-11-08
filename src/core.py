@@ -237,7 +237,7 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
             if hasattr(model_ctx, 'card_data'):
                 string = list(getattr(model_ctx, 'card_data', {}).keys())
             else:
-                string = 'NO CARD_DATA'
+                string = ['NO CARD_DATA']
             logger.info("DEBUG: card_data keys: %s", string)
             
             # After building model context, NOW try to find GitHub link
