@@ -41,4 +41,9 @@ jobs:
 
       # Step 7: Run tests with coverage
       - name: Run pytest
+        env:
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ACCESS_KEY_ID: test
+          AWS_SECRET_ACCESS_KEY: test
+          DYNAMODB_TABLE_NAME: test-table
         run: python3 -m pytest --cov=src --cov-report=term-missing

@@ -11,7 +11,8 @@ from src import db
 
 @pytest.fixture(autouse=True)
 def mock_table():
-    with patch("src.db.table") as mock_table:
+    with patch("src.db._get_table") as mock_get_table:
+        mock_table = mock_get_table.return_value
         yield mock_table
 
 

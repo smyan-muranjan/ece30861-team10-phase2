@@ -15,9 +15,24 @@ logger = logging.getLogger(__name__)
 # Get table name from environment
 DYNAMODB_TABLE_NAME = os.environ.get("DYNAMODB_TABLE_NAME", "artifact-metadata")
 
-# Initialize DynamoDB resource
-dynamodb = boto3.resource('dynamodb')
-table = dynamodb.Table(DYNAMODB_TABLE_NAME)
+# Lazy initialization - only create connection when needed
+_dynamodb = None
+_table = None
+
+
+def _get_table():
+    """Lazily initialize and return the DynamoDB table."""
+    global _dynamodb, _table
+    if _table is None:
+        _dynamodb = boto3.resource('dynamodb')
+        _table = _dynamodb.Table(DYNAMODB_TABLE_NAME)
+    return _table
+
+
+# For backwards compatibility - return the table object
+def table():
+    """Get the DynamoDB table (for backwards compatibility)."""
+    return _get_table()
 
 
 def convert_decimals(obj: Any) -> Any:
@@ -60,7 +75,7 @@ def upsert_resource(
     """
     try:
         # Check if resource exists by canonical_key
-        response = table.query(
+        response = _get_table().query(
             IndexName='canonical-key-index',
             KeyConditionExpression='canonical_key = :key',
             ExpressionAttributeValues={':key': canonical_key}
@@ -103,7 +118,7 @@ def upsert_resource(
         }
         
         # Put item
-        table.put_item(Item=item)
+        _get_table().put_item(Item=item)
         logger.info("Upserted resource_id=%s to DynamoDB", resource_id)
         
         return resource_id
@@ -120,7 +135,7 @@ def _get_next_resource_id() -> int:
     """Get next available resource_id using atomic counter."""
     try:
         # Use a special counter item
-        counter_response = table.update_item(
+        counter_response = _get_table().update_item(
             Key={'resource_id': 0},  # Special ID for counter
             UpdateExpression='SET next_id = if_not_exists(next_id, :start) + :inc',
             ExpressionAttributeValues={
@@ -133,7 +148,7 @@ def _get_next_resource_id() -> int:
     except Exception as e:
         logger.error("Error getting next resource ID: %s", e)
         # Fallback: scan table for max ID
-        response = table.scan(
+        response = _get_table().scan(
             ProjectionExpression='resource_id',
             FilterExpression='resource_id > :zero',
             ExpressionAttributeValues={':zero': 0}
@@ -164,7 +179,7 @@ def upsert_metric(
         }
         
         # Use ExpressionAttributeNames to handle reserved keywords
-        table.update_item(
+        _get_table().update_item(
             Key={'resource_id': resource_id},
             UpdateExpression='SET #metric_data.#metric_name = :data',
             ExpressionAttributeNames={
@@ -189,7 +204,7 @@ def upsert_metric(
 def get_resource_by_id(resource_id: int) -> Optional[Dict[str, Any]]:
     """Retrieve resource by ID."""
     try:
-        response = table.get_item(Key={'resource_id': resource_id})
+        response = _get_table().get_item(Key={'resource_id': resource_id})
         if 'Item' in response:
             return convert_decimals(response['Item'])
         return None
@@ -201,7 +216,7 @@ def get_resource_by_id(resource_id: int) -> Optional[Dict[str, Any]]:
 def get_resource_by_canonical_key(canonical_key: str) -> Optional[Dict[str, Any]]:
     """Retrieve resource by canonical key."""
     try:
-        response = table.query(
+        response = _get_table().query(
             IndexName='canonical-key-index',
             KeyConditionExpression='canonical_key = :key',
             ExpressionAttributeValues={':key': canonical_key}
@@ -217,7 +232,7 @@ def get_resource_by_canonical_key(canonical_key: str) -> Optional[Dict[str, Any]
 def delete_resource(resource_id: int) -> bool:
     """Delete a resource by ID."""
     try:
-        table.delete_item(Key={'resource_id': resource_id})
+        _get_table().delete_item(Key={'resource_id': resource_id})
         logger.info("Deleted resource_id=%s", resource_id)
         return True
     except ClientError as e:
@@ -259,7 +274,7 @@ Connection = Union[DynamoDBConnection, Any]
 # For compatibility with existing code
 def open_db(db_path: Any = None) -> DynamoDBConnection:
     """Return a connection-like object for DynamoDB."""
-    return DynamoDBConnection(table)
+    return DynamoDBConnection(_get_table())
 
 
 def latest_metric(
@@ -272,7 +287,7 @@ def latest_metric(
     Returns metric data or None if not found.
     """
     try:
-        response = table.get_item(Key={'resource_id': resource_id})
+        response = _get_table().get_item(Key={'resource_id': resource_id})
         
         if 'Item' not in response:
             logger.warning("Resource %s not found", resource_id)
