@@ -14,8 +14,7 @@ from src.url_router import ParsedUrl, UrlType
 
 @patch("src.core.os.environ.get")
 @patch("src.core.Path.mkdir")
-@patch("src.core.Path.parent")
-def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
+def test_resolve_db_path_env_var(mock_mkdir, mock_getenv, caplog):
     caplog.set_level(logging.INFO)
 
     def getenv_side_effect(key, default=None):
@@ -29,7 +28,8 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     assert path == Path("/test/db/from/db_path.sqlite").resolve()
     mock_mkdir.assert_called_with(parents=True, exist_ok=True)
     assert "Using database path from environment variable" in caplog.text
-    assert mock_getenv.call_args_list == [unittest.mock.call("DB_PATH")]
+    print("First scenario call_args_list:", mock_getenv.call_args_list)
+    assert mock_getenv.call_args_list == [unittest.mock.call("DB_PATH", None)]
 
     mock_getenv.reset_mock()
 
@@ -44,20 +44,20 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     path = core.resolve_db_path()
     assert path == Path("/test/db/from/acme_db.sqlite").resolve()
     assert "Using database path from environment variable" in caplog.text
+    print("Second scenario call_args_list:", mock_getenv.call_args_list)
     assert mock_getenv.call_args_list == [
-        unittest.mock.call("DB_PATH"),
-        unittest.mock.call("ACME_DB")
+        unittest.mock.call("DB_PATH", None),
+        unittest.mock.call("ACME_DB", None)
     ]
 
 
 @patch("src.core.os.environ.get", return_value=None)
 @patch("src.core.Path.mkdir")
-@patch("src.core.Path.parent")
 @patch("src.core.Path.cwd", return_value=Path("/mock/project/dir"))
 @patch("src.core._find_project_root")
 @patch("src.core._user_cache_base")
 def test_resolve_db_path_fallback(
-    mock_cache_base, mock_find_root, mock_cwd, mock_parent, mock_mkdir, mock_getenv, caplog
+    mock_cache_base, mock_find_root, mock_cwd, mock_mkdir, mock_getenv, caplog
 ):
     caplog.set_level(logging.INFO)
     mock_find_root.return_value = None
