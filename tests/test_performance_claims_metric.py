@@ -32,7 +32,6 @@ class TestPerformanceClaimsMetric:
         ctx = make_ctx(hf_id="m", card_data=card)
         # 3 claims (accuracy, f1, benchmark)
         # Score = 0.3 + (3 * 0.15) = 0.75
-        # FIX: The test was asserting this was < 0.001, which is wrong.
         assert abs(metric.evaluate({"_ctx_obj": ctx}) - 0.75) < 0.001
 
     def test_claims_hf_model_no_claims(self):
@@ -61,7 +60,6 @@ class TestPerformanceClaimsMetric:
         # Signals: performance(1), accuracy(1), glue(2), arxiv(2), table(1), bibtex(2)
         # Total indicators = 9
         # Score = 0.2 + (9 * 0.08) = 0.92
-        # FIX: The test was asserting this was < 0.001, which is wrong.
         assert abs(score - 0.92) < 0.001
 
     def test_claims_github_repo_no_claims(self):
@@ -92,7 +90,6 @@ class TestPerformanceClaimsMetric:
         
         # Metric evaluates HF card, finds 'f1_score' (1 indicator)
         # Score = 0.3 + (1 * 0.15) = 0.45
-        # FIX: The test was asserting this was < 0.001, which is wrong.
         assert abs(metric.evaluate(repo_context) - 0.45) < 0.001
 
     def test_claims_get_description(self):

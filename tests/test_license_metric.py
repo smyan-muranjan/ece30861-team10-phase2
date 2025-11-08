@@ -60,7 +60,7 @@ class TestLicenseMetric:
         """Test HF model with license in config.json."""
         metric = LicenseMetric()
         ctx = make_ctx(hf_id="m", config_json={"license": "lgpl-2.1-only"})
-        # FIX: lgpl-2.1-only IS compatible, should return 1.0
+        # lgpl-2.1-only IS compatible (permissiveness=0.2), returns 1.0
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
     def test_license_hf_with_file(self):
@@ -98,7 +98,7 @@ class TestLicenseMetric:
         linked_ctx = make_ctx(gh_url="g", readme_content="Licensed under MIT")
         base_ctx = make_ctx(hf_id="m", linked_code=[linked_ctx])
         
-        # FIX: Metric finds "mit" in linked repo, should return 1.0
+        # Metric finds "mit" in linked repo, should return 1.0
         assert metric.evaluate({"_ctx_obj": base_ctx}) == 1.0
 
     def test_license_hf_priority(self):

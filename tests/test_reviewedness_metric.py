@@ -17,11 +17,10 @@ def make_ctx(hf_id=None, gh_url=None, linked_code=None):
 @pytest.fixture
 def mock_gh_client():
     """
-    Fixture to patch the GHClient class *where it is defined*.
-    The metric imports it from 'src.api.gh_client' inside a method.
+    Fixture to patch the GHClient class at its import location in the metric module.
     """
-    # FIX: Patch the class at its source module
-    with patch("src.api.gh_client.GHClient") as mock_client_class:
+    # Patch where GHClient is imported in the reviewedness_metric module
+    with patch("src.metrics.reviewedness_metric.GHClient") as mock_client_class:
         mock_client_instance = MagicMock()
         mock_client_class.return_value = mock_client_instance
         yield mock_client_instance
@@ -31,7 +30,6 @@ class TestReviewednessMetric:
     def test_reviewedness_bad_input(self):
         """Test that bad inputs return -1.0 (as per its logic)."""
         metric = ReviewednessMetric()
-        # FIX: Assert -1.0 instead of expecting an error
         assert metric.evaluate(None) == -1.0
         assert metric.evaluate({}) == -1.0
         assert metric.evaluate({"_ctx_obj": None}) == -1.0
@@ -95,7 +93,6 @@ class TestReviewednessMetric:
 
     def test_reviewedness_github_client_init_fails(self):
         """Test metric returns 0.5 if GHClient init fails."""
-        # FIX: Patch the correct import path
         with patch("src.metrics.reviewedness_metric.GHClient", side_effect=Exception("init failed")):
             metric = ReviewednessMetric()
             ctx = make_ctx(gh_url="https://github.com/org/repo")
@@ -108,5 +105,4 @@ class TestReviewednessMetric:
         metric = ReviewednessMetric()
         desc = metric.get_description()
         assert isinstance(desc, str)
-        # FIX: Change assertion to check for a non-failing keyword
         assert "pull request" in desc.lower()
