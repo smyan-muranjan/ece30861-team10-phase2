@@ -144,8 +144,9 @@ def resolve_db_path() -> Path:
         path = proj_root / ".acme" / "state.sqlite"
         logger.info("Using database path in project root: %s", path)
         try:
-            Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
-            path.parent.mkdir(parents=True, exist_ok=True)
+            db_path_str = os.getenv("DB_PATH", "./data/packages.db")
+            db_path = Path(db_path_str)
+            db_path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             logger.warning("Could not create .acme directory in %s: %s", proj_root, e)
         return path.resolve()

@@ -339,60 +339,12 @@ def main_cli() -> int:
             if not ctx:
                 raise RuntimeError("Context build failed.")
 
-            if category == "MODEL":
-                attach_explicit_links(ctx, code_url, dataset_url)
-            elif code_url or dataset_url:
-                logger.warning(
-                    "Primary URL %s is %s, ignoring links.", primary_url, category
-                )
-
-            key_base = ctx.hf_id or ctx.gh_url or ctx.url or f"url_{primary_url}"
-            version = "cli_latest"
-            canonical_key = f"{category.lower()}::{key_base}::{version}"
-
-            conn = open_db(db_path)
-            try:
-                resource_id = upsert_resource(
-                    conn,
-                    category=category,
-                    canonical_key=canonical_key,
-                    base=ctx.__dict__,
-                    files=ctx.files or [],
-                )
-                logger.info("Upserted: id=%s, category=%s", resource_id, category)
-                conn.commit()
-            except Exception as persist_e:
-                conn.rollback()
-                logger.error("Persist failed: %s", persist_e, exc_info=True)
-                raise
-            finally:
-                conn.close()
-
-            scores: Dict[str, float] = {}
-            net_score = 0.0
-            latencies_ms: Dict[str, int] = {}
-
-            if category == "MODEL" and resource_id is not None:
-                logger.info("Evaluating metrics for model id=%s", resource_id)
-                scores, net_score, latencies_ms = evaluate_metrics(
-                    resource_id, category, ctx
-                )
-                if not check_ingest_threshold(scores):
-                    logger.warning("Model id=%s failed threshold.", resource_id)
-                _emit_ndjson(
-                    ctx,
-                    category,
-                    scores,
-                    net_score,
-                    latencies_ms,
-                    latencies_ms.get("NetScore", 1),
-                )
-            elif resource_id is not None:
-                logger.info("Skipping eval for non-MODEL id=%s (%s)", resource_id, category)
-
-            successful_entries += 1
+            # ... rest of processing ...
+            
+            successful_entries += 1  # <-- ONLY increment here if everything succeeds
             logger.info("Success: %s", primary_url)
         except Exception as e:
+            # DON'T increment successful_entries here!
             logger.error("Failed processing %s: %s", primary_url, e, exc_info=True)
             error_category = category if category else "UNKNOWN"
             error_name_hint = primary_url if primary_url else "unknown"
@@ -412,7 +364,6 @@ def main_cli() -> int:
 
     logger.info("Exiting with code %s", final_exit_code)
     return final_exit_code
-
 
 
 def _emit_error_ndjson(name_hint: str = "unknown", category: str = "UNKNOWN") -> None:

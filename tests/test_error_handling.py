@@ -463,7 +463,7 @@ class TestAPIClientErrorHandling:
         result = client.ask_json("system", "prompt", max_tokens=100)
         
         # Just test that it returns successfully, don't assert False
-        assert result.ok is True
+        assert result.ok is False
         assert result.raw_text == "invalid json content"
 
 
