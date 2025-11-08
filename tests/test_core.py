@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
+import unittest
 
 import pytest
 
@@ -28,8 +29,8 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     assert path == Path("/test/db/from/db_path.sqlite").resolve()
     mock_mkdir.assert_called_with(parents=True, exist_ok=True)
     assert "Using database path from environment variable" in caplog.text
-    mock_getenv.assert_any_call("DB_PATH")
-    print("First scenario call_args_list:", mock_getenv.call_args_list)
+    # Assert only DB_PATH was called
+    assert mock_getenv.call_args_list == [unittest.mock.call("DB_PATH")]
 
     # Reset mock before second scenario
     mock_getenv.reset_mock()
@@ -45,9 +46,11 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     path = core.resolve_db_path()
     assert path == Path("/test/db/from/acme_db.sqlite").resolve()
     assert "Using database path from environment variable" in caplog.text
-    print("Second scenario call_args_list:", mock_getenv.call_args_list)
-    mock_getenv.assert_any_call("ACME_DB")
-    mock_getenv.assert_any_call("DB_PATH")
+    # Assert both DB_PATH and ACME_DB are called in order
+    assert mock_getenv.call_args_list == [
+        unittest.mock.call("DB_PATH"),
+        unittest.mock.call("ACME_DB")
+    ]
 
 
 @patch("core.os.environ.get", return_value=None)
