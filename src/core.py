@@ -150,7 +150,6 @@ def resolve_db_path() -> Path:
     path = cache_base / "state.sqlite"
     logger.info("Using database path in user cache: %s", path)
     try:
-        Path.mkdir(parents=True, exist_ok=True)  # type: ignore[call-arg]
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         logger.warning("Could not create user cache directory %s: %s", cache_base, e)
