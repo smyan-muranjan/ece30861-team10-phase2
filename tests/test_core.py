@@ -29,8 +29,9 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     mock_mkdir.assert_called_with(parents=True, exist_ok=True)
     assert "Using database path from environment variable" in caplog.text
     mock_getenv.assert_any_call("DB_PATH")
+    print("First scenario call_args_list:", mock_getenv.call_args_list)
 
-    # Reset the mock to clear call history before second scenario
+    # Reset mock before second scenario
     mock_getenv.reset_mock()
 
     def getenv_side_effect_legacy(key, default=None):
@@ -44,6 +45,7 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     path = core.resolve_db_path()
     assert path == Path("/test/db/from/acme_db.sqlite").resolve()
     assert "Using database path from environment variable" in caplog.text
+    print("Second scenario call_args_list:", mock_getenv.call_args_list)
     mock_getenv.assert_any_call("ACME_DB")
     mock_getenv.assert_any_call("DB_PATH")
 
