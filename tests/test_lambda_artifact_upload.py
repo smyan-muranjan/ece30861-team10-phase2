@@ -28,14 +28,15 @@ except ImportError:
 
 @pytest.fixture(autouse=True)
 def mock_upload_dependencies():
-    """Mock all dependencies - patch in the LAMBDA handler's namespace."""
-    # Patch in lambdas.artifactUpload.app namespace
-    with patch("lambdas.artifactUpload.app.build_context_for_url") as mock_build, \
-         patch("lambdas.artifactUpload.app.evaluate_metrics") as mock_eval, \
-         patch("lambdas.artifactUpload.app.check_ingest_threshold") as mock_check, \
-         patch("lambdas.artifactUpload.app.open_db") as mock_open_db, \
-         patch("lambdas.artifactUpload.app.upsert_resource") as mock_upsert, \
-         patch("lambdas.artifactUpload.app.download_and_zip") as mock_download, \
+    """Mock all dependencies - patch where they are USED in the lambda handler."""
+    # The lambda handler imports from src.core and src.db, so we patch those locations
+    with patch("src.core.build_context_for_url") as mock_build, \
+         patch("src.core.evaluate_metrics") as mock_eval, \
+         patch("src.core.check_ingest_threshold") as mock_check, \
+         patch("src.db.open_db") as mock_open_db, \
+         patch("src.db.upsert_resource") as mock_upsert, \
+         patch("src.db.delete_resource") as mock_delete, \
+         patch("lambdas.artifactUpload.app.download_and_zip_streaming") as mock_download, \
          patch("lambdas.artifactUpload.app.boto3.client") as mock_boto_client:
         
         # Setup DB mocks
@@ -44,6 +45,7 @@ def mock_upload_dependencies():
         mock_upsert.return_value = 123
         mock_check.return_value = True
         mock_eval.return_value = ({"NetScore": 0.8}, 0.8, {"NetScore": 50})
+        mock_delete.return_value = None
         
         # Setup S3 mock
         mock_s3 = MagicMock()
@@ -52,9 +54,12 @@ def mock_upload_dependencies():
         # Setup download_and_zip mock
         mock_download.return_value = {
             "artifact_name": "test_artifact",
+            "content_size_bytes": 1024,
             "zip_size_bytes": 1024,
             "s3_bucket": "test-bucket",
-            "s3_key": "test/key.zip"
+            "s3_key": "test/key.zip",
+            "is_github": False,
+            "is_huggingface": True
         }
         
         yield {
@@ -63,6 +68,7 @@ def mock_upload_dependencies():
             "check": mock_check,
             "open_db": mock_open_db,
             "upsert": mock_upsert,
+            "delete": mock_delete,
             "s3_client": mock_s3,
             "boto_client": mock_boto_client,
             "download": mock_download,
