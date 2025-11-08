@@ -5,9 +5,10 @@ Bus Factor Metric for evaluating project sustainability.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import List
 
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,10 @@ class BusFactorMetric(BaseMetric):
         counts: List[int] = []
         for c in contributors:
             try:
-                v = c.get("contributions", 0) if isinstance(c, dict) else getattr(c, "contributions", 0)
+                if isinstance(c, dict):
+                    v = c.get("contributions", 0)
+                else:
+                    v = getattr(c, "contributions", 0)
                 v = int(v) if v is not None else 0
             except Exception:
                 v = 0
@@ -105,4 +109,5 @@ class BusFactorMetric(BaseMetric):
         return 0.3
 
     def get_description(self) -> str:
-        return "Bus Factor: Evaluates project sustainability from contributor dominance and team size"
+        return "Bus Factor: Evaluates project sustainability" \
+            "from contributor dominance and team size"

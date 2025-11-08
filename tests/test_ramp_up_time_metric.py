@@ -1,9 +1,10 @@
 """Tests for refactored RampUpTimeMetric."""
 
-import pytest
 from unittest.mock import MagicMock
+
 from src.metrics.ramp_up_time_metric import RampUpTimeMetric
 from src.repo_context import RepoContext
+
 
 def make_ctx(hf_id=None, gh_url=None, card_data=None, readme_content=None, linked_code=None):
     """Create a mock repository context for testing."""
@@ -14,6 +15,7 @@ def make_ctx(hf_id=None, gh_url=None, card_data=None, readme_content=None, linke
     ctx.readme_content = readme_content if readme_content is not None else ""
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
+
 
 class TestRampUpTimeMetric:
 

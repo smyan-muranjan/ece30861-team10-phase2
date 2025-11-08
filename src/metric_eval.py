@@ -62,7 +62,6 @@ class MetricEval:
 
         return scores, lats
 
-
     # Backward-compatible wrapper used by some tests
     def evaluateAll(self, repo_cxt) -> Dict[str, float]:
         scores, _ = self.evaluate_all_timed(repo_cxt)
@@ -75,7 +74,8 @@ class MetricEval:
         total_weight = sum(self.weights.get(name, 0.0) for name in applicable_scores)
         if total_weight <= 0.0:
             return 0.0
-        weighted_sum = sum(applicable_scores[name] * self.weights.get(name, 0.0) for name in applicable_scores)
+        weighted_sum = sum(applicable_scores[name] * self.weights.get(name, 0.0)
+                           for name in applicable_scores)
         return max(0.0, min(1.0, weighted_sum / total_weight))
 
 
@@ -85,7 +85,8 @@ def init_metrics() -> List[BaseMetric]:
         ("BusFactor", "src.metrics.bus_factor_metric", "BusFactorMetric"),
         ("CodeQuality", "src.metrics.code_quality_metric", "CodeQualityMetric"),
         ("CommunityRating", "src.metrics.community_rating_metric", "CommunityRatingMetric"),
-        ("DatasetAvailability", "src.metrics.dataset_availability_metric", "DatasetAvailabilityMetric"),
+        ("DatasetAvailability", "src.metrics.dataset_availability_metric",
+         "DatasetAvailabilityMetric"),
         ("DatasetQuality", "src.metrics.dataset_quality_metric", "DatasetQualityMetric"),
         ("License", "src.metrics.license_metric", "LicenseMetric"),
         ("PerformanceClaims", "src.metrics.performance_claims_metric", "PerformanceClaimsMetric"),

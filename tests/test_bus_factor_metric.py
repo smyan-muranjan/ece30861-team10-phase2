@@ -1,10 +1,11 @@
 # File: tests/test_bus_factor_metric.py
 """Tests for refactored BusFactorMetric."""
 
-import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
+
 from src.metrics.bus_factor_metric import BusFactorMetric
 from src.repo_context import RepoContext
+
 
 def make_ctx(hf_id=None, gh_url=None, contributors=None, linked_code=None):
     """Create a mock repository context for testing."""
@@ -14,6 +15,7 @@ def make_ctx(hf_id=None, gh_url=None, contributors=None, linked_code=None):
     ctx.contributors = contributors if contributors is not None else []
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
+
 
 class TestBusFactorMetric:
 
@@ -66,13 +68,13 @@ class TestBusFactorMetric:
         ctx = make_ctx(gh_url="g", contributors=contribs)
         repo_context = {"_ctx_obj": ctx}
         score = metric.evaluate(repo_context)
-        assert score == 0.0 # No contributors, scores 0
+        assert score == 0.0  # No contributors, scores 0
 
     def test_busfactor_github_bad_contrib_data(self):
         """Test a direct GitHub repo with invalid contributor data."""
         metric = BusFactorMetric()
         contribs = [
-            {"contributions": "one hundred"}, # Not an int
+            {"contributions": "one hundred"},  # Not an int
             MagicMock(contributions=None),     # None value
             {"contributions": 50}
         ]
@@ -93,7 +95,7 @@ class TestBusFactorMetric:
         ctx = make_ctx(gh_url="g", contributors=contribs)
         repo_context = {"_ctx_obj": ctx}
         score = metric.evaluate(repo_context)
-        assert score == 0.0 # Total is zero, scores 0
+        assert score == 0.0  # Total is zero, scores 0
 
     def test_busfactor_hf_with_linked_github(self):
         """Test HF model with linked GitHub uses GitHub logic."""

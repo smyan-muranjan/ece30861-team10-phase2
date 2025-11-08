@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import List
 
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)

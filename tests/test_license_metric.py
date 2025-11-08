@@ -1,17 +1,22 @@
 """Tests for refactored LicenseMetric."""
 
-import pytest
 from unittest.mock import MagicMock
-from src.metrics.license_metric import LicenseMetric
-from src.repo_context import RepoContext, FileInfo
 
-def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None, tags=None, model_index=None, config_json=None, readme_content=None, linked_code=None):
+from src.metrics.license_metric import LicenseMetric
+from src.repo_context import FileInfo, RepoContext
+
+
+def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None,
+             tags=None, model_index=None, config_json=None,
+             readme_content=None, linked_code=None):
     """Create a mock repository context for testing."""
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = hf_id
     ctx.gh_url = gh_url
     if files:
-        ctx.files = [f if isinstance(f, FileInfo) else FileInfo(path=str(f), size_bytes=0, ext=str(f).split('.')[-1]) for f in files]
+        ctx.files = [f if isinstance(f, FileInfo)
+                     else FileInfo(path=str(f), size_bytes=0,
+                                   ext=str(f).split('.')[-1]) for f in files]
     else:
         ctx.files = []
     ctx.card_data = card_data if card_data is not None else {}
@@ -21,6 +26,7 @@ def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None, tags=None, mod
     ctx.readme_content = readme_content if readme_content is not None else ""
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
+
 
 class TestLicenseMetric:
 

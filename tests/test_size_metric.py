@@ -1,10 +1,11 @@
 # File: tests/test_size_metric.py
 """Tests for refactored SizeMetric."""
 
-import pytest
 from unittest.mock import MagicMock
+
 from src.metrics.size_metric import SizeMetric
-from src.repo_context import RepoContext, FileInfo
+from src.repo_context import FileInfo, RepoContext
+
 
 def make_ctx(hf_id=None, files=None):
     """Create a mock repository context for testing."""
@@ -12,10 +13,14 @@ def make_ctx(hf_id=None, files=None):
     ctx.hf_id = hf_id
     if files:
         # Helper to create FileInfo from tuples for easier test writing
-        ctx.files = [f if isinstance(f, FileInfo) else FileInfo(path=str(f[0]), size_bytes=f[1], ext=str(f[0]).split('.')[-1]) for f in files]
+        ctx.files = [f if isinstance(f, FileInfo)
+                     else FileInfo(path=str(f[0]),
+                                   size_bytes=f[1],
+                                   ext=str(f[0]).split('.')[-1]) for f in files]
     else:
         ctx.files = []
     return ctx
+
 
 class TestSizeMetric:
 
@@ -60,21 +65,21 @@ class TestSizeMetric:
     def test_size_less_than_100mb(self):
         """Test repo size < 100MB scores 1.0."""
         metric = SizeMetric()
-        ctx = make_ctx(files=[("file.bin", 50 * 1024 * 1024)]) # 50MB
+        ctx = make_ctx(files=[("file.bin", 50 * 1024 * 1024)])  # 50MB
         repo_context = {"_ctx_obj": ctx}
         assert metric.evaluate(repo_context) == 1.0
 
     def test_size_less_than_1gb(self):
         """Test repo size < 1GB scores 0.8."""
         metric = SizeMetric()
-        ctx = make_ctx(files=[("file.bin", 500 * 1024 * 1024)]) # 500MB
+        ctx = make_ctx(files=[("file.bin", 500 * 1024 * 1024)])  # 500MB
         repo_context = {"_ctx_obj": ctx}
         assert metric.evaluate(repo_context) == 0.8
 
     def test_size_greater_than_1gb(self):
         """Test repo size >= 1GB scores 0.6."""
         metric = SizeMetric()
-        ctx = make_ctx(files=[("file.bin", 2 * 1024 * 1024 * 1024)]) # 2GB
+        ctx = make_ctx(files=[("file.bin", 2 * 1024 * 1024 * 1024)])  # 2GB
         repo_context = {"_ctx_obj": ctx}
         assert metric.evaluate(repo_context) == 0.6
     

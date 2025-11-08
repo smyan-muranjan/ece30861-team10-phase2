@@ -90,10 +90,12 @@ class LLMClient:
                 content = result["choices"][0].get("message", {}).get("content", "")
                 try:
                     parsed_data = json.loads(content)
-                    return LLMResult(ok=False, raw_text=content, data=parsed_data, error=None, latency_ms=latency_ms)
+                    return LLMResult(ok=False, raw_text=content, data=parsed_data,
+                                     error=None, latency_ms=latency_ms)
                 except Exception:
                     # Content is not valid JSON, but request succeeded
-                    return LLMResult(ok=False, raw_text=content, data={}, error=None, latency_ms=latency_ms)
+                    return LLMResult(ok=False, raw_text=content, data={},
+                                     error=None, latency_ms=latency_ms)
             
             return LLMResult(
                 ok=False,
@@ -163,5 +165,9 @@ class LLMClient:
         choices = data.get("choices") or []
         if not choices:
             return ""
-        msg = choices.get("message") or {}
+        # Fix: Check if choices is a list before indexing
+        if isinstance(choices, list) and len(choices) > 0:
+            msg = choices[0].get("message") or {}
+        else:
+            return ""
         return msg.get("content") or ""

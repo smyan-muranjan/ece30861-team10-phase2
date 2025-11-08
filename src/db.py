@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Union
 
-import boto3
-from botocore.exceptions import ClientError
+import boto3  # type: ignore[import-untyped]
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +20,7 @@ dynamodb = boto3.resource('dynamodb')
 table = dynamodb.Table(DYNAMODB_TABLE_NAME)
 
 
-def convert_decimals(obj):
+def convert_decimals(obj: Any) -> Any:
     """Convert DynamoDB Decimal types to Python native types."""
     if isinstance(obj, list):
         return [convert_decimals(i) for i in obj]
@@ -36,7 +35,7 @@ def convert_decimals(obj):
         return obj
 
 
-def python_to_dynamodb(obj):
+def python_to_dynamodb(obj: Any) -> Any:
     """Convert Python floats to Decimal for DynamoDB."""
     if isinstance(obj, float):
         return Decimal(str(obj))
@@ -80,7 +79,7 @@ def upsert_resource(
         # Prepare files data
         files_data = []
         for f in files:
-            def _get(obj, key, default=None):
+            def _get(obj: Any, key: str, default: Any = None) -> Any:
                 if isinstance(obj, dict):
                     return obj.get(key, default)
                 return getattr(obj, key, default)
@@ -229,28 +228,32 @@ def delete_resource(resource_id: int) -> bool:
 # Compatibility shims for code expecting SQLite connection
 class DynamoDBConnection:
     """Shim to make DynamoDB table act like a connection."""
-    def __init__(self, table_ref):
+    def __init__(self, table_ref: Any) -> None:
         self.table = table_ref
     
-    def commit(self):
+    def commit(self) -> None:
         """No-op for DynamoDB (auto-commits)."""
         pass
     
-    def rollback(self):
+    def rollback(self) -> None:
         """No-op for DynamoDB."""
         logger.warning("Rollback called on DynamoDB - no transaction support")
     
-    def close(self):
+    def close(self) -> None:
         """No-op for DynamoDB."""
         pass
     
-    def execute(self, *args, **kwargs):
+    def execute(self, *args: Any, **kwargs: Any) -> Any:
         """Not implemented - use specific functions."""
         raise NotImplementedError("Use specific DynamoDB functions")
     
-    def executemany(self, *args, **kwargs):
+    def executemany(self, *args: Any, **kwargs: Any) -> Any:
         """Not implemented - use specific functions."""
         raise NotImplementedError("Use specific DynamoDB functions")
+
+
+# Connection type alias for better type checking
+Connection = Union[DynamoDBConnection, Any]
 
 
 # For compatibility with existing code
@@ -305,7 +308,8 @@ def link_resources(
     For DynamoDB, this is handled in the resource record itself via linked_code/linked_datasets.
     This function exists for compatibility but may not be needed in DynamoDB implementation.
     """
-    logger.warning("link_resources called but not implemented for DynamoDB - links stored in resource records")
+    logger.warning("link_resources called but not implemented for DynamoDB "
+    "- links stored in resource records")
     pass
 
 
@@ -318,9 +322,3 @@ def resource_id_by_key(canonical_key: str) -> Optional[int]:
     if resource:
         return resource.get('resource_id')
     return None
-
-
-# Expose these for compatibility
-import sqlite3
-sqlite3.Connection = DynamoDBConnection  # type: ignore
-sqlite3.Error = ClientError  # type: ignore

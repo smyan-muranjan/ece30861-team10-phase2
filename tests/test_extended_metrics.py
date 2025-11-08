@@ -2,14 +2,12 @@
 Comprehensive tests for all metrics using only public APIs.
 Compatible with refactored metric implementations.
 """
-import pytest
-from unittest.mock import Mock, patch, MagicMock
-from src.metrics.size_metric import SizeMetric
+from src.metrics.bus_factor_metric import BusFactorMetric
+from src.metrics.code_quality_metric import CodeQualityMetric
+from src.metrics.dataset_quality_metric import DatasetQualityMetric
 from src.metrics.license_metric import LicenseMetric
 from src.metrics.ramp_up_time_metric import RampUpTimeMetric
-from src.metrics.bus_factor_metric import BusFactorMetric
-from src.metrics.dataset_quality_metric import DatasetQualityMetric
-from src.metrics.code_quality_metric import CodeQualityMetric
+from src.metrics.size_metric import SizeMetric
 
 
 class MockRepoContext:

@@ -1,10 +1,11 @@
 # File: tests/test_treescore_metric.py
 """Tests for TreescoreMetric."""
 
-import pytest
 from unittest.mock import MagicMock
+
 from src.metrics.treescore_metric import TreescoreMetric
 from src.repo_context import RepoContext
+
 
 def make_ctx(hf_id=None, card_data=None, name=None):
     """Create a mock repository context for testing."""
@@ -13,6 +14,7 @@ def make_ctx(hf_id=None, card_data=None, name=None):
     ctx.card_data = card_data if card_data is not None else {}
     ctx.name = name if name is not None else ""
     return ctx
+
 
 class TestTreescoreMetric:
 

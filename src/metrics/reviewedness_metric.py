@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, Optional
 
 from src.api.gh_client import GHClient
 from src.repo_context import RepoContext
+
 from .base_metric import BaseMetric
 
 logger = logging.getLogger(__name__)
@@ -86,7 +86,8 @@ class ReviewednessMetric(BaseMetric):
 
         return self._calculate_pr_review_fraction(gh_client, owner, repo, repo_context)
 
-    def _calculate_pr_review_fraction(self, gh_client, owner: str, repo: str, repo_context: dict) -> float:
+    def _calculate_pr_review_fraction(self, gh_client, owner: str,
+                                      repo: str, repo_context: dict) -> float:
         """Calculate what fraction of recent commits came through reviewed PRs."""
         try:
             # Get recent commits
@@ -115,9 +116,10 @@ class ReviewednessMetric(BaseMetric):
             for commit in commits_data:
                 commit_msg = commit.get('commit', {}).get('message', '')
                 # Look for PR merge patterns
-                if (re.search(r'Merge pull request #\d+', commit_msg) or 
-                    re.search(r'Merged PR \d+:', commit_msg) or
-                    re.search(r'\(#\d+\)', commit_msg)):
+                boolean1 = re.search(r'Merge pull request #\d+', commit_msg)
+                boolean2 = re.search(r'Merged PR \d+:', commit_msg)
+                boolean3 = re.search(r'\(#\d+\)', commit_msg)
+                if (boolean1 or boolean2 or boolean3):
                     reviewed_commits += 1
 
             fraction = reviewed_commits / total_commits if total_commits > 0 else 0.0
