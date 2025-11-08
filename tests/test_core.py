@@ -1,4 +1,3 @@
-# File: tests/test_core.py
 """High-coverage tests for core module public interface and threshold logic."""
 
 import logging
@@ -30,6 +29,9 @@ def test_resolve_db_path_env_var(mock_parent, mock_mkdir, mock_getenv, caplog):
     mock_mkdir.assert_called_with(parents=True, exist_ok=True)
     assert "Using database path from environment variable" in caplog.text
     mock_getenv.assert_any_call("DB_PATH")
+
+    # Reset the mock to clear call history before second scenario
+    mock_getenv.reset_mock()
 
     def getenv_side_effect_legacy(key, default=None):
         if key == "ACME_DB":
