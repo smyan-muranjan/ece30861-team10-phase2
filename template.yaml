@@ -234,7 +234,6 @@ Resources:
         Variables:
           S3_BUCKET_NAME: !Ref ModelRegistryBucket
           DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
-          API_ENDPOINT: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod'
           LOG_LEVEL: !Ref LogLevel
       Policies:
         - DynamoDBReadPolicy:

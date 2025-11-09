@@ -13,13 +13,13 @@ from typing import Any, Dict
 # Add parent directory to path to import src modules
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.db import get_resource_by_id
+from lambdas.shared_utils import get_api_endpoint_from_event
 
 logger = logging.getLogger()
 logger.setLevel(getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
 
 # Environment variables
 S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME")
-API_ENDPOINT = os.environ.get("API_ENDPOINT")
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -113,13 +113,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         s3_bucket = base.get('s3_bucket', S3_BUCKET_NAME)
         
         # Generate download URL
-        # For now, construct a presigned S3 URL or API endpoint URL
-        # The download_url should point to where the artifact can be downloaded
+        # Construct the API endpoint URL from the event context
         if s3_prefix and s3_bucket:
-            # Option 1: Use API Gateway endpoint for download
-            download_url = f"{API_ENDPOINT}/download/{artifact_type}/{artifact_id}"
-            # Option 2: Direct S3 URL (if bucket is public or using presigned URLs)
-            # download_url = f"https://{s3_bucket}.s3.amazonaws.com/{s3_prefix}"
+            api_endpoint = get_api_endpoint_from_event(event)
+            download_url = f"{api_endpoint}/download/{artifact_type}/{artifact_id}"
         else:
             download_url = None
         
