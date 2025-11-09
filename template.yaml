@@ -160,6 +160,23 @@ Resources:
             Path: /artifacts/download/{artifact_id}
             Method: GET
 
+  # Get Tracks Function
+  GetTracksFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetTracksFunction'
+      CodeUri: .
+      Handler: lambdas.getTracks.app.lambda_handler
+      Timeout: 30
+      MemorySize: 256
+      Events:
+        GetTracks:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /tracks
+            Method: GET
+
 Outputs:
   ApiEndpoint:
     Description: API Gateway endpoint URL
