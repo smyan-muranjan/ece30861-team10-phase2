@@ -140,7 +140,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     
     try:
         # Check authentication (placeholder - should validate X-Authorization header)
-        auth_token = event.get('headers', {}).get('X-Authorization')
+        headers = event.get('headers') or {}
+        auth_token = headers.get('X-Authorization')
         if not auth_token:
             logger.warning("[%s] Missing X-Authorization header", request_id)
             # Uncomment to enforce authentication:
