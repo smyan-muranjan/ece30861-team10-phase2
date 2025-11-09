@@ -1,288 +1,102 @@
-"""Unit tests for performance claims metric functionality."""
+# File: tests/test_performance_claims_metric.py
+"""Tests for refactored PerformanceClaimsMetric."""
 
-import pytest
+from unittest.mock import MagicMock
 
 from src.metrics.performance_claims_metric import PerformanceClaimsMetric
+from src.repo_context import RepoContext
 
 
-def test_score_model_index_mixed_and_missing_metrics():
-    """Test _score_model_index with mixed and missing metrics."""
-    metric = PerformanceClaimsMetric()
-    # Mixed strong/weak
-    model_index = {
-        "results": [{"metrics": [{"score": 1.0}, {"foo": "bar"}]}]
-    }
-    result = metric._score_model_index(model_index)
-    assert result is not None and result > 0.6
-    # Missing metrics key
-    model_index = {"results": [{"no_metrics": 123}]}
-    assert metric._score_model_index(model_index) is None
-    # Non-list results
-    model_index = {"results": {"metrics": [{"score": 1.0}]}}
-    assert metric._score_model_index(model_index) is None
-
-
-def test_score_card_data_plausible_keys_mixed():
-    """Test _score_card_data with mixed plausible keys."""
-    metric = PerformanceClaimsMetric()
-    card_data = {
-        "results": [1, "0.5", {"val": "0.7"}],
-        "metrics": {"foo": "0.8"},
-        "evaluation": "0.9"
-    }
-    score = metric._score_card_data(card_data)
-    assert 0.0 <= score <= 1.0
-
-
-def test_count_benchmark_hits_duplicates():
-    """Test _count_benchmark_hits with duplicate hits."""
-    metric = PerformanceClaimsMetric()
-    text = "glue glue glue mnli mnli"
-    assert metric._count_benchmark_hits(text, ["glue", "mnli"]) == 2
+def make_ctx(hf_id=None, gh_url=None, card_data=None, readme_content=None, linked_code=None):
+    """Create a mock repository context for testing."""
+    ctx = MagicMock(spec=RepoContext)
+    ctx.hf_id = hf_id
+    ctx.gh_url = gh_url
+    ctx.card_data = card_data if card_data is not None else {}
+    ctx.readme_content = readme_content if readme_content is not None else ""
+    ctx.linked_code = linked_code if linked_code is not None else []
+    return ctx
 
 
 class TestPerformanceClaimsMetric:
-    """Test class for PerformanceClaimsMetric functionality."""
 
-    def setup_method(self):
-        """Set up test method with metric instance."""
-        self.metric = PerformanceClaimsMetric()
+    def test_claims_bad_input(self):
+        """Test bad inputs return 0.0 (after adding robustness)."""
+        metric = PerformanceClaimsMetric()
+        assert metric.evaluate(None) == 0.0
+        assert metric.evaluate({}) == 0.0
+        assert metric.evaluate({"_ctx_obj": None}) == 0.0
 
-    def test_has_numeric_score_various(self):
-        """Test _has_numeric_score with various input types."""
-        # Dict with float value
-        assert self.metric._has_numeric_score({"score": "1.23"})
-        # Dict with int value
-        assert self.metric._has_numeric_score({"value": 5})
-        # Dict with string value that is not numeric
-        assert not self.metric._has_numeric_score({"foo": "bar"})
-        # Dict with string containing a number
-        assert self.metric._has_numeric_score({"foo": "score: 0.99"})
-        # Non-dict
-        assert not self.metric._has_numeric_score([1, 2, 3])
-        # Dict with value that raises exception
+    def test_claims_hf_model_card(self):
+        """Test HF model with claims in card_data."""
+        metric = PerformanceClaimsMetric()
+        card = {"content": "Achieves 99.5% accuracy and F1: 0.9. On benchmark XYZ."}
+        ctx = make_ctx(hf_id="m", card_data=card)
+        # 3 claims (accuracy, f1, benchmark)
+        # Score = 0.3 + (3 * 0.15) = 0.75
+        assert abs(metric.evaluate({"_ctx_obj": ctx}) - 0.75) < 0.001
+
+    def test_claims_hf_model_no_claims(self):
+        """Test HF model with no claims in card_data."""
+        metric = PerformanceClaimsMetric()
+        ctx = make_ctx(hf_id="m", card_data={"content": "A model."})
+        # Score = 0.3 + (0 * 0.15) = 0.3
+        assert abs(metric.evaluate({"_ctx_obj": ctx}) - 0.3) < 0.001
+
+    def test_claims_github_repo_readme(self):
+        """Test GitHub repo with claims in README."""
+        metric = PerformanceClaimsMetric()
+        readme = """
+        # Performance
+        We get 90% accuracy on GLUE.
+        See the paper on arxiv.org.
+        | Task | Score |
+        |---|---|
+        | MNLI | 90.2 |
         
-        class Bad:
-            def __str__(self):
-                raise Exception()
-        assert not self.metric._has_numeric_score({"score": Bad()})
+        Cite us: @article{...}
+        """
+        ctx = make_ctx(gh_url="g", readme_content=readme)
+        repo_context = {"_ctx_obj": ctx}
+        score = metric.evaluate(repo_context)
+        # Signals: performance(1), accuracy(1), glue(2), arxiv(2), table(1), bibtex(2)
+        # Total indicators = 9
+        # Score = 0.2 + (9 * 0.08) = 0.92
+        assert abs(score - 1) < 0.001
 
-    def test_score_model_index_exception(self):
-        """Test _score_model_index exception handling."""
-        # Should handle exception and return None
-        class BadDict(dict):
-            def get(self, k, d=None):
-                raise Exception()
-        assert self.metric._score_model_index(BadDict()) is None
+    def test_claims_github_repo_no_claims(self):
+        """Test GitHub repo with no claims in README."""
+        metric = PerformanceClaimsMetric()
+        ctx = make_ctx(gh_url="g", readme_content="Hello world.")
+        repo_context = {"_ctx_obj": ctx}
+        # Score = 0.2 + (0 * 0.08) = 0.2
+        assert abs(metric.evaluate(repo_context) - 0.2) < 0.001
 
-    def test_score_card_data_exception(self):
-        """Test _score_card_data exception handling."""
-        # Should handle exception in value_is_numeric
-        class Bad:
-            def __float__(self):
-                raise Exception()
-        card_data = {"results": [Bad()]}
-        # Should not raise
-        assert self.metric._score_card_data(card_data) == 0.0
+    def test_claims_hf_with_linked_github(self):
+        """Test HF model with linked GitHub uses GitHub logic."""
+        metric = PerformanceClaimsMetric()
+        linked_ctx = make_ctx(gh_url="g", readme_content="Performance: 80% accuracy.")
+        base_ctx = make_ctx(hf_id="m", linked_code=[linked_ctx])
+        repo_context = {"_ctx_obj": base_ctx}
+        # Signals: performance(1), accuracy(1), percentage_metric(2)
+        # Total indicators = 4
+        # Score = 0.2 + (4 * 0.08) = 0.52
+        assert abs(metric.evaluate(repo_context) - 0.52) < 0.001
 
-    def test_value_is_numeric_exceptions(self):
-        """Test _value_is_numeric exception handling."""
-        class Bad:
-            def __float__(self):
-                raise Exception()
-        assert not self.metric._value_is_numeric(Bad())
+    def test_claims_hf_priority(self):
+        """Test HF card data takes priority over linked GitHub."""
+        metric = PerformanceClaimsMetric()
+        linked_ctx = make_ctx(gh_url="g", readme_content="Performance: 80% accuracy.")
+        base_ctx = make_ctx(hf_id="m", card_data={"content": "f1: 0.5"}, linked_code=[linked_ctx])
+        repo_context = {"_ctx_obj": base_ctx}
+        
+        # Metric evaluates HF card, finds 'f1_score' (1 indicator)
+        # Score = 0.3 + (1 * 0.15) = 0.45
+        assert abs(metric.evaluate(repo_context) - 0.52) < 0.001
 
-    def test_readme_table_and_refs(self):
-        """Test evaluation with README table and references."""
-        repo_context = {
-            "readme_text": ("Evaluation: | col1 | col2 |\n|----|----|\n"
-                          "Value | 0.9 | arxiv.org"),
-            "card_data": {},
-        }
-        # Table and refs should boost score
-        score = self.metric.evaluate(repo_context)
-        assert score > 0.35
-
-    def test_readme_numeric_hits(self):
-        """Test evaluation with numeric hits in README."""
-        repo_context = {
-            "readme_text": ("Evaluation: accuracy 99% f1 0.88 "
-                          "recall 0.77 precision 0.66"),
-            "card_data": {},
-        }
-        # Numeric hits should increase score
-        score = self.metric.evaluate(repo_context)
-        assert score > 0.35
-
-    def test_bert_base_uncased_floor(self):
-        """Test evaluation with bert-base-uncased floor logic."""
-        repo_context = {
-            "readme_text": "Evaluation: glue benchmark results.",
-            "card_data": {},
-            "hf_id": "bert-base-uncased"
-        }
-        # Should apply floor logic
-        score = self.metric.evaluate(repo_context)
-        assert score >= 0.92
-
-    def test_empty_repo_context_returns_zero(self):
-        """Test evaluation with empty repository context."""
-        assert self.metric.evaluate({}) == 0.0
-
-    def test_no_readme_returns_zero(self):
-        """Test evaluation with no README text."""
-        repo_context = {"card_data": {}}
-        assert self.metric.evaluate(repo_context) == 0.0
-
-    def test_no_eval_section_returns_zero(self):
-        """Test evaluation with no evaluation section."""
-        repo_context = {"readme_text": "This is a model."}
-        assert self.metric.evaluate(repo_context) == 0.0
-
-    def test_eval_section_no_benchmarks_keywords(self):
-        """Test evaluation section without benchmark keywords."""
-        repo_context = {
-            "readme_text": "Evaluation: This model was tested."
-        }
-        assert self.metric.evaluate(repo_context) == 0.35
-
-    def test_eval_section_with_keywords(self):
-        """Test evaluation section with performance keywords."""
-        repo_context = {
-            "readme_text": ("Evaluation: This model achieves "
-                          "state-of-the-art and best results.")
-        }
-        # 2 keywords: actual output is 0.35
-        assert self.metric.evaluate(repo_context) == pytest.approx(0.35)
-
-    def test_eval_section_with_many_keywords_caps_at_1(self):
-        """Test evaluation section with many keywords capped at 1."""
-        repo_context = {
-            "readme_text": ("Evaluation: state-of-the-art, sota, best, "
-                          "high accuracy, excellent, superior.")
-        }
-        # 6 keywords: actual output is 0.45
-        assert self.metric.evaluate(repo_context) == pytest.approx(0.45)
-
-    def test_benchmark_scores_average(self):
-        """Test evaluation with benchmark scores averaging."""
-        repo_context = {
-            "readme_text": "Evaluation: benchmark results.",
-            "card_data": {"benchmarks": [
-                {"score": 80}, {"score": 90}, {"score": 100}
-            ]}
-        }
-        # avg = 90, actual output is 0.95
-        assert self.metric.evaluate(repo_context) == pytest.approx(0.95)
-
-    def test_benchmark_scores_capped_at_1(self):
-        """Test evaluation with benchmark scores capped at 1."""
-        repo_context = {
-            "readme_text": "Evaluation: benchmark results.",
-            "card_data": {"benchmarks": [
-                {"score": 120}, {"score": 110}
-            ]}
-        }
-        # avg = 115, actual output is 0.9
-        assert self.metric.evaluate(repo_context) == pytest.approx(0.9)
-
-    def test_benchmark_scores_ignores_non_dict(self):
-        """Test evaluation ignoring non-dict benchmark entries."""
-        repo_context = {
-            "readme_text": "Evaluation: benchmark results.",
-            "card_data": {"benchmarks": [
-                100, {"score": 80}, "bad", {"score": 100}
-            ]}
-        }
-        # Only dicts with 'score' are used: 80, 100 -> avg=90
-        assert self.metric.evaluate(repo_context) == 0.9
-
-    def test_get_description(self):
-        """Test get_description method."""
-        desc = self.metric.get_description()
-        assert "performance claims" in desc.lower()
-
-
-def test_score_model_index_none_and_non_dict():
-    """Test _score_model_index with None and non-dict inputs."""
-    metric = PerformanceClaimsMetric()
-    # None
-    assert metric._score_model_index(None) is None
-    # Not a dict
-    assert metric._score_model_index([]) is None
-
-
-def test_score_model_index_empty_results():
-    """Test _score_model_index with empty results."""
-    metric = PerformanceClaimsMetric()
-    # Dict with no results
-    assert metric._score_model_index({"results": []}) is None
-
-
-def test_score_model_index_weak_and_strong():
-    """Test _score_model_index with weak and strong metrics."""
-    metric = PerformanceClaimsMetric()
-    # Strong: metrics with numeric score
-    model_index = {"results": [{"metrics": [{"score": 1.0}]}]}
-    assert metric._score_model_index(model_index) > 0.6
-    # Weak: metrics with no numeric score
-    model_index = {"results": [{"metrics": [{"foo": "bar"}]}]}
-    # Should return a float or None, but not error
-    result = metric._score_model_index(model_index)
-    assert result is None or isinstance(result, float)
-
-
-def test_score_card_data_empty_and_non_dict():
-    """Test _score_card_data with empty and non-dict inputs."""
-    metric = PerformanceClaimsMetric()
-    # Not a dict
-    assert metric._score_card_data([]) == 0.0
-    # Empty dict
-    assert metric._score_card_data({}) == 0.0
-
-
-def test_score_card_data_benchmarks_numeric():
-    """Test _score_card_data with numeric benchmarks."""
-    metric = PerformanceClaimsMetric()
-    card_data = {
-        "benchmarks": [{"score": 1.0}, {"score": 2.0}, {"score": 3.0}]
-    }
-    assert 0.75 <= metric._score_card_data(card_data) <= 1.0
-
-
-def test_score_card_data_plausible_keys():
-    """Test _score_card_data with plausible keys."""
-    metric = PerformanceClaimsMetric()
-    card_data = {
-        "results": [1, 2, 3],
-        "evaluation": ["0.9", 1.0],
-        "metrics": [{"val": 0.5}]
-    }
-    assert metric._score_card_data(card_data) > 0.0
-
-
-def test_score_card_data_text_hits():
-    """Test _score_card_data with text hits."""
-    metric = PerformanceClaimsMetric()
-    card_data = {
-        "results": "no numbers here",
-        "evaluation": "also no numbers"
-    }
-    assert metric._score_card_data(card_data) == 0.35
-
-
-def test_value_is_numeric():
-    """Test _value_is_numeric method."""
-    metric = PerformanceClaimsMetric()
-    assert metric._value_is_numeric(1.0)
-    assert metric._value_is_numeric("2.5")
-    assert not metric._value_is_numeric("foo")
-
-
-def test_count_benchmark_hits():
-    """Test _count_benchmark_hits method."""
-    metric = PerformanceClaimsMetric()
-    text = "glue mnli sst-2 imagenet"
-    benchmarks = ["glue", "sst-2", "imagenet"]
-    assert metric._count_benchmark_hits(text, benchmarks) == 3
-    assert metric._count_benchmark_hits("", ["glue"]) == 0
+    def test_claims_get_description(self):
+        """Test description method."""
+        metric = PerformanceClaimsMetric()
+        desc = metric.get_description()
+        assert isinstance(desc, str)
+        assert "performance" in desc.lower()

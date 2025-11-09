@@ -15,7 +15,7 @@ from urllib.parse import urlparse # Import urlparse
 
 # --- Add src directory to Python path ---
 LAMBDA_TASK_ROOT = os.environ.get("LAMBDA_TASK_ROOT", os.path.dirname(os.path.abspath(__file__)))
-SRC_PATH = os.path.join(LAMBDA_TASK_ROOT, 'src')
+SRC_PATH = os.path.join(LAMBDA_TASK_ROOT, '..', '..', 'src')
 if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 # --- End Path Setup ---
@@ -81,6 +81,12 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
              return {'statusCode': 400, 'body': json.dumps({"error": "Invalid artifact ID format"})}
 
         logger.info(f"[{request_id}] Request details: Artifact ID={artifact_id}")
+
+        # Authentication check (placeholder)
+        auth_token = event.get('headers', {}).get('X-Authorization')
+        if not auth_token:
+            logger.warning(f"[{request_id}] Missing X-Authorization header.")
+            # return {'statusCode': 403, 'body': json.dumps({"error": "Authentication required"})}
 
     except Exception as e:
         logger.error(f"[{request_id}] Error parsing input: {e}", exc_info=True)

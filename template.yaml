@@ -1,167 +1,182 @@
 # template.yaml
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: ECE 461 Project API (Phase 2 - Model Registry)
+Description: ECE 461 Project API - Model Registry
 
 Parameters:
-  DatabasePath:
+  ModelRegistryBucketName:
     Type: String
-    Description: Path where the SQLite database file is located (e.g., EFS mount point).
-    Default: "/tmp/state.sqlite"
+    Default: ece461-p2-registry
+    Description: Name of the S3 bucket for the model registry
+  
   LogLevel:
     Type: String
-    Description: Logging level for Lambda functions (INFO, DEBUG, WARNING, ERROR).
-    Default: "INFO"
-  # Add parameters for Bedrock model ARN if used
+    Default: INFO
+    AllowedValues:
+      - DEBUG
+      - INFO
+      - WARNING
+      - ERROR
+    Description: Logging level for Lambda functions
 
 Globals:
   Function:
+    Timeout: 120
+    MemorySize: 1024
     Runtime: python3.12
-    Timeout: 30 # Default timeout, can be overridden per function
-    MemorySize: 256 # Default memory, can be overridden
+    Architectures:
+      - x86_64
     Environment:
       Variables:
-        S3_BUCKET_NAME: !Ref ModelRegistryBucket
-        DB_PATH: !Ref DatabasePath
         LOG_LEVEL: !Ref LogLevel
-        GITHUB_TOKEN: !Sub "{{resolve:secretsmanager:ece461/github-token:SecretString}}"
-        # Add other common env vars like GENAI_API_KEY if using LLM client
-        # GENAI_API_KEY: '{{resolve:secretsmanager:YourSecretName:SecretString:ApiKey}}' # Example using Secrets Manager
-    # Add VPC configuration here if accessing resources like EFS
-    # VpcConfig:
-    #   SecurityGroupIds:
-    #     - sg-xxxxxxxxxxxxxxxxx
-    #   SubnetIds:
-    #     - subnet-xxxxxxxxxxxxxxxxx
-    #     - subnet-yyyyyyyyyyyyyyyyy
-    # FilesystemConfigs: # Example for EFS
-    #   - Arn: !Ref EFSArn # Define EFSArn as a parameter or lookup
-    #     LocalMountPath: /mnt/data
 
 Resources:
-  # --- API Gateway ---
-  ModelRegistryApi:
-    Type: AWS::Serverless::Api
+  # DynamoDB Table for Artifact Metadata
+  ArtifactMetadataTable:
+    Type: AWS::DynamoDB::Table
     Properties:
-      StageName: Prod # Or Dev, Staging, etc.
-      Cors: # Enable CORS for web UI interaction
-        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
-        AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Authorization'" # Include custom auth header
-        AllowOrigin: "'*'" # Restrict in production!
+      TableName: !Sub '${AWS::StackName}-artifact-metadata'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: resource_id
+          AttributeType: N
+        - AttributeName: canonical_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: resource_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: canonical-key-index
+          KeySchema:
+            - AttributeName: canonical_key
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
 
-  # --- S3 Bucket ---
+  # S3 Bucket for Model Registry
   ModelRegistryBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub "ece461-p2-registry-${AWS::StackName}"
-      # Add lifecycle rules, versioning, etc. as needed
+      BucketName: !Sub '${ModelRegistryBucketName}-${AWS::StackName}'
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldVersions
+            Status: Enabled
+            NoncurrentVersionExpirationInDays: 30
 
-  # --- Lambda Functions ---
-
-  # Existing GetTracks function (keep as is or update if needed)
-  GetTracksFunction:
-    Type: AWS::Serverless::Function
+  # API Gateway
+  ApiGateway:
+    Type: AWS::Serverless::Api
     Properties:
-      CodeUri: lambdas/getTracks/
-      Handler: app.lambda_handler
-      Description: Returns the planned project tracks.
-      Timeout: 10 # Shorter timeout likely sufficient
-      MemorySize: 128 # Lower memory likely sufficient
-      Events:
-        ApiEvent:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ModelRegistryApi
-            Path: /tracks
-            Method: get
+      StageName: Prod
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key'"
+        AllowOrigin: "'*'"
 
-  # New Artifact Upload Function
+  # Artifact Upload Function
   ArtifactUploadFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: . # Points to the new handler's directory
+      FunctionName: !Sub '${AWS::StackName}-ArtifactUploadFunction'
+      CodeUri: .
       Handler: lambdas.artifactUpload.app.lambda_handler
-      Description: Handles artifact creation (upload/ingest).
-      Timeout: 300 # Increased timeout for potential download, eval, upload
-      MemorySize: 1024 # Increased memory for processing/evaluation
-      Policies: # Define necessary IAM permissions
-        - S3WritePolicy:
+      Timeout: 600
+      MemorySize: 2048
+      EphemeralStorage:
+        Size: 10240  # 10 GB ephemeral /tmp storage for large HF models
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          LOG_LEVEL: !Ref LogLevel
+          GITHUB_TOKEN: !Sub "{{resolve:secretsmanager:ece461/github-token:SecretString}}"
+      Policies:
+        - S3FullAccessPolicy:
             BucketName: !Ref ModelRegistryBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArtifactMetadataTable
         - Statement:
-            Effect: Allow
-            Action:
-              - secretsmanager:GetSecretValue
-            Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ece461/github-token*"
-        # Add EFS access policy if DB_PATH is on EFS
-        # - EFSWritePolicy:
-        #     MountPath: /mnt/data
-        #     FileSystemId: !Ref YourEFSFileSystemId # Define as Parameter
-        # Add Bedrock policy if needed
-        # - Statement:
-        #     Effect: Allow
-        #     Action: bedrock:InvokeModel
-        #     Resource: "*" # Restrict if possible
-        # Add HuggingFace/GitHub access permissions if needed (e.g., via VPC/NAT for private access)
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:Scan
+              Resource:
+                - !GetAtt ArtifactMetadataTable.Arn
+                - !Sub '${ArtifactMetadataTable.Arn}/index/*'
+        - Statement:
+            - Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ece461/github-token*"
       Events:
-        ApiEvent:
+        UploadArtifact:
           Type: Api
           Properties:
-            RestApiId: !Ref ModelRegistryApi
-            Path: /artifact/{artifact_type} # Path parameter defined in API Gateway
-            Method: post
+            RestApiId: !Ref ApiGateway
+            Path: /artifacts/upload/{artifact_type}
+            Method: POST
 
-  # New Artifact Rate Function
-  ArtifactRateFunction:
+  # Artifact Download Function
+  ArtifactDownloadFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: . # Points to the new handler's directory
-      Handler: lambdas.artifactRate.app.lambda_handler
-      Description: Retrieves ratings for a model artifact.
-      Timeout: 60 # Should be faster than upload/eval
-      MemorySize: 512 # Moderate memory
-      Policies: # Define necessary IAM permissions
-        # Add EFS read access policy if DB_PATH is on EFS
-        # - EFSReadPolicy:
-        #     MountPath: /mnt/data
-        #     FileSystemId: !Ref YourEFSFileSystemId
-      Events:
-        ApiEvent:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ModelRegistryApi
-            Path: /artifact/model/{id}/rate # Path parameter defined in API Gateway
-            Method: get
-
-  # New Artifact Retrieve Function
-  ArtifactRetrieveFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: lambdas/artifactRetrieve/ # Points to the new handler's directory
-      Handler: app.lambda_handler
-      Description: Retrieves an artifact by ID and type.
-      Timeout: 30
+      FunctionName: !Sub '${AWS::StackName}-ArtifactDownloadFunction'
+      CodeUri: .
+      Handler: lambdas.artifactDownload.app.lambda_handler
+      Timeout: 60
       MemorySize: 512
-      Policies: # Define necessary IAM permissions
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          LOG_LEVEL: !Ref LogLevel
+      Policies:
         - S3ReadPolicy:
             BucketName: !Ref ModelRegistryBucket
-        # Add EFS read access policy if DB_PATH is on EFS
-        # - EFSReadPolicy:
-        #     MountPath: /mnt/data
-        #     FileSystemId: !Ref YourEFSFileSystemId
+        - DynamoDBReadPolicy:
+            TableName: !Ref ArtifactMetadataTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource:
+                - !GetAtt ArtifactMetadataTable.Arn
+                - !Sub '${ArtifactMetadataTable.Arn}/index/*'
       Events:
-        ApiEvent:
+        DownloadArtifact:
           Type: Api
           Properties:
-            RestApiId: !Ref ModelRegistryApi
-            Path: /artifacts/{artifact_type}/{id} # Path parameter defined in API Gateway
-            Method: get
-
-  # --- Add other functions for remaining endpoints (Reset, GetByID, etc.) later ---
+            RestApiId: !Ref ApiGateway
+            Path: /artifacts/download/{artifact_id}
+            Method: GET
 
 Outputs:
-  ApiUrl:
-    Description: "The base invoke URL for your API's stage"
-    Value: !Sub "https://${ModelRegistryApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/" # Uses the correct API name
-  ModelRegistryBucketOutput:
-    Description: "Name of the S3 bucket created for artifacts"
+  ApiEndpoint:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/'
+  
+  UploadEndpoint:
+    Description: Upload artifact endpoint
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifacts/upload/{artifact_type}'
+  
+  DownloadEndpoint:
+    Description: Download artifact endpoint
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifacts/download/{artifact_id}'
+  
+  S3BucketName:
+    Description: S3 bucket for artifact storage
     Value: !Ref ModelRegistryBucket
+  
+  DynamoDBTableName:
+    Description: DynamoDB table for metadata
+    Value: !Ref ArtifactMetadataTable

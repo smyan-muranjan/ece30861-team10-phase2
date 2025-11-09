@@ -1,389 +1,395 @@
-# lambdas/artifactUpload/app.py
-import base64
 import json
 import logging
 import os
-import re
 import sys
-import tempfile
-import uuid
 import time
+import traceback
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict
 from urllib.parse import urlparse
-
-# --- Add src directory to Python path ---
-LAMBDA_TASK_ROOT = os.environ.get("LAMBDA_TASK_ROOT", os.path.dirname(os.path.abspath(__file__)))
-SRC_PATH = os.path.join(LAMBDA_TASK_ROOT, 'src')
-if SRC_PATH not in sys.path:
-    sys.path.insert(0, SRC_PATH)
-# --- End Path Setup ---
 
 import boto3
 
-# --- Corrected Imports ---
-# Import directly from the modules within src package
-try:
-    from core import (build_context_for_url, evaluate_metrics,
-                      check_ingest_threshold, resolve_db_path, Category) # Added Category
-    from db import open_db, resource_id_by_key, upsert_resource
-    from repo_context import RepoContext
-except ImportError as e:
-     # Log error clearly if imports fail in Lambda environment
-     logging.critical(f"Failed to import core modules: {e}", exc_info=True)
-     # For testing, provide fallback implementations
-     if os.environ.get("PYTEST_CURRENT_TEST"):
-         def build_context_for_url(url): return ("MODEL", None)
-         def evaluate_metrics(rid, category, ctx): return ({}, 0.0, {})
-         def check_ingest_threshold(scores): return True
-         def resolve_db_path(): return Path("/tmp/test.db")
-         def open_db(path): return None
-         def resource_id_by_key(conn, category, canonical_key): return None
-         def upsert_resource(conn, category, canonical_key, base, files=None): return 1
-         class RepoContext:
-             def __init__(self, **kwargs):
-                 self.__dict__.update(kwargs)
-                 self.hf_id = kwargs.get('hf_id')
-                 self.gh_url = kwargs.get('gh_url')
-                 self.files = kwargs.get('files', [])
-     else:
-         sys.exit(f"Import Error: {e}") # Exit prevents handler execution
+os.environ["HF_HOME"] = "/tmp/huggingface"
+os.environ["HF_HUB_CACHE"] = "/tmp/huggingface/hub"
+os.environ["TRANSFORMERS_CACHE"] = "/tmp/huggingface/transformers"
+os.environ["HF_DATASETS_CACHE"] = "/tmp/huggingface/datasets"
 
-# Ensure logger setup uses logging.getLogger() without arguments for root logger config if needed
-# --- Logging Setup ---
-logger = logging.getLogger(__name__)
-logger.setLevel(os.environ.get("LOG_LEVEL", "INFO").upper())
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
+from src.db import open_db, upsert_resource, delete_resource
+from lambdas.artifactUpload.s3_zip import zip_s3_files_streaming
+from lambdas.artifactUpload.s3_streaming import (
+    download_huggingface_to_s3_streaming,
+    download_github_to_s3_streaming,
+    S3StreamUploader
+)
+
+logger = logging.getLogger()
+logger.setLevel(getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
+S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME")
 
 
-# --- Environment Variables & Clients ---
-S3_BUCKET = os.environ.get("S3_BUCKET_NAME")
-DB_PATH = resolve_db_path() # Use the function from core
-# Optional: GENAI_API_KEY, etc. for Bedrock if used directly
-BEDROCK_REGION = os.environ.get("BEDROCK_REGION", "us-east-1") # Example
-
-# Initialize clients (consider initializing outside handler for reuse)
-s3_client = boto3.client("s3")
-# bedrock_client = boto3.client("bedrock-runtime", region_name=BEDROCK_REGION) # If using Bedrock
-
-# --- Helper Functions ---
-
-def generate_deterministic_artifact_id(artifact_type: str, name: str, version: str) -> str:
-    """Generates a deterministic ID based on type, name, and version."""
-    # Simple example using parts - ensure uniqueness and validity
-    # Replace invalid characters for IDs if necessary
-    clean_name = re.sub(r'[^a-zA-Z0-9\-_\.]', '_', name)
-    clean_version = re.sub(r'[^a-zA-Z0-9\-_\.]', '_', version)
-    id_string = f"{artifact_type.lower()}-{clean_name}-{clean_version}"
-    # Hash for fixed length and character set (optional, UUID might be simpler if allowed)
-    # import hashlib
-    # return hashlib.sha1(id_string.encode()).hexdigest()[:10] # Example: short hash
-    # For now, let's keep it potentially long but more readable, ensure it fits spec pattern
-    final_id = re.sub(r'[^a-zA-Z0-9\-]', '-', id_string)[:60] # Limit length and chars
-    logger.debug(f"Generated ID: {final_id} from type={artifact_type}, name={name}, version={version}")
-    return final_id
-
-
-def parse_name_version_from_url(url: str, artifact_type: str) -> Tuple[str, str]:
-    """Extracts a plausible name and version from URL (improved logic)."""
+def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[str, Any]:
+    """
+    Stream files directly to S3 with minimal memory usage, then create a zip.
+    Files are uploaded individually to S3 first, then zipped in S3.
+    
+    Args:
+        url: Source URL (GitHub or HuggingFace)
+        s3_bucket: Target S3 bucket
+        s3_key: Final zip file S3 key
+    
+    Returns:
+        Dict with download metadata
+    """
+    logger.info("Starting memory-efficient streaming download for URL: %s", url)
+    
     parsed_url = urlparse(url)
-    path_parts = [part for part in parsed_url.path.strip('/').split('/') if part]
-    name = "unknown"
-    version = "1.0.0" # Default version
+    is_github = "github.com" in parsed_url.netloc
+    is_huggingface = "huggingface.co" in parsed_url.netloc
+    
+    artifact_name = url.split("/")[-1].replace(".git", "")
+    temp_prefix = f"tmp_artifacts/{artifact_name}/{int(time.time())}"
+    
+    try:
+        if is_huggingface:
+            # Extract repo_id from URL
+            repo_id = "/".join(urlparse(url).path.strip("/").split("/")[-2:])
+            logger.info(f"Streaming HuggingFace repo {repo_id} directly to S3...")
+            
+            result = download_huggingface_to_s3_streaming(
+                repo_id=repo_id,
+                s3_bucket=s3_bucket,
+                s3_prefix=temp_prefix
+            )
+            
+            uploaded_keys = result["uploaded_keys"]
+            content_size = result["total_size_bytes"]
+            
+        elif is_github:
+            logger.info(f"Streaming GitHub repo directly to S3...")
+            
+            result = download_github_to_s3_streaming(
+                url=url,
+                s3_bucket=s3_bucket,
+                s3_prefix=temp_prefix
+            )
+            
+            uploaded_keys = result["uploaded_keys"]
+            content_size = result["total_size_bytes"]
+            
+        else:
+            # Direct URL download
+            logger.info(f"Streaming direct URL to S3...")
+            uploader = S3StreamUploader(s3_bucket)
+            s3_key_full = f"{temp_prefix}/{artifact_name}"
+            
+            uploader.stream_url_to_s3(url, s3_key_full)
+            uploaded_keys = [s3_key_full]
+            
+            # Get file size from S3
+            s3_client = boto3.client('s3')
+            head = s3_client.head_object(Bucket=s3_bucket, Key=s3_key_full)
+            content_size = head['ContentLength']
+        
+        logger.info(f"Successfully streamed {len(uploaded_keys)} files to S3 ({content_size} bytes total)")
+        
+        # Now create zip from the S3 files
+        logger.info(f"Creating zip archive from {len(uploaded_keys)} S3 files...")
+        zip_s3_files_streaming(s3_bucket, uploaded_keys, s3_key)
+        logger.info(f"Zip archive uploaded: {s3_key}")
+        
+        # Get zip size
+        s3_client = boto3.client('s3')
+        zip_head = s3_client.head_object(Bucket=s3_bucket, Key=s3_key)
+        zip_size = zip_head['ContentLength']
+        
+        # Clean up temporary files
+        logger.info(f"Cleaning up {len(uploaded_keys)} temporary files...")
+        for key in uploaded_keys:
+            try:
+                s3_client.delete_object(Bucket=s3_bucket, Key=key)
+            except Exception as e:
+                logger.warning(f"Failed to delete temporary file {key}: {e}")
+        
+        return {
+            "artifact_name": artifact_name,
+            "content_size_bytes": content_size,
+            "zip_size_bytes": zip_size,
+            "s3_bucket": s3_bucket,
+            "s3_key": s3_key,
+            "is_github": is_github,
+            "is_huggingface": is_huggingface,
+            "file_count": len(uploaded_keys)
+        }
+        
+    except Exception as e:
+        logger.error(f"Streaming download failed: {e}", exc_info=True)
+        raise Exception(f"Failed to stream files to S3: {str(e)}")
 
-    if not path_parts: # Handle case like "https://huggingface.co/"
-        return name, version
 
-    if "github.com" in parsed_url.netloc and len(path_parts) >= 2:
-        # Assumes github.com/owner/repo format
-        name = f"{path_parts[0]}/{path_parts[1]}"
-        # Version from GitHub is tricky, could be latest tag/release, default to generic
-        version = "git" # Placeholder version for git repos
-    elif "huggingface.co" in parsed_url.netloc:
-        if path_parts[0] == 'datasets' and len(path_parts) >= 3:
-            name = f"{path_parts[1]}/{path_parts[2]}"
-            # HF versions are often git commit SHAs or tags, default for now
-            version = "hf"
-        elif len(path_parts) >= 2 and path_parts[0] != 'spaces':
-            # Assumes huggingface.co/org/model format
-            name = f"{path_parts[0]}/{path_parts[1]}"
-            version = "hf"
-        elif len(path_parts) == 1: # E.g. huggingface.co/bert-base-uncased (old style?)
-             name = path_parts[0]
-             version = "hf"
+def cleanup_s3_artifact(s3_bucket: str, s3_key: str) -> None:
+    """Clean up S3 artifact if rating fails."""
+    try:
+        s3_client = boto3.client('s3')
+        s3_client.delete_object(Bucket=s3_bucket, Key=s3_key)
+        logger.info(f"Cleaned up S3 artifact: s3://{s3_bucket}/{s3_key}")
+    except Exception as e:
+        logger.warning(f"Failed to clean up S3 artifact {s3_key}: {e}")
 
-    # Clean name: remove potential trailing elements like 'tree/main'
-    name = re.sub(r'/(tree|blob)/.*$', '', name)
-    name = re.sub(r'\.git$', '', name)
-
-    # Attempt to extract semantic version from name if present
-    # Matches like v1.2.3, 1.2.3, _1_2_3 at the end of a segment
-    version_match = re.search(r'[/-]?v?(\d+\.\d+(?:\.\d+)?)(?:[/-]?|$)', name)
-    if version_match:
-        potential_version = version_match.group(1)
-        # Check if it looks like a plausible version attached to the name
-        if name.endswith(version_match.group(0)):
-            version = potential_version
-            # Clean name by removing the version suffix
-            name = name[:-len(version_match.group(0))].strip('_-/')
-
-    # Fallback if name extraction failed badly
-    if name == "unknown" or not name:
-        name = path_parts[-1] if path_parts else "unknown"
-
-    logger.debug(f"Parsed name='{name}', version='{version}' from URL: {url}")
-    return name.lower(), version
-
-
-# --- Lambda Handler ---
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
-    """Handles POST /artifact/{artifact_type} requests."""
+    request_id = context.aws_request_id if context else "local"
     start_time = time.time()
-    request_id = context.aws_request_id if context else str(uuid.uuid4())
     logger.info(f"[{request_id}] Starting artifact creation request. Event: {json.dumps(event)}")
-
-    # --- 1. Parse Input ---
+    
     try:
-        artifact_type_raw = event.get('pathParameters', {}).get('artifact_type', '')
-        artifact_type = artifact_type_raw.upper() if artifact_type_raw else None
-        if artifact_type not in ["MODEL", "DATASET", "CODE"]:
-            logger.error(f"[{request_id}] Invalid artifact_type: {artifact_type_raw}")
-            return {'statusCode': 400, 'body': json.dumps({"error": "Invalid artifact_type in path"})}
-
-        body = json.loads(event.get('body', '{}'))
-        url = body.get('url')
-        if not url or not isinstance(url, str):
-            logger.error(f"[{request_id}] Missing or invalid 'url' in request body.")
-            return {'statusCode': 400, 'body': json.dumps({"error": "Missing or invalid 'url' in request body"})}
-
+        path_params = event.get("pathParameters", {})
+        artifact_type = (path_params.get("artifact_type", "") or "").upper()
+        
+        body = event.get("body", "{}")
+        if isinstance(body, str):
+            body = json.loads(body)
+        
+        url = body.get("url")
+        if not url:
+            return {
+                "statusCode": 400,
+                "body": json.dumps({"error": "Missing 'url' in request body"})
+            }
+        
         logger.info(f"[{request_id}] Request details: Type={artifact_type}, URL={url}")
-
-    except json.JSONDecodeError:
-        logger.error(f"[{request_id}] Invalid JSON in request body.")
-        return {'statusCode': 400, 'body': json.dumps({"error": "Invalid JSON format in request body"})}
-    except Exception as e:
-        logger.error(f"[{request_id}] Error parsing input: {e}", exc_info=True)
-        return {'statusCode': 400, 'body': json.dumps({"error": "Bad request format"})}
-
-
-    # --- 2. Build Context & Extract Metadata ---
-    ctx: Optional[RepoContext] = None
-    try:
-        category, ctx = build_context_for_url(url)
-        # Check if URL type matches path parameter (optional, could allow mismatch)
-        if category != artifact_type:
-             logger.warning(f"[{request_id}] URL type mismatch: Path specified {artifact_type}, but URL parsed as {category}. Proceeding with parsed type {category}.")
-             # Override artifact_type based on URL parsing result
-             artifact_type = category
-    except ValueError as e: # Handle unsupported URL types explicitly
-        logger.error(f"[{request_id}] Unsupported URL type for {url}: {e}")
-        return {'statusCode': 400, 'body': json.dumps({"error": f"Invalid or unsupported URL: {e}"})}
-    except Exception as e:
-        logger.error(f"[{request_id}] Critical error fetching metadata for {url}: {e}", exc_info=True)
-        return {'statusCode': 500, 'body': json.dumps({"error": "Failed to fetch artifact metadata. Check logs."})}
-
-    if not ctx: # Should not happen if build_context_for_url raises properly
-         logger.error(f"[{request_id}] Context building failed silently for {url}.")
-         return {'statusCode': 500, 'body': json.dumps({"error": "Internal error during metadata fetching."})}
-
-    # --- 3. Determine Name, Version, Canonical Key ---
-    # Use context info if available, otherwise parse from URL
-    name, version = parse_name_version_from_url(url, artifact_type) # Initial parse
-    if hasattr(ctx, 'hf_id') and ctx.hf_id:
-        # Prefer HF ID components for name if available
-        hf_parts = ctx.hf_id.split('/')
-        name = ctx.hf_id if len(hf_parts) == 1 else "/".join(hf_parts[-2:])
-    elif hasattr(ctx, 'gh_url') and ctx.gh_url:
-        # Prefer GitHub URL components for name if available
-         gh_parts = urlparse(ctx.gh_url).path.strip('/').split('/')
-         if len(gh_parts) >= 2:
-              name = f"{gh_parts[0]}/{gh_parts[1]}"
-
-    # Refine version based on context if possible (e.g., git tags, config file) - Placeholder
-    # version = find_version_in_context(ctx) or version
-
-    # Define canonical key (needs to be unique for type/name/version combo)
-    canonical_key = f"{artifact_type.lower()}::{name}::{version}"
-    logger.info(f"[{request_id}] Determined name='{name}', version='{version}', canonical_key='{canonical_key}'")
-
-    # --- 4. Check Existence ---
-    db_conn = open_db(DB_PATH)
-    rid: Optional[int] = None
-    try:
-        if db_conn: # Only check if we have a real connection
-            existing_rid = resource_id_by_key(db_conn, category=artifact_type, canonical_key=canonical_key)
-            if existing_rid is not None:
-                logger.warning(f"[{request_id}] Artifact exists: {canonical_key} (ID: {existing_rid})")
-                # Fetch existing metadata to return
-                # Simplified: just return 409 for now
-                return {'statusCode': 409, 'body': json.dumps({"error": "Artifact with this name and version already exists."})}
-    except Exception as e:
-         logger.error(f"[{request_id}] Database error checking existence for {canonical_key}: {e}", exc_info=True)
-         return {'statusCode': 500, 'body': json.dumps({"error": "Database error"})}
-    finally:
-        if db_conn:
+        
+        # Step 1: Build context
+        try:
+            category, ctx = build_context_for_url(url)
+            logger.info(f"[{request_id}] Built context: category={category}")
+        except Exception as e:
+            logger.error(f"[{request_id}] Failed to build context: {e}", exc_info=True)
+            return {
+                "statusCode": 400,
+                "body": json.dumps({"error": f"Invalid or unsupported URL: {str(e)}"})
+            }
+        
+        # Validate artifact type
+        if artifact_type and category and artifact_type.lower() != category.lower():
+            logger.warning(f"[{request_id}] Artifact type mismatch: Got path {artifact_type}, url resolved {category}")
+            return {
+                "statusCode": 400,
+                "body": json.dumps({"error": f"Artifact type mismatch: {artifact_type} vs {category}"})
+            }
+        
+        # Determine artifact metadata
+        name = getattr(ctx, 'hf_id', None) or getattr(ctx, 'name', None) or url.split('/')[-1]
+        version = 'hf' if getattr(ctx, 'hf_id', None) else 'git'
+        canonical_key = f"{category.lower()}::{name}::{version}"
+        s3_key = f"{category.lower()}/{name}/{version}/artifact_bundle.zip"
+        
+        # Step 2: Handle DATASET category (skip rating, upload directly)
+        if category and category.upper() == "DATASET":
+            logger.info(f"[{request_id}] DATASET category - skipping rating, proceeding with upload")
+            
+            # Upload to S3
             try:
+                download_metadata = download_and_zip_streaming(url, S3_BUCKET_NAME, s3_key)
+                logger.info(f"[{request_id}] Successfully uploaded dataset to s3://{S3_BUCKET_NAME}/{s3_key}")
+            except Exception as e:
+                logger.error(f"[{request_id}] Failed to download/zip dataset: {e}", exc_info=True)
+                return {
+                    "statusCode": 500,
+                    "body": json.dumps({"error": f"Failed to process dataset: {str(e)}"})
+                }
+            
+            # Store in database
+            db_conn = open_db()
+            try:
+                base_dict = {
+                    "url": url,
+                    "s3_bucket": S3_BUCKET_NAME,
+                    "s3_key": s3_key,
+                    "category": category,
+                    "name": name,
+                    "version": version,
+                    "download_metadata": download_metadata
+                }
+                
+                rid = upsert_resource(
+                    db_conn,
+                    category=category,
+                    canonical_key=canonical_key,
+                    base=base_dict,
+                    files=[]
+                )
+                db_conn.commit()
+                
+                logger.info(f"[{request_id}] Stored DATASET metadata with resource_id={rid}")
+                
+                elapsed = time.time() - start_time
+                return {
+                    "statusCode": 201,
+                    "body": json.dumps({
+                        "message": "Dataset uploaded successfully (no rating applied)",
+                        "resource_id": rid,
+                        "canonical_key": canonical_key,
+                        "s3_key": s3_key,
+                        "content_size_bytes": download_metadata.get("content_size_bytes"),
+                        "zip_size_bytes": download_metadata.get("zip_size_bytes"),
+                        "file_count": download_metadata.get("file_count"),
+                        "elapsed_time_seconds": round(elapsed, 2)
+                    })
+                }
+            except Exception as e:
+                logger.error(f"[{request_id}] Database error for DATASET: {e}", exc_info=True)
+                db_conn.rollback()
+                return {
+                    "statusCode": 500,
+                    "body": json.dumps({"error": "Database error saving dataset metadata."})
+                }
+            finally:
                 db_conn.close()
-            except:
-                pass
-
-    # --- 5. Evaluate Metrics & Check Threshold (if MODEL) ---
-    scores: Dict[str, float] = {}
-    net_score: float = 0.0
-    evaluation_passed = True
-    if artifact_type == "MODEL":
-        logger.info(f"[{request_id}] Artifact is a MODEL. Proceeding with evaluation.")
-        # Need a temporary ID for evaluation before final commit
-        # Option 1: Insert minimal record, get ID, evaluate, update full record
-        # Option 2: Evaluate first, then insert full record (requires passing ctx to evaluate)
-        # Let's use Option 1 for consistency with original plan
-        temp_rid = None
-        db_conn = open_db(DB_PATH)
+        
+        # Step 3: For MODEL/CODE, rate FIRST before uploading
+        logger.info(f"[{request_id}] {category} artifact - rating before upload to save storage costs")
+        
+        # Create temporary database entry for rating (without S3 info)
+        db_conn = open_db()
+        rid = None
         try:
-             if db_conn: # Only proceed if we have a real connection
-                 # Minimal upsert to get an ID. Use placeholder base.
-                 placeholder_base = {"url": url, "name": name, "version": version}
-                 if hasattr(ctx, 'hf_id'):
-                     placeholder_base["hf_id"] = ctx.hf_id
-                 if hasattr(ctx, 'gh_url'):
-                     placeholder_base["gh_url"] = ctx.gh_url
-                 temp_rid = upsert_resource(db_conn, category=artifact_type, canonical_key=canonical_key, base=placeholder_base)
-                 db_conn.commit()
-                 logger.info(f"[{request_id}] Temporarily inserted artifact {canonical_key} with ID {temp_rid} for evaluation.")
-        except Exception as e:
-             if db_conn:
-                 try:
-                     db_conn.rollback()
-                 except:
-                     pass
-             logger.error(f"[{request_id}] DB error during temporary insert for evaluation: {e}", exc_info=True)
-             return {'statusCode': 500, 'body': json.dumps({"error": "Database error during pre-evaluation insert"})}
-        finally:
-            if db_conn:
-                try:
-                    db_conn.close()
-                except:
-                    pass
-
-        # Now evaluate using the temporary ID
-        try:
-            if temp_rid: # Only evaluate if we got a valid ID
-                scores, net_score, _ = evaluate_metrics(temp_rid, artifact_type, ctx)
-                if not check_ingest_threshold(scores):
-                    evaluation_passed = False
-                    logger.info(f"[{request_id}] Ingest rejected for {canonical_key} due to low score.")
-                    # Clean up temporary DB entry?
-                    # db_conn = open_db(DB_PATH)
-                    # try:
-                    #     db_conn.execute("DELETE FROM resources WHERE id = ?", (temp_rid,))
-                    #     db_conn.commit()
-                    # finally:
-                    #      db_conn.close()
-                    return {'statusCode': 424, 'body': json.dumps({"error": "Artifact is not registered due to disqualified rating."})}
-                else:
-                     logger.info(f"[{request_id}] Model evaluation passed threshold.")
-        except Exception as e:
-             evaluation_passed = False
-             logger.error(f"[{request_id}] Error during metric evaluation for {url}: {e}", exc_info=True)
-             # Clean up temporary DB entry?
-             return {'statusCode': 500, 'body': json.dumps({"error": "Metric evaluation failed. Check logs."})}
-
-    # --- 6. Store Artifact Content (Placeholder) ---
-    if not S3_BUCKET:
-         logger.error(f"[{request_id}] S3_BUCKET_NAME environment variable not set.")
-         return {'statusCode': 500, 'body': json.dumps({"error": "Server configuration error: S3 bucket not specified."})}
-
-    # Key structure: {type}/{name}/{version}/artifact.zip (or appropriate name)
-    s3_key = f"{artifact_type.lower()}/{name}/{version}/artifact_bundle.zip"
-    logger.info(f"[{request_id}] Preparing to store artifact content in s3://{S3_BUCKET}/{s3_key}")
-    try:
-        # --- Actual Download and Upload Logic Goes Here ---
-        # 1. Fetch content from 'url'. This could involve:
-        #    - Simple HTTP GET for a direct file link.
-        #    - Git clone for a repository URL.
-        #    - Using huggingface_hub library to download model/dataset files.
-        # 2. Package the fetched content (e.g., into a zip archive).
-        # 3. Upload the package to S3.
-
-        # Placeholder simulation: Create a dummy file and upload it
-        with tempfile.NamedTemporaryFile(mode='w', delete=False) as tmp_file:
-            tmp_file.write(f"Content for {url}\n")
-            tmp_file_path = tmp_file.name
-        logger.debug(f"[{request_id}] Created temporary file: {tmp_file_path}")
-
-        s3_client.upload_file(tmp_file_path, S3_BUCKET, s3_key)
-        logger.info(f"[{request_id}] Successfully uploaded placeholder artifact to s3://{S3_BUCKET}/{s3_key}")
-        os.remove(tmp_file_path) # Clean up temp file
-
-        # Store S3 location in context for persistence
-        if hasattr(ctx, '__dict__'):
-            ctx.__dict__["s3_location"] = f"s3://{S3_BUCKET}/{s3_key}"
-            # Store calculated scores if it was a model
-            if artifact_type == "MODEL":
-                ctx.__dict__["evaluation_scores"] = scores
-                ctx.__dict__["net_score"] = net_score
-
-    except Exception as e:
-        logger.error(f"[{request_id}] Failed to process or upload artifact content for {url}: {e}", exc_info=True)
-        # Consider cleaning up DB entry if evaluation passed but S3 failed
-        return {'statusCode': 500, 'body': json.dumps({"error": "Failed to store artifact content in S3."})}
-
-    # --- 7. Persist Final Metadata ---
-    db_conn = open_db(DB_PATH)
-    try:
-        if db_conn: # Only proceed if we have a real connection
-            # Use upsert to update the record created during evaluation (if MODEL)
-            # or create it now (if DATASET/CODE)
-            base_dict = ctx.__dict__ if hasattr(ctx, '__dict__') else {"url": url, "name": name, "version": version}
-            files_list = ctx.files if hasattr(ctx, 'files') else []
+            base_dict = {
+                "url": url,
+                "category": category,
+                "name": name,
+                "version": version,
+                "pending_upload": True  # Mark as pending upload
+            }
+            
             rid = upsert_resource(
                 db_conn,
-                category=artifact_type,
+                category=category,
                 canonical_key=canonical_key,
-                base=base_dict, # Pass the full context dictionary
-                files=files_list # Pass extracted file info
+                base=base_dict,
+                files=getattr(ctx, 'files', [])
             )
-            # Link resources if MODEL (datasets, code) - might need adjustment
-            # if attach_explicit_links wasn't called or needs db IDs
-            # Example: link_resources(db_conn, rid, dataset_id_found_earlier, 'MODEL_TO_DATASET')
             db_conn.commit()
-            logger.info(f"[{request_id}] Successfully persisted final artifact metadata for ID {rid}")
-        else:
-            rid = 1 # Fallback for testing
-    except Exception as e:
-        if db_conn:
+            logger.info(f"[{request_id}] Created temporary resource {rid} for rating")
+        except Exception as e:
+            logger.error(f"[{request_id}] Database error during temporary insert: {e}", exc_info=True)
+            db_conn.rollback()
+            return {
+                "statusCode": 500,
+                "body": json.dumps({"error": "Database error during initial save."})
+            }
+        finally:
+            db_conn.close()
+        
+        # Step 4: Evaluate metrics
+        try:
+            scores, net_score, latencies = evaluate_metrics(rid, category, ctx)
+            logger.info(f"[{request_id}] Rating complete: net_score={net_score:.3f}")
+        except Exception as e:
+            logger.error(f"[{request_id}] Metric evaluation failed: {e}", exc_info=True)
+            # Clean up temporary database entry
             try:
-                db_conn.rollback()
-            except:
+                delete_resource(rid)
+            except Exception:
                 pass
-        logger.error(f"[{request_id}] Database error during final upsert for {canonical_key}: {e}", exc_info=True)
-        # Clean up S3 object?
-        return {'statusCode': 500, 'body': json.dumps({"error": "Database error saving artifact metadata."})}
-    finally:
-        if db_conn:
+            return {
+                "statusCode": 400,
+                "body": json.dumps({"error": f"Metric evaluation failed: {str(e)}"})
+            }
+        
+        # Step 5: Check threshold BEFORE uploading to S3
+        if not check_ingest_threshold(scores, ctx):
+            logger.warning(f"[{request_id}] Rating too low (net={net_score:.3f}), rejecting upload for {canonical_key}")
+            # Clean up temporary database entry
             try:
-                db_conn.close()
-            except:
+                delete_resource(rid)
+            except Exception:
                 pass
-
-    # --- 8. Format Response ---
-    # Generate the final artifact ID based on the persisted resource ID (rid)
-    # The spec uses a separate 'id' field - let's use the DB PK 'rid' as the official ID
-    final_artifact_id = str(rid) # Use the primary key from the DB
-
-    response_artifact = {
-        "metadata": {
-            "name": name,
-            "version": version,
-            "id": final_artifact_id, # Use the generated/persisted ID
-            "type": artifact_type.lower(), # Lowercase per spec
-        },
-        "data": {
-            # Spec shows original URL, but S3 URL might be more relevant? Stick to spec.
-            "url": url
-            # Optionally include S3 location: "s3_location": ctx.__dict__.get("s3_location")
+            return {
+                "statusCode": 424,
+                "body": json.dumps({
+                    "error": "Artifact rating below threshold - not uploaded to S3",
+                    "net_score": round(net_score, 3),
+                    "metrics": {k: round(v, 3) for k, v in scores.items()},
+                    "threshold": 0.5
+                })
+            }
+        
+        logger.info(f"[{request_id}] Rating passed (net={net_score:.3f})! Proceeding with S3 upload...")
+        
+        # Step 6: Upload to S3 (only if rating passed)
+        try:
+            download_metadata = download_and_zip_streaming(url, S3_BUCKET_NAME, s3_key)
+            logger.info(f"[{request_id}] Successfully uploaded artifact to s3://{S3_BUCKET_NAME}/{s3_key}")
+        except Exception as e:
+            logger.error(f"[{request_id}] Failed to download/zip artifact: {e}", exc_info=True)
+            # Clean up database entry since upload failed
+            try:
+                delete_resource(rid)
+            except Exception:
+                pass
+            return {
+                "statusCode": 500,
+                "body": json.dumps({"error": f"Failed to process artifact: {str(e)}"})
+            }
+        
+        # Step 7: Update database with S3 information
+        db_conn = open_db()
+        try:
+            base_dict = {
+                "url": url,
+                "s3_bucket": S3_BUCKET_NAME,
+                "s3_key": s3_key,
+                "category": category,
+                "name": name,
+                "version": version,
+                "download_metadata": download_metadata,
+                "pending_upload": False  # Upload complete
+            }
+            
+            upsert_resource(
+                db_conn,
+                category=category,
+                canonical_key=canonical_key,
+                base=base_dict,
+                files=getattr(ctx, 'files', [])
+            )
+            db_conn.commit()
+            logger.info(f"[{request_id}] Updated resource {rid} with S3 information")
+        except Exception as e:
+            logger.error(f"[{request_id}] Database error updating S3 info: {e}", exc_info=True)
+            db_conn.rollback()
+            # Clean up S3 since we couldn't save the reference
+            cleanup_s3_artifact(S3_BUCKET_NAME, s3_key)
+            return {
+                "statusCode": 500,
+                "body": json.dumps({"error": "Database error saving S3 metadata."})
+            }
+        finally:
+            db_conn.close()
+        
+        elapsed = time.time() - start_time
+        return {
+            "statusCode": 201,
+            "body": json.dumps({
+                "message": "Artifact rated and uploaded successfully",
+                "resource_id": rid,
+                "canonical_key": canonical_key,
+                "s3_key": s3_key,
+                "net_score": round(net_score, 3),
+                "metrics": {k: round(v, 3) for k, v in scores.items()},
+                "content_size_bytes": download_metadata.get("content_size_bytes"),
+                "zip_size_bytes": download_metadata.get("zip_size_bytes"),
+                "file_count": download_metadata.get("file_count"),
+                "elapsed_time_seconds": round(elapsed, 2)
+            })
         }
-    }
-    total_time = time.time() - start_time
-    logger.info(f"[{request_id}] Artifact creation successful for ID {final_artifact_id}. Total time: {total_time:.2f}s")
-    return {'statusCode': 201, 'body': json.dumps(response_artifact)}
+        
+    except Exception as e:
+        logger.error(f"[{request_id}] Unexpected error: {e}\n{traceback.format_exc()}")
+        return {
+            "statusCode": 500,
+            "body": json.dumps({"error": f"Internal server error: {str(e)}"})
+        }

@@ -301,11 +301,9 @@ def main_cli() -> int:
         url_rows = read_urls(url_file)
     except FileNotFoundError:
         logger.error("URL file not found: %s", url_file)
-        print(
-            "Error: URL file not found: {f}".format(f=url_file),
-            file=sys.stderr,
-        )
+        print(f"Error: URL file not found: {url_file}", file=sys.stderr)
         return 1
+
     except Exception:
         return 1
 
@@ -402,10 +400,13 @@ def main_cli() -> int:
         "Processing complete. %s/%s succeeded.", successful_entries, processed_attempted
     )
 
+    # Return 0 only if ALL entries succeeded
     if processed_attempted == 0:
         final_exit_code = 0
+    elif successful_entries == processed_attempted:
+        final_exit_code = 0
     else:
-        final_exit_code = 0 if successful_entries == processed_attempted else 1
+        final_exit_code = 1
 
     logger.info("Exiting with code %s", final_exit_code)
     return final_exit_code

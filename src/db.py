@@ -1,296 +1,339 @@
-# db.py
+"""DynamoDB-based database operations for artifact metadata."""
+
 from __future__ import annotations
 
-import hashlib
-import json
-import sqlite3
-import time
-from pathlib import Path
-from typing import Any, Iterable, Literal, Optional
+import logging
+import os
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Union
 
-Category = Literal["MODEL", "DATASET", "CODE"]
+import boto3  # type: ignore[import-untyped]
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
+logger = logging.getLogger(__name__)
 
-def _now_ms() -> int:
-    return int(time.time() * 1000)
+# Get table name from environment
+DYNAMODB_TABLE_NAME = os.environ.get("DYNAMODB_TABLE_NAME", "artifact-metadata")
 
-
-def _json_dump(x: Any) -> str:
-    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
-
-
-def _fingerprint(*parts: str) -> str:
-    h = hashlib.sha256()
-    for p in parts:
-        h.update(p.encode("utf-8", "ignore"))
-    return h.hexdigest()
+# Lazy initialization - only create connection when needed
+_dynamodb = None
+_table = None
 
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS resources (
-  id INTEGER PRIMARY KEY,
-  category TEXT NOT NULL
-    CHECK (category IN ('MODEL','DATASET','CODE')),
-  canonical_key TEXT NOT NULL UNIQUE,
-  url TEXT, hf_id TEXT, gh_url TEXT, host TEXT, repo_path TEXT,
-  readme_text TEXT, card_data_json TEXT, config_json TEXT,
-  model_index_json TEXT, tags_json TEXT,
-  downloads_30d INTEGER, downloads_all_time INTEGER, likes INTEGER,
-  created_at TEXT, last_modified TEXT, gated INTEGER, private INTEGER,
-  contributors_json TEXT, commit_history_json TEXT,
-  fetch_logs_json TEXT, cache_hits INTEGER DEFAULT 0,
-  api_errors INTEGER DEFAULT 0,
-  created_ts INTEGER NOT NULL, updated_ts INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_resources_category
-  ON resources(category);
-CREATE INDEX IF NOT EXISTS idx_resources_updated_ts
-  ON resources(updated_ts);
-
-CREATE TABLE IF NOT EXISTS files (
-  id INTEGER PRIMARY KEY,
-  resource_id INTEGER NOT NULL
-    REFERENCES resources(id) ON DELETE CASCADE,
-  path TEXT NOT NULL, ext TEXT, size_bytes INTEGER,
-  UNIQUE(resource_id, path)
-);
-CREATE INDEX IF NOT EXISTS idx_files_resource
-  ON files(resource_id);
-
-CREATE TABLE IF NOT EXISTS links (
-  id INTEGER PRIMARY KEY,
-  src_resource_id INTEGER NOT NULL
-    REFERENCES resources(id) ON DELETE CASCADE,
-  dst_resource_id INTEGER NOT NULL
-    REFERENCES resources(id) ON DELETE CASCADE,
-  link_type TEXT NOT NULL
-    CHECK (link_type IN ('MODEL_TO_DATASET','MODEL_TO_CODE')),
-  UNIQUE(src_resource_id, dst_resource_id, link_type)
-);
-CREATE INDEX IF NOT EXISTS idx_links_src
-  ON links(src_resource_id);
-CREATE INDEX IF NOT EXISTS idx_links_dst
-  ON links(dst_resource_id);
-
-CREATE TABLE IF NOT EXISTS metric_results (
-  id INTEGER PRIMARY KEY,
-  resource_id INTEGER NOT NULL
-    REFERENCES resources(id) ON DELETE CASCADE,
-  metric_name TEXT NOT NULL, value_float REAL,
-  aux_json TEXT, latency_ms INTEGER,
-  input_fingerprint TEXT, metric_version TEXT,
-  created_ts INTEGER NOT NULL, updated_ts INTEGER NOT NULL,
-  UNIQUE(resource_id, metric_name, metric_version, input_fingerprint)
-);
-CREATE INDEX IF NOT EXISTS idx_metric_main
-  ON metric_results(resource_id, metric_name);
-"""
+def _get_table():
+    """Lazily initialize and return the DynamoDB table."""
+    global _dynamodb, _table
+    if _table is None:
+        _dynamodb = boto3.resource('dynamodb')
+        _table = _dynamodb.Table(DYNAMODB_TABLE_NAME)
+    return _table
 
 
-def _ensure_schema(conn: sqlite3.Connection) -> None:
-    for stmt in _SCHEMA.strip().split(";\n"):
-        s = stmt.strip()
-        if s:
-            conn.execute(s)
+# For backwards compatibility - return the table object
+def table():
+    """Get the DynamoDB table (for backwards compatibility)."""
+    return _get_table()
 
 
-def open_db(db_path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    _ensure_schema(conn)
-    return conn
+def convert_decimals(obj: Any) -> Any:
+    """Convert DynamoDB Decimal types to Python native types."""
+    if isinstance(obj, list):
+        return [convert_decimals(i) for i in obj]
+    elif isinstance(obj, dict):
+        return {k: convert_decimals(v) for k, v in obj.items()}
+    elif isinstance(obj, Decimal):
+        if obj % 1 == 0:
+            return int(obj)
+        else:
+            return float(obj)
+    else:
+        return obj
+
+
+def python_to_dynamodb(obj: Any) -> Any:
+    """Convert Python floats to Decimal for DynamoDB."""
+    if isinstance(obj, float):
+        return Decimal(str(obj))
+    elif isinstance(obj, dict):
+        return {k: python_to_dynamodb(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [python_to_dynamodb(i) for i in obj]
+    else:
+        return obj
 
 
 def upsert_resource(
-    conn: sqlite3.Connection,
-    *,
-    category: Category,
+    conn: Any,
+    category: str,
     canonical_key: str,
-    base: dict[str, Any],
-    files: Iterable[dict[str, Any]] = (),
+    base: Dict[str, Any],
+    files: List[Any]
 ) -> int:
-    ts = _now_ms()
-    conn.execute(
-        "INSERT INTO resources ("
-        "category,canonical_key,url,hf_id,gh_url,host,repo_path,"
-        "readme_text,card_data_json,config_json,model_index_json,"
-        "tags_json,downloads_30d,downloads_all_time,likes,created_at,"
-        "last_modified,gated,private,contributors_json,commit_history_json,"
-        "fetch_logs_json,cache_hits,api_errors,created_ts,updated_ts"
-        ") VALUES ("
-        ":category,:canonical_key,:url,:hf_id,:gh_url,:host,:repo_path,"
-        ":readme_text,:card_data_json,:config_json,:model_index_json,"
-        ":tags_json,:downloads_30d,:downloads_all_time,:likes,:created_at,"
-        ":last_modified,:gated,:private,:contributors_json,"
-        ":commit_history_json,:fetch_logs_json,:cache_hits,:api_errors,"
-        ":created_ts,:updated_ts"
-        ") ON CONFLICT(canonical_key) DO UPDATE SET "
-        "url=excluded.url,hf_id=excluded.hf_id,gh_url=excluded.gh_url,"
-        "host=excluded.host,repo_path=excluded.repo_path,"
-        "readme_text=excluded.readme_text,"
-        "card_data_json=excluded.card_data_json,"
-        "config_json=excluded.config_json,"
-        "model_index_json=excluded.model_index_json,"
-        "tags_json=excluded.tags_json,"
-        "downloads_30d=excluded.downloads_30d,"
-        "downloads_all_time=excluded.downloads_all_time,"
-        "likes=excluded.likes,created_at=excluded.created_at,"
-        "last_modified=excluded.last_modified,gated=excluded.gated,"
-        "private=excluded.private,"
-        "contributors_json=excluded.contributors_json,"
-        "commit_history_json=excluded.commit_history_json,"
-        "fetch_logs_json=excluded.fetch_logs_json,"
-        "cache_hits=excluded.cache_hits,api_errors=excluded.api_errors,"
-        "updated_ts=excluded.updated_ts",
-        {
-            "category": category,
-            "canonical_key": canonical_key,
-            "url": base.get("url"),
-            "hf_id": base.get("hf_id"),
-            "gh_url": base.get("gh_url"),
-            "host": base.get("host"),
-            "repo_path": base.get("repo_path"),
-            "readme_text": base.get("readme_text"),
-            "card_data_json": _json_dump(base.get("card_data") or {}),
-            "config_json": _json_dump(base.get("config_json") or {}),
-            "model_index_json": _json_dump(base.get("model_index") or {}),
-            "tags_json": _json_dump(base.get("tags") or []),
-            "downloads_30d": base.get("downloads_30d"),
-            "downloads_all_time": base.get("downloads_all_time"),
-            "likes": base.get("likes"),
-            "created_at": base.get("created_at"),
-            "last_modified": base.get("last_modified"),
-            "gated": (
-                int(bool(base["gated"]))
-                if base.get("gated") is not None
-                else None
-            ),
-            "private": (
-                int(bool(base["private"]))
-                if base.get("private") is not None
-                else None
-            ),
-            "contributors_json": _json_dump(base.get("contributors") or []),
-            "commit_history_json": _json_dump(
-                base.get("commit_history") or []
-            ),
-            "fetch_logs_json": _json_dump(base.get("fetch_logs") or []),
-            "cache_hits": base.get("cache_hits", 0),
-            "api_errors": base.get("api_errors", 0),
-            "created_ts": ts,
-            "updated_ts": ts,
-        },
-    )
-    rid = int(
-        conn.execute(
-            "SELECT id FROM resources WHERE canonical_key=?",
-            (canonical_key,),
-        ).fetchone()["id"]
-    )
-
-    if files:
-        # Add helper function to handle both dicts and objects
-        def _get(obj, key, default=None):
-            if isinstance(obj, dict):
-                return obj.get(key, default)
-            return getattr(obj, key, default)
-        
-        conn.execute("DELETE FROM files WHERE resource_id=?", (rid,))
-        conn.executemany(
-            "INSERT INTO files(resource_id,path,ext,size_bytes)"
-            " VALUES (?,?,?,?)",
-            [
-                (
-                    rid,
-                    str(_get(f, "path", "")),
-                    _get(f, "ext"),
-                    int(_get(f, "size_bytes", 0) or 0),
-                )
-                for f in files
-                if _get(f, "path")  # Skip files without a path
-            ],
+    """
+    Insert or update resource metadata in DynamoDB.
+    Returns resource_id (auto-incremented).
+    """
+    try:
+        # Check if resource exists by canonical_key
+        response = _get_table().query(
+            IndexName='canonical-key-index',
+            KeyConditionExpression='canonical_key = :key',
+            ExpressionAttributeValues={':key': canonical_key}
         )
+        
+        if response['Items']:
+            # Update existing
+            existing = response['Items'][0]
+            resource_id = int(existing['resource_id'])
+            logger.info("Updating existing resource_id=%s", resource_id)
+        else:
+            # Create new with auto-increment ID
+            resource_id = _get_next_resource_id()
+            logger.info("Creating new resource_id=%s", resource_id)
+        
+        # Prepare files data
+        files_data = []
+        for f in files:
+            def _get(obj: Any, key: str, default: Any = None) -> Any:
+                if isinstance(obj, dict):
+                    return obj.get(key, default)
+                return getattr(obj, key, default)
+            
+            path = _get(f, "path")
+            if path:
+                files_data.append({
+                    'path': str(path),
+                    'ext': _get(f, "ext"),
+                    'size_bytes': int(_get(f, "size_bytes", 0) or 0)
+                })
+        
+        # Build item
+        item = {
+            'resource_id': resource_id,
+            'canonical_key': canonical_key,
+            'category': category,
+            'base': python_to_dynamodb(base),
+            'files': files_data,
+            'metric_data': {}  # Initialize empty metrics map
+        }
+        
+        # Put item
+        _get_table().put_item(Item=item)
+        logger.info("Upserted resource_id=%s to DynamoDB", resource_id)
+        
+        return resource_id
+        
+    except ClientError as e:
+        logger.error("DynamoDB error in upsert_resource: %s", e)
+        raise
+    except Exception as e:
+        logger.error("Error in upsert_resource: %s", e)
+        raise
 
-    return rid
 
-
-def link_resources(
-    conn: sqlite3.Connection,
-    src_id: int,
-    dst_id: int,
-    link_type: str,
-) -> None:
-    conn.execute(
-        "INSERT OR IGNORE INTO links("
-        "src_resource_id,dst_resource_id,link_type"
-        ") VALUES (?,?,?)",
-        (src_id, dst_id, link_type),
-    )
+def _get_next_resource_id() -> int:
+    """Get next available resource_id using atomic counter."""
+    try:
+        # Use a special counter item
+        counter_response = _get_table().update_item(
+            Key={'resource_id': 0},  # Special ID for counter
+            UpdateExpression='SET next_id = if_not_exists(next_id, :start) + :inc',
+            ExpressionAttributeValues={
+                ':start': 0,
+                ':inc': 1
+            },
+            ReturnValues='UPDATED_NEW'
+        )
+        return int(counter_response['Attributes']['next_id'])
+    except Exception as e:
+        logger.error("Error getting next resource ID: %s", e)
+        # Fallback: scan table for max ID
+        response = _get_table().scan(
+            ProjectionExpression='resource_id',
+            FilterExpression='resource_id > :zero',
+            ExpressionAttributeValues={':zero': 0}
+        )
+        max_id = max([int(item['resource_id']) for item in response['Items']], default=0)
+        return max_id + 1
 
 
 def upsert_metric(
-    conn: sqlite3.Connection,
-    *,
+    conn: Any,
     resource_id: int,
     metric_name: str,
     value: float,
     latency_ms: int,
-    aux: dict[str, Any],
+    aux: Dict[str, Any],
     metric_version: str,
-    input_fingerprint_parts: list[str],
+    input_fingerprint_parts: List[str]
 ) -> None:
-    ts = _now_ms()
-    fp = _fingerprint(metric_version, *input_fingerprint_parts)
-    conn.execute(
-        "INSERT INTO metric_results ("
-        "resource_id,metric_name,value_float,aux_json,latency_ms,"
-        "input_fingerprint,metric_version,created_ts,updated_ts"
-        ") VALUES (?,?,?,?,?,?,?,?,?) "
-        "ON CONFLICT(resource_id,metric_name,metric_version,"
-        "input_fingerprint) DO UPDATE SET "
-        "value_float=excluded.value_float,"
-        "aux_json=excluded.aux_json,"
-        "latency_ms=excluded.latency_ms,"
-        "updated_ts=excluded.updated_ts",
-        (
-            resource_id,
-            metric_name,
-            float(value),
-            _json_dump(aux or {}),
-            int(latency_ms),
-            fp,
-            metric_version,
-            ts,
-            ts,
-        ),
-    )
+    """Store metric data in DynamoDB under the resource item."""
+    try:
+        # Store metrics as a map within the resource item
+        metric_data = {
+            'value': python_to_dynamodb(value),
+            'latency_ms': latency_ms,
+            'aux': python_to_dynamodb(aux),
+            'metric_version': metric_version,
+            'input_fingerprint': '::'.join(input_fingerprint_parts)
+        }
+        
+        # Use ExpressionAttributeNames to handle reserved keywords
+        _get_table().update_item(
+            Key={'resource_id': resource_id},
+            UpdateExpression='SET #metric_data.#metric_name = :data',
+            ExpressionAttributeNames={
+                '#metric_data': 'metric_data',  # Avoid 'metrics' reserved word
+                '#metric_name': metric_name
+            },
+            ExpressionAttributeValues={
+                ':data': metric_data
+            }
+        )
+        
+        logger.debug("Stored metric %s for resource_id=%s", metric_name, resource_id)
+        
+    except ClientError as e:
+        logger.error("DynamoDB error in upsert_metric: %s", e)
+        raise
+    except Exception as e:
+        logger.error("Error in upsert_metric: %s", e)
+        raise
 
 
-def resource_id_by_key(
-    conn: sqlite3.Connection,
-    *,
-    category: Category,
-    canonical_key: str,
-) -> Optional[int]:
-    row = conn.execute(
-        "SELECT id FROM resources WHERE category=? AND canonical_key=?",
-        (category, canonical_key),
-    ).fetchone()
-    return int(row["id"]) if row else None
+def get_resource_by_id(resource_id: int) -> Optional[Dict[str, Any]]:
+    """Retrieve resource by ID."""
+    try:
+        response = _get_table().get_item(Key={'resource_id': resource_id})
+        if 'Item' in response:
+            return convert_decimals(response['Item'])
+        return None
+    except ClientError as e:
+        logger.error("DynamoDB error in get_resource_by_id: %s", e)
+        return None
+
+
+def get_resource_by_canonical_key(canonical_key: str) -> Optional[Dict[str, Any]]:
+    """Retrieve resource by canonical key."""
+    try:
+        response = _get_table().query(
+            IndexName='canonical-key-index',
+            KeyConditionExpression='canonical_key = :key',
+            ExpressionAttributeValues={':key': canonical_key}
+        )
+        if response['Items']:
+            return convert_decimals(response['Items'][0])
+        return None
+    except ClientError as e:
+        logger.error("DynamoDB error in get_resource_by_canonical_key: %s", e)
+        return None
+
+
+def delete_resource(resource_id: int) -> bool:
+    """Delete a resource by ID."""
+    try:
+        _get_table().delete_item(Key={'resource_id': resource_id})
+        logger.info("Deleted resource_id=%s", resource_id)
+        return True
+    except ClientError as e:
+        logger.error("DynamoDB error in delete_resource: %s", e)
+        return False
+
+
+# Compatibility shims for code expecting SQLite connection
+class DynamoDBConnection:
+    """Shim to make DynamoDB table act like a connection."""
+    def __init__(self, table_ref: Any) -> None:
+        self.table = table_ref
+    
+    def commit(self) -> None:
+        """No-op for DynamoDB (auto-commits)."""
+        pass
+    
+    def rollback(self) -> None:
+        """No-op for DynamoDB."""
+        logger.warning("Rollback called on DynamoDB - no transaction support")
+    
+    def close(self) -> None:
+        """No-op for DynamoDB."""
+        pass
+    
+    def execute(self, *args: Any, **kwargs: Any) -> Any:
+        """Not implemented - use specific functions."""
+        raise NotImplementedError("Use specific DynamoDB functions")
+    
+    def executemany(self, *args: Any, **kwargs: Any) -> Any:
+        """Not implemented - use specific functions."""
+        raise NotImplementedError("Use specific DynamoDB functions")
+
+
+# Connection type alias for better type checking
+Connection = Union[DynamoDBConnection, Any]
+
+
+# For compatibility with existing code
+def open_db(db_path: Any = None) -> DynamoDBConnection:
+    """Return a connection-like object for DynamoDB."""
+    return DynamoDBConnection(_get_table())
 
 
 def latest_metric(
-    conn: sqlite3.Connection,
-    *,
+    conn: Any,
     resource_id: int,
-    metric_name: str,
-) -> Optional[sqlite3.Row]:
-    return conn.execute(
-        "SELECT * FROM metric_results "
-        "WHERE resource_id=? AND metric_name=? "
-        "ORDER BY updated_ts DESC LIMIT 1",
-        (resource_id, metric_name),
-    ).fetchone()
+    metric_name: str
+) -> Optional[Dict[str, Any]]:
+    """
+    Retrieve the latest metric value for a given resource and metric name.
+    Returns metric data or None if not found.
+    """
+    try:
+        response = _get_table().get_item(Key={'resource_id': resource_id})
+        
+        if 'Item' not in response:
+            logger.warning("Resource %s not found", resource_id)
+            return None
+        
+        item = convert_decimals(response['Item'])
+        
+        # Get metric_data map
+        metric_data = item.get('metric_data', {})
+        
+        if metric_name not in metric_data:
+            logger.warning("Metric %s not found for resource %s", metric_name, resource_id)
+            return None
+        
+        return metric_data[metric_name]
+        
+    except ClientError as e:
+        logger.error("DynamoDB error in latest_metric: %s", e)
+        return None
+    except Exception as e:
+        logger.error("Error in latest_metric: %s", e)
+        return None
+
+
+def link_resources(
+    conn: Any,
+    parent_id: int,
+    child_id: int,
+    link_type: str
+) -> None:
+    """
+    Link two resources together (e.g., model -> code, model -> dataset).
+    For DynamoDB, this is handled in the resource record itself via linked_code/linked_datasets.
+    This function exists for compatibility but may not be needed in DynamoDB implementation.
+    """
+    logger.warning("link_resources called but not implemented for DynamoDB "
+    "- links stored in resource records")
+    pass
+
+
+def resource_id_by_key(canonical_key: str) -> Optional[int]:
+    """
+    Get resource ID by canonical key.
+    Wrapper around get_resource_by_canonical_key for compatibility.
+    """
+    resource = get_resource_by_canonical_key(canonical_key)
+    if resource:
+        return resource.get('resource_id')
+    return None

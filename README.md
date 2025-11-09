@@ -2,8 +2,7 @@
 # ECE-461 Team Repository
 
 ## Team Members
-- Smyan Muranjan
-- Carl Xu
-- Jadden Picardal
-
-## Description
+- Trevor Antle
+- Jackson Dees
+- Jain Iftesam
+- William Ilkanic
