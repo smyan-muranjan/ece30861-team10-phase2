@@ -123,7 +123,7 @@ Resources:
           Type: Api
           Properties:
             RestApiId: !Ref ApiGateway
-            Path: /artifacts/upload/{artifact_type}
+            Path: /artifact/{artifact_type}
             Method: POST
 
   # Artifact Download Function
@@ -167,7 +167,7 @@ Outputs:
   
   UploadEndpoint:
     Description: Upload artifact endpoint
-    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifacts/upload/{artifact_type}'
+    Value: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod/artifact/{artifact_type}'
   
   DownloadEndpoint:
     Description: Download artifact endpoint
