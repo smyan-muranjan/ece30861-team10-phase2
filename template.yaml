@@ -177,6 +177,50 @@ Resources:
             Path: /tracks
             Method: GET
 
+  # Reset Registry Function
+  ResetRegistryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ResetRegistryFunction'
+      CodeUri: .
+      Handler: lambdas.reset.app.lambda_handler
+      Timeout: 300
+      MemorySize: 512
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          LOG_LEVEL: !Ref LogLevel
+      Policies:
+        - S3FullAccessPolicy:
+            BucketName: !Ref ModelRegistryBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArtifactMetadataTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:DeleteItem
+              Resource:
+                - !GetAtt ArtifactMetadataTable.Arn
+        - Statement:
+            - Effect: Allow
+              Action:
+                - s3:ListBucket
+                - s3:ListBucketVersions
+                - s3:DeleteObject
+                - s3:DeleteObjectVersion
+              Resource:
+                - !GetAtt ModelRegistryBucket.Arn
+                - !Sub '${ModelRegistryBucket.Arn}/*'
+      Events:
+        ResetRegistry:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /reset
+            Method: DELETE
+
 Outputs:
   ApiEndpoint:
     Description: API Gateway endpoint URL
