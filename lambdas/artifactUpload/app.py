@@ -18,7 +18,6 @@ os.environ["HF_DATASETS_CACHE"] = "/tmp/huggingface/datasets"
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
 from src.db import open_db, upsert_resource, delete_resource
-from lambdas.artifactUpload.s3_zip import zip_s3_files_streaming
 from lambdas.artifactUpload.s3_streaming import (
     download_huggingface_to_s3_streaming,
     download_github_to_s3_streaming,
@@ -30,27 +29,26 @@ logger.setLevel(getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), lo
 S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME")
 
 
-def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[str, Any]:
+def download_to_s3_streaming(url: str, s3_bucket: str, s3_prefix: str) -> Dict[str, Any]:
     """
-    Stream files directly to S3 with minimal memory usage, then create a zip.
-    Files are uploaded individually to S3 first, then zipped in S3.
+    Stream files directly to S3 without zipping.
+    Files are stored in their original structure under the s3_prefix.
     
     Args:
         url: Source URL (GitHub or HuggingFace)
         s3_bucket: Target S3 bucket
-        s3_key: Final zip file S3 key
+        s3_prefix: S3 prefix where files will be stored (e.g., "model/bert-base/hf")
     
     Returns:
         Dict with download metadata
     """
-    logger.info("Starting memory-efficient streaming download for URL: %s", url)
+    logger.info("Starting streaming download for URL: %s", url)
     
     parsed_url = urlparse(url)
     is_github = "github.com" in parsed_url.netloc
     is_huggingface = "huggingface.co" in parsed_url.netloc
     
     artifact_name = url.split("/")[-1].replace(".git", "")
-    temp_prefix = f"tmp_artifacts/{artifact_name}/{int(time.time())}"
     
     try:
         if is_huggingface:
@@ -61,7 +59,7 @@ def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[st
             result = download_huggingface_to_s3_streaming(
                 repo_id=repo_id,
                 s3_bucket=s3_bucket,
-                s3_prefix=temp_prefix
+                s3_prefix=s3_prefix
             )
             
             uploaded_keys = result["uploaded_keys"]
@@ -73,7 +71,7 @@ def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[st
             result = download_github_to_s3_streaming(
                 url=url,
                 s3_bucket=s3_bucket,
-                s3_prefix=temp_prefix
+                s3_prefix=s3_prefix
             )
             
             uploaded_keys = result["uploaded_keys"]
@@ -83,7 +81,7 @@ def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[st
             # Direct URL download
             logger.info(f"Streaming direct URL to S3...")
             uploader = S3StreamUploader(s3_bucket)
-            s3_key_full = f"{temp_prefix}/{artifact_name}"
+            s3_key_full = f"{s3_prefix}/{artifact_name}"
             
             uploader.stream_url_to_s3(url, s3_key_full)
             uploaded_keys = [s3_key_full]
@@ -95,33 +93,15 @@ def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[st
         
         logger.info(f"Successfully streamed {len(uploaded_keys)} files to S3 ({content_size} bytes total)")
         
-        # Now create zip from the S3 files
-        logger.info(f"Creating zip archive from {len(uploaded_keys)} S3 files...")
-        zip_s3_files_streaming(s3_bucket, uploaded_keys, s3_key)
-        logger.info(f"Zip archive uploaded: {s3_key}")
-        
-        # Get zip size
-        s3_client = boto3.client('s3')
-        zip_head = s3_client.head_object(Bucket=s3_bucket, Key=s3_key)
-        zip_size = zip_head['ContentLength']
-        
-        # Clean up temporary files
-        logger.info(f"Cleaning up {len(uploaded_keys)} temporary files...")
-        for key in uploaded_keys:
-            try:
-                s3_client.delete_object(Bucket=s3_bucket, Key=key)
-            except Exception as e:
-                logger.warning(f"Failed to delete temporary file {key}: {e}")
-        
         return {
             "artifact_name": artifact_name,
             "content_size_bytes": content_size,
-            "zip_size_bytes": zip_size,
             "s3_bucket": s3_bucket,
-            "s3_key": s3_key,
+            "s3_prefix": s3_prefix,
             "is_github": is_github,
             "is_huggingface": is_huggingface,
-            "file_count": len(uploaded_keys)
+            "file_count": len(uploaded_keys),
+            "uploaded_keys": uploaded_keys
         }
         
     except Exception as e:
@@ -129,14 +109,15 @@ def download_and_zip_streaming(url: str, s3_bucket: str, s3_key: str) -> Dict[st
         raise Exception(f"Failed to stream files to S3: {str(e)}")
 
 
-def cleanup_s3_artifact(s3_bucket: str, s3_key: str) -> None:
-    """Clean up S3 artifact if rating fails."""
+def cleanup_s3_artifact(s3_bucket: str, s3_prefix: str, uploaded_keys: list) -> None:
+    """Clean up S3 artifacts if rating fails."""
     try:
         s3_client = boto3.client('s3')
-        s3_client.delete_object(Bucket=s3_bucket, Key=s3_key)
-        logger.info(f"Cleaned up S3 artifact: s3://{s3_bucket}/{s3_key}")
+        for key in uploaded_keys:
+            s3_client.delete_object(Bucket=s3_bucket, Key=key)
+        logger.info("Cleaned up %d files from s3://%s/%s", len(uploaded_keys), s3_bucket, s3_prefix)
     except Exception as e:
-        logger.warning(f"Failed to clean up S3 artifact {s3_key}: {e}")
+        logger.warning("Failed to clean up S3 artifacts at %s: %s", s3_prefix, e)
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -184,7 +165,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         name = getattr(ctx, 'hf_id', None) or getattr(ctx, 'name', None) or url.split('/')[-1]
         version = 'hf' if getattr(ctx, 'hf_id', None) else 'git'
         canonical_key = f"{category.lower()}::{name}::{version}"
-        s3_key = f"{category.lower()}/{name}/{version}/artifact_bundle.zip"
+        s3_prefix = f"{category.lower()}/{name}/{version}"
         
         # Step 2: Handle DATASET category (skip rating, upload directly)
         if category and category.upper() == "DATASET":
@@ -192,8 +173,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             
             # Upload to S3
             try:
-                download_metadata = download_and_zip_streaming(url, S3_BUCKET_NAME, s3_key)
-                logger.info(f"[{request_id}] Successfully uploaded dataset to s3://{S3_BUCKET_NAME}/{s3_key}")
+                download_metadata = download_to_s3_streaming(url, S3_BUCKET_NAME, s3_prefix)
+                logger.info(f"[{request_id}] Successfully uploaded dataset to s3://{S3_BUCKET_NAME}/{s3_prefix}")
             except Exception as e:
                 logger.error(f"[{request_id}] Failed to download/zip dataset: {e}", exc_info=True)
                 return {
@@ -207,7 +188,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 base_dict = {
                     "url": url,
                     "s3_bucket": S3_BUCKET_NAME,
-                    "s3_key": s3_key,
+                    "s3_prefix": s3_prefix,
                     "category": category,
                     "name": name,
                     "version": version,
@@ -232,9 +213,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                         "message": "Dataset uploaded successfully (no rating applied)",
                         "resource_id": rid,
                         "canonical_key": canonical_key,
-                        "s3_key": s3_key,
+                        "s3_prefix": s3_prefix,
                         "content_size_bytes": download_metadata.get("content_size_bytes"),
-                        "zip_size_bytes": download_metadata.get("zip_size_bytes"),
                         "file_count": download_metadata.get("file_count"),
                         "elapsed_time_seconds": round(elapsed, 2)
                     })
@@ -321,10 +301,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         
         # Step 6: Upload to S3 (only if rating passed)
         try:
-            download_metadata = download_and_zip_streaming(url, S3_BUCKET_NAME, s3_key)
-            logger.info(f"[{request_id}] Successfully uploaded artifact to s3://{S3_BUCKET_NAME}/{s3_key}")
+            download_metadata = download_to_s3_streaming(url, S3_BUCKET_NAME, s3_prefix)
+            logger.info(f"[{request_id}] Successfully uploaded artifact to s3://{S3_BUCKET_NAME}/{s3_prefix}")
         except Exception as e:
-            logger.error(f"[{request_id}] Failed to download/zip artifact: {e}", exc_info=True)
+            logger.error(f"[{request_id}] Failed to download artifact: {e}", exc_info=True)
             # Clean up database entry since upload failed
             try:
                 delete_resource(rid)
@@ -341,7 +321,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             base_dict = {
                 "url": url,
                 "s3_bucket": S3_BUCKET_NAME,
-                "s3_key": s3_key,
+                "s3_prefix": s3_prefix,
                 "category": category,
                 "name": name,
                 "version": version,
@@ -362,7 +342,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             logger.error(f"[{request_id}] Database error updating S3 info: {e}", exc_info=True)
             db_conn.rollback()
             # Clean up S3 since we couldn't save the reference
-            cleanup_s3_artifact(S3_BUCKET_NAME, s3_key)
+            cleanup_s3_artifact(S3_BUCKET_NAME, s3_prefix, download_metadata.get("uploaded_keys", []))
             return {
                 "statusCode": 500,
                 "body": json.dumps({"error": "Database error saving S3 metadata."})
@@ -377,11 +357,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "message": "Artifact rated and uploaded successfully",
                 "resource_id": rid,
                 "canonical_key": canonical_key,
-                "s3_key": s3_key,
+                "s3_prefix": s3_prefix,
                 "net_score": round(net_score, 3),
                 "metrics": {k: round(v, 3) for k, v in scores.items()},
                 "content_size_bytes": download_metadata.get("content_size_bytes"),
-                "zip_size_bytes": download_metadata.get("zip_size_bytes"),
                 "file_count": download_metadata.get("file_count"),
                 "elapsed_time_seconds": round(elapsed, 2)
             })
