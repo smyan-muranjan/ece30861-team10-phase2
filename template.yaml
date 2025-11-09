@@ -221,6 +221,32 @@ Resources:
             Path: /reset
             Method: DELETE
 
+  # Artifact Retrieve Function
+  ArtifactRetrieveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ArtifactRetrieveFunction'
+      CodeUri: .
+      Handler: lambdas.artifactRetrieve.app.lambda_handler
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          API_ENDPOINT: !Sub 'https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/Prod'
+          LOG_LEVEL: !Ref LogLevel
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ArtifactMetadataTable
+      Events:
+        RetrieveArtifact:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /artifacts/{artifact_type}/{id}
+            Method: GET
+
 Outputs:
   ApiEndpoint:
     Description: API Gateway endpoint URL
