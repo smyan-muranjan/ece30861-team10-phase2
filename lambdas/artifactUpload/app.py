@@ -185,6 +185,13 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             # Store in database
             db_conn = open_db()
             try:
+                # Extract and flatten download_metadata
+                content_size_bytes = download_metadata.get("content_size_bytes", 0)
+                file_count = download_metadata.get("file_count", 0)
+                is_github = download_metadata.get("is_github", False)
+                is_huggingface = download_metadata.get("is_huggingface", False)
+                uploaded_keys = download_metadata.get("uploaded_keys", [])
+                
                 base_dict = {
                     "url": url,
                     "s3_bucket": S3_BUCKET_NAME,
@@ -192,7 +199,11 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                     "category": category,
                     "name": name,
                     "version": version,
-                    "download_metadata": download_metadata
+                    "content_size_bytes": content_size_bytes,
+                    "file_count": file_count,
+                    "is_github": is_github,
+                    "is_huggingface": is_huggingface,
+                    "uploaded_keys": uploaded_keys  # Keep as array for S3 cleanup
                 }
                 
                 rid = upsert_resource(
@@ -214,8 +225,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                         "resource_id": rid,
                         "canonical_key": canonical_key,
                         "s3_prefix": s3_prefix,
-                        "content_size_bytes": download_metadata.get("content_size_bytes"),
-                        "file_count": download_metadata.get("file_count"),
+                        "content_size_bytes": content_size_bytes,
+                        "file_count": file_count,
                         "elapsed_time_seconds": round(elapsed, 2)
                     })
                 }
@@ -318,6 +329,13 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # Step 7: Update database with S3 information
         db_conn = open_db()
         try:
+            # Extract and flatten download_metadata
+            content_size_bytes = download_metadata.get("content_size_bytes", 0)
+            file_count = download_metadata.get("file_count", 0)
+            is_github = download_metadata.get("is_github", False)
+            is_huggingface = download_metadata.get("is_huggingface", False)
+            uploaded_keys = download_metadata.get("uploaded_keys", [])
+            
             base_dict = {
                 "url": url,
                 "s3_bucket": S3_BUCKET_NAME,
@@ -325,7 +343,11 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "category": category,
                 "name": name,
                 "version": version,
-                "download_metadata": download_metadata,
+                "content_size_bytes": content_size_bytes,
+                "file_count": file_count,
+                "is_github": is_github,
+                "is_huggingface": is_huggingface,
+                "uploaded_keys": uploaded_keys,  # Keep as array for S3 cleanup
                 "pending_upload": False  # Upload complete
             }
             
@@ -342,7 +364,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             logger.error(f"[{request_id}] Database error updating S3 info: {e}", exc_info=True)
             db_conn.rollback()
             # Clean up S3 since we couldn't save the reference
-            cleanup_s3_artifact(S3_BUCKET_NAME, s3_prefix, download_metadata.get("uploaded_keys", []))
+            cleanup_s3_artifact(S3_BUCKET_NAME, s3_prefix, uploaded_keys)
             return {
                 "statusCode": 500,
                 "body": json.dumps({"error": "Database error saving S3 metadata."})
@@ -360,8 +382,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "s3_prefix": s3_prefix,
                 "net_score": round(net_score, 3),
                 "metrics": {k: round(v, 3) for k, v in scores.items()},
-                "content_size_bytes": download_metadata.get("content_size_bytes"),
-                "file_count": download_metadata.get("file_count"),
+                "content_size_bytes": content_size_bytes,
+                "file_count": file_count,
                 "elapsed_time_seconds": round(elapsed, 2)
             })
         }

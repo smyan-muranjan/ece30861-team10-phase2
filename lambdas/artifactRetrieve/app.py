@@ -105,12 +105,11 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 })
             }
         
-        # Extract metadata from resource
-        base = resource.get('base', {})
-        name = base.get('name', 'unknown')
-        url = base.get('url', '')
-        s3_prefix = base.get('s3_prefix', '')
-        s3_bucket = base.get('s3_bucket', S3_BUCKET_NAME)
+        # Extract metadata from resource (now flattened)
+        name = resource.get('name', 'unknown')
+        url = resource.get('url', '')
+        s3_prefix = resource.get('s3_prefix', '')
+        s3_bucket = resource.get('s3_bucket', S3_BUCKET_NAME)
         
         # Generate download URL
         # Construct the API endpoint URL from the event context

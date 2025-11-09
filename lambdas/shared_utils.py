@@ -1,6 +1,35 @@
 """
 Shared utility functions for Lambda handlers.
 This module contains common helper functions used across multiple Lambda functions.
+
+Database Schema Note (Updated):
+================================
+As of this refactoring, the DynamoDB table stores artifact metadata with a FLATTENED structure.
+Individual fields are stored as top-level attributes instead of being nested in a 'base' JSON column.
+
+Top-level attributes now include:
+- resource_id (primary key, number)
+- canonical_key (GSI key, string)
+- category (string: MODEL, DATASET, CODE)
+- url (string: source URL)
+- s3_bucket (string: S3 bucket name)
+- s3_prefix (string: S3 object prefix)
+- name (string: artifact name)
+- version (string: version identifier like 'git', 'hf')
+- content_size_bytes (number: total size in bytes)
+- file_count (number: number of files)
+- is_github (boolean)
+- is_huggingface (boolean)
+- pending_upload (boolean: true during rating, false after upload)
+
+JSON/Complex attributes (kept as maps/lists for structural reasons):
+- files (list: array of file objects with path, ext, size_bytes)
+- metric_data (map: metric_name -> {value, latency_ms, aux, metric_version, input_fingerprint})
+- uploaded_keys (list: array of S3 keys for cleanup operations)
+- aux (map: optional auxiliary metadata)
+
+This flattened structure improves query performance, enables filtering on individual fields,
+and makes the schema more maintainable while keeping structured data as JSON where appropriate.
 """
 
 from typing import Any, Dict

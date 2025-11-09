@@ -72,6 +72,8 @@ def upsert_resource(
     """
     Insert or update resource metadata in DynamoDB.
     Returns resource_id (auto-incremented).
+    
+    Note: 'base' dict is now flattened - each field is stored as a top-level attribute.
     """
     try:
         # Check if resource exists by canonical_key
@@ -107,15 +109,46 @@ def upsert_resource(
                     'size_bytes': int(_get(f, "size_bytes", 0) or 0)
                 })
         
-        # Build item
+        # Build item with flattened attributes
         item = {
             'resource_id': resource_id,
             'canonical_key': canonical_key,
             'category': category,
-            'base': python_to_dynamodb(base),
             'files': files_data,
             'metric_data': {}  # Initialize empty metrics map
         }
+        
+        # Add individual fields from base dict as top-level attributes
+        # This avoids storing everything in a JSON blob
+        if 'url' in base:
+            item['url'] = base['url']
+        if 's3_bucket' in base:
+            item['s3_bucket'] = base['s3_bucket']
+        if 's3_prefix' in base:
+            item['s3_prefix'] = base['s3_prefix']
+        if 'name' in base:
+            item['name'] = base['name']
+        if 'version' in base:
+            item['version'] = base['version']
+        if 'pending_upload' in base:
+            item['pending_upload'] = base['pending_upload']
+        if 'content_size_bytes' in base:
+            item['content_size_bytes'] = python_to_dynamodb(base['content_size_bytes'])
+        if 'file_count' in base:
+            item['file_count'] = python_to_dynamodb(base['file_count'])
+        if 'is_github' in base:
+            item['is_github'] = base['is_github']
+        if 'is_huggingface' in base:
+            item['is_huggingface'] = base['is_huggingface']
+        
+        # Store uploaded_keys as an array (needed for S3 cleanup operations)
+        # This is acceptable as JSON since it's a list structure
+        if 'uploaded_keys' in base:
+            item['uploaded_keys'] = base['uploaded_keys']
+        
+        # Store aux metadata if present (truly auxiliary data)
+        if 'aux' in base:
+            item['aux'] = python_to_dynamodb(base['aux'])
         
         # Put item
         _get_table().put_item(Item=item)
