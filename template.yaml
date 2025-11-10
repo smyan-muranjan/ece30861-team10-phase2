@@ -228,8 +228,8 @@ Resources:
       FunctionName: !Sub '${AWS::StackName}-ArtifactRetrieveFunction'
       CodeUri: .
       Handler: lambdas.artifactRetrieve.app.lambda_handler
-      Timeout: 30
-      MemorySize: 256
+      Timeout: 60
+      MemorySize: 1024
       Environment:
         Variables:
           S3_BUCKET_NAME: !Ref ModelRegistryBucket

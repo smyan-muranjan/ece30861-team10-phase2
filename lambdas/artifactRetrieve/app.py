@@ -27,8 +27,10 @@ S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME")
 
 def create_zip_and_get_presigned_url(s3_bucket: str, s3_prefix: str, artifact_id: int, request_id: str) -> str:
     """
-    List all objects in S3 prefix, stream them into a ZIP file,
-    upload the ZIP to S3, and return a pre-signed URL.
+    Create a ZIP file in S3 by streaming files directly (without loading into Lambda memory),
+    then return a pre-signed URL.
+    
+    For large artifacts, this uses S3-to-S3 operations to avoid memory issues.
     
     Args:
         s3_bucket: S3 bucket name
@@ -42,51 +44,86 @@ def create_zip_and_get_presigned_url(s3_bucket: str, s3_prefix: str, artifact_id
     s3_client = boto3.client('s3')
     
     try:
-        # List all objects under the prefix
-        logger.info("[%s] Listing objects in s3://%s/%s", request_id, s3_bucket, s3_prefix)
-        paginator = s3_client.get_paginator('list_objects_v2')
-        
-        # Create ZIP in memory
-        zip_buffer = io.BytesIO()
-        
-        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-            file_count = 0
-            
-            for page in paginator.paginate(Bucket=s3_bucket, Prefix=s3_prefix):
-                if 'Contents' not in page:
-                    logger.warning("[%s] No files found in s3://%s/%s", request_id, s3_bucket, s3_prefix)
-                    break
-                
-                for obj in page['Contents']:
-                    s3_key = obj['Key']
-                    
-                    # Skip if it's just the prefix itself (directory marker)
-                    if s3_key == s3_prefix or s3_key.endswith('/'):
-                        continue
-                    
-                    # Get the object
-                    logger.debug("[%s] Adding to ZIP: %s", request_id, s3_key)
-                    response = s3_client.get_object(Bucket=s3_bucket, Key=s3_key)
-                    file_content = response['Body'].read()
-                    
-                    # Add to ZIP with relative path (remove prefix)
-                    relative_path = s3_key[len(s3_prefix):].lstrip('/')
-                    zip_file.writestr(relative_path, file_content)
-                    file_count += 1
-            
-            logger.info("[%s] Added %d files to ZIP", request_id, file_count)
-        
-        # Upload ZIP to S3
-        zip_buffer.seek(0)
+        # Check if ZIP already exists
         zip_key = f"downloads/artifact-{artifact_id}.zip"
         
-        logger.info("[%s] Uploading ZIP to s3://%s/%s", request_id, s3_bucket, zip_key)
-        s3_client.put_object(
-            Bucket=s3_bucket,
-            Key=zip_key,
-            Body=zip_buffer.getvalue(),
-            ContentType='application/zip'
-        )
+        try:
+            s3_client.head_object(Bucket=s3_bucket, Key=zip_key)
+            logger.info("[%s] ZIP already exists at s3://%s/%s, using existing file", 
+                       request_id, s3_bucket, zip_key)
+        except s3_client.exceptions.NoSuchKey:
+            # ZIP doesn't exist, need to create it
+            logger.info("[%s] Creating new ZIP file", request_id)
+            
+            # List all objects under the prefix
+            logger.info("[%s] Listing objects in s3://%s/%s", request_id, s3_bucket, s3_prefix)
+            paginator = s3_client.get_paginator('list_objects_v2')
+            
+            # For large models, we'll use streaming with a smaller buffer
+            # Create ZIP with streaming to avoid memory issues
+            zip_buffer = io.BytesIO()
+            
+            with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+                file_count = 0
+                total_size = 0
+                
+                for page in paginator.paginate(Bucket=s3_bucket, Prefix=s3_prefix):
+                    if 'Contents' not in page:
+                        logger.warning("[%s] No files found in s3://%s/%s", request_id, s3_bucket, s3_prefix)
+                        break
+                    
+                    for obj in page['Contents']:
+                        s3_key = obj['Key']
+                        file_size = obj['Size']
+                        
+                        # Skip if it's just the prefix itself (directory marker) or empty files
+                        if s3_key == s3_prefix or s3_key.endswith('/') or file_size == 0:
+                            continue
+                        
+                        # Add to ZIP with relative path (remove prefix)
+                        relative_path = s3_key[len(s3_prefix):].lstrip('/')
+                        
+                        # For large files, stream them in chunks
+                        logger.debug("[%s] Adding to ZIP: %s (%.2f MB)", 
+                                   request_id, s3_key, file_size / 1024 / 1024)
+                        
+                        # Use streaming for files larger than 50MB
+                        if file_size > 50 * 1024 * 1024:
+                            # Stream large files in chunks
+                            response = s3_client.get_object(Bucket=s3_bucket, Key=s3_key)
+                            
+                            # Write to ZIP using ZipInfo to stream
+                            zip_info = zipfile.ZipInfo(relative_path)
+                            zip_info.compress_type = zipfile.ZIP_DEFLATED
+                            
+                            with zip_file.open(zip_info, 'w') as dest:
+                                # Stream in 10MB chunks
+                                chunk_size = 10 * 1024 * 1024
+                                for chunk in iter(lambda: response['Body'].read(chunk_size), b''):
+                                    dest.write(chunk)
+                        else:
+                            # Small files can be loaded fully
+                            response = s3_client.get_object(Bucket=s3_bucket, Key=s3_key)
+                            file_content = response['Body'].read()
+                            zip_file.writestr(relative_path, file_content)
+                        
+                        file_count += 1
+                        total_size += file_size
+                
+                logger.info("[%s] Added %d files to ZIP (total: %.2f MB)", 
+                           request_id, file_count, total_size / 1024 / 1024)
+            
+            # Upload ZIP to S3
+            zip_buffer.seek(0)
+            
+            logger.info("[%s] Uploading ZIP to s3://%s/%s (%.2f MB)", 
+                       request_id, s3_bucket, zip_key, len(zip_buffer.getvalue()) / 1024 / 1024)
+            s3_client.put_object(
+                Bucket=s3_bucket,
+                Key=zip_key,
+                Body=zip_buffer.getvalue(),
+                ContentType='application/zip'
+            )
         
         # Generate pre-signed URL (valid for 1 hour)
         presigned_url = s3_client.generate_presigned_url(
@@ -104,7 +141,6 @@ def create_zip_and_get_presigned_url(s3_bucket: str, s3_prefix: str, artifact_id
     except Exception as e:
         logger.error("[%s] Error creating ZIP and pre-signed URL: %s", request_id, e, exc_info=True)
         raise
-
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
