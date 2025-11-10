@@ -20,7 +20,7 @@ os.environ["HF_DATASETS_CACHE"] = "/tmp/huggingface/datasets"
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
-from src.db import open_db, upsert_resource, delete_resource
+from src.db import upsert_resource, delete_resource
 from lambdas.artifactUpload.s3_streaming import (
     download_huggingface_to_s3_streaming,
     download_github_to_s3_streaming,
@@ -186,7 +186,6 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 }
             
             # Store in database
-            db_conn = open_db()
             try:
                 # Extract and flatten download_metadata
                 content_size_bytes = download_metadata.get("content_size_bytes", 0)
@@ -215,13 +214,12 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 }
                 
                 rid = upsert_resource(
-                    db_conn,
+                    None,  # conn not used in DynamoDB version
                     category=category,
                     canonical_key=canonical_key,
                     base=base_dict,
                     files=[]
                 )
-                db_conn.commit()
                 
                 logger.info(f"[{request_id}] Stored DATASET metadata with resource_id={rid}")
                 
@@ -270,19 +268,15 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 }
             except Exception as e:
                 logger.error(f"[{request_id}] Database error for DATASET: {e}", exc_info=True)
-                db_conn.rollback()
                 return {
                     "statusCode": 500,
                     "body": json.dumps({"error": "Database error saving dataset metadata."})
                 }
-            finally:
-                db_conn.close()
         
         # Step 3: For MODEL/CODE, rate FIRST before uploading
         logger.info(f"[{request_id}] {category} artifact - rating before upload to save storage costs")
         
         # Create temporary database entry for rating (without S3 info)
-        db_conn = open_db()
         rid = None
         try:
             base_dict = {
@@ -294,23 +288,19 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             }
             
             rid = upsert_resource(
-                db_conn,
+                None,  # conn not used in DynamoDB version
                 category=category,
                 canonical_key=canonical_key,
                 base=base_dict,
                 files=getattr(ctx, 'files', [])
             )
-            db_conn.commit()
             logger.info(f"[{request_id}] Created temporary resource {rid} for rating")
         except Exception as e:
             logger.error(f"[{request_id}] Database error during temporary insert: {e}", exc_info=True)
-            db_conn.rollback()
             return {
                 "statusCode": 500,
                 "body": json.dumps({"error": "Database error during initial save."})
             }
-        finally:
-            db_conn.close()
         
         # Step 4: Evaluate metrics
         try:
@@ -349,7 +339,6 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         logger.info(f"[{request_id}] Rating passed (net={net_score:.3f})! Triggering async upload...")
         
         # Step 6: Update DB with processing status and prepare for async upload
-        db_conn = open_db()
         try:
             zip_key = f"downloads/artifact-{rid}.zip"
             
@@ -366,23 +355,19 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             }
             
             upsert_resource(
-                db_conn,
+                None,  # conn not used in DynamoDB version
                 category=category,
                 canonical_key=canonical_key,
                 base=base_dict,
                 files=getattr(ctx, 'files', [])
             )
-            db_conn.commit()
             logger.info(f"[{request_id}] Updated resource {rid} with zip_key and pending status")
         except Exception as e:
             logger.error(f"[{request_id}] Database error updating with zip_key: {e}", exc_info=True)
-            db_conn.rollback()
             return {
                 "statusCode": 500,
                 "body": json.dumps({"error": "Database error preparing for upload."})
             }
-        finally:
-            db_conn.close()
         
         # Step 7: Trigger async upload+ZIP worker Lambda (don't wait)
         try:

@@ -12,7 +12,7 @@ import boto3
 
 # Add src directory to path for database imports
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'src'))
-from db import open_db, upsert_resource, get_resource, delete_resource
+from db import upsert_resource, get_resource_by_id
 
 # Add s3_streaming module from artifactUpload
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'artifactUpload'))
@@ -82,35 +82,27 @@ def lambda_handler(event, context):
             logger.error(f"[{request_id}] Failed to download artifact: {e}", exc_info=True)
             # Update DB to mark upload failed
             try:
-                db_conn = open_db()
-                try:
-                    upsert_resource(
-                        db_conn,
-                        category=category,
-                        canonical_key=canonical_key,
-                        base={
-                            "url": url,
-                            "s3_bucket": s3_bucket,
-                            "s3_prefix": s3_prefix,
-                            "category": category,
-                            "name": name,
-                            "version": version,
-                            "pending_upload": False,
-                            "upload_failed": True,
-                            "upload_error": str(e),
-                            "zip_status": "failed"
-                        },
-                        files=[]
-                    )
-                    db_conn.commit()
-                    logger.info(f"[{request_id}] Updated DB to mark upload failed")
-                except Exception as db_err:
-                    logger.error(f"[{request_id}] Failed to update DB with error status: {db_err}")
-                    db_conn.rollback()
-                finally:
-                    db_conn.close()
-            except Exception as cleanup_err:
-                logger.error(f"[{request_id}] Failed to open DB for error update: {cleanup_err}")
+                upsert_resource(
+                    None,  # conn not used in DynamoDB version
+                    category=category,
+                    canonical_key=canonical_key,
+                    base={
+                        "url": url,
+                        "s3_bucket": s3_bucket,
+                        "s3_prefix": s3_prefix,
+                        "category": category,
+                        "name": name,
+                        "version": version,
+                        "pending_upload": False,
+                        "upload_failed": True,
+                        "upload_error": str(e),
+                        "zip_status": "failed"
+                    },
+                    files=[]
+                )
+                logger.info(f"[{request_id}] Updated DB to mark upload failed")
+            except Exception as db_err:
+                logger.error(f"[{request_id}] Failed to update DB with error status: {db_err}")
             
             return {
                 "statusCode": 500,
@@ -118,7 +110,6 @@ def lambda_handler(event, context):
             }
         
         # Step 2: Update database with S3 information
-        db_conn = open_db()
         try:
             # Extract download metadata
             content_size_bytes = download_metadata.get("content_size_bytes", 0)
@@ -145,29 +136,25 @@ def lambda_handler(event, context):
             }
             
             # Get existing files metadata from DB (set during rating)
-            existing_resource = get_resource(resource_id)
+            existing_resource = get_resource_by_id(resource_id)
             files_metadata = existing_resource.get('files', []) if existing_resource else []
             
             upsert_resource(
-                db_conn,
+                None,  # conn not used in DynamoDB version
                 category=category,
                 canonical_key=canonical_key,
                 base=base_dict,
                 files=files_metadata
             )
-            db_conn.commit()
             logger.info(f"[{request_id}] Updated resource {resource_id} with S3 information")
         except Exception as e:
             logger.error(f"[{request_id}] Database error updating S3 info: {e}", exc_info=True)
-            db_conn.rollback()
             # Clean up S3 since we couldn't save the reference
             cleanup_s3_artifact(s3_bucket, s3_prefix, uploaded_keys)
             return {
                 "statusCode": 500,
                 "body": json.dumps({"error": "Database error saving S3 metadata."})
             }
-        finally:
-            db_conn.close()
         
         # Step 3: Trigger ZIP creation Lambda asynchronously
         try:
