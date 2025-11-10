@@ -4,11 +4,16 @@ Shared between Upload Lambda and Upload Worker Lambda.
 """
 
 import logging
+import os
+import sys
 from typing import Any, Dict
 from urllib.parse import urlparse
 import boto3
 
-# These imports will be available from the artifactUpload directory
+# Add path for s3_streaming imports
+current_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, current_dir)
+
 from s3_streaming import (
     download_huggingface_to_s3_streaming,
     download_github_to_s3_streaming,
