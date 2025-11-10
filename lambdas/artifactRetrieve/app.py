@@ -51,9 +51,13 @@ def create_zip_and_get_presigned_url(s3_bucket: str, s3_prefix: str, artifact_id
             s3_client.head_object(Bucket=s3_bucket, Key=zip_key)
             logger.info("[%s] ZIP already exists at s3://%s/%s, using existing file", 
                        request_id, s3_bucket, zip_key)
-        except s3_client.exceptions.NoSuchKey:
-            # ZIP doesn't exist, need to create it
-            logger.info("[%s] Creating new ZIP file", request_id)
+        except Exception as e:
+            # ZIP doesn't exist (404) or other error, need to create it
+            if hasattr(e, 'response') and e.response.get('Error', {}).get('Code') == '404':
+                logger.info("[%s] ZIP not found, creating new ZIP file", request_id)
+            else:
+                logger.warning("[%s] Error checking for existing ZIP: %s, will create new one", 
+                             request_id, str(e))
             
             # List all objects under the prefix
             logger.info("[%s] Listing objects in s3://%s/%s", request_id, s3_bucket, s3_prefix)
