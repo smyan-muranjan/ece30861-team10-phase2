@@ -124,7 +124,7 @@ Resources:
               Action:
                 - lambda:InvokeFunction
               Resource:
-                - !GetAtt ArtifactZipFunction.Arn
+                - !GetAtt ArtifactUploadWorkerFunction.Arn
       Events:
         UploadArtifact:
           Type: Api
@@ -132,6 +132,45 @@ Resources:
             RestApiId: !Ref ApiGateway
             Path: /artifact/{artifact_type}
             Method: POST
+
+  # Artifact Upload Worker Function (async, no API Gateway trigger)
+  # Handles S3 upload and ZIP creation trigger after rating completes
+  ArtifactUploadWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ArtifactUploadWorkerFunction'
+      CodeUri: .
+      Handler: lambdas.artifactUploadWorker.app.lambda_handler
+      Runtime: python3.12
+      Timeout: 600  # 10 minutes for large uploads
+      MemorySize: 2048
+      EphemeralStorage:
+        Size: 10240  # 10 GB ephemeral /tmp storage for large HF models
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          LOG_LEVEL: !Ref LogLevel
+          AWS_STACK_NAME: !Ref AWS::StackName  # For constructing ZIP Lambda name
+      Policies:
+        - S3FullAccessPolicy:
+            BucketName: !Ref ModelRegistryBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArtifactMetadataTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:Scan
+              Resource:
+                - !GetAtt ArtifactMetadataTable.Arn
+                - !Sub '${ArtifactMetadataTable.Arn}/index/*'
+        - Statement:
+            - Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource:
+                - !GetAtt ArtifactZipFunction.Arn
 
   # Artifact Download Function
   ArtifactDownloadFunction:
