@@ -10,12 +10,12 @@ import logging
 import traceback
 import boto3
 
-# Add parent to path for shared_utils import
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from shared_utils import open_db, upsert_resource, get_resource, delete_resource
+# Add src directory to path for database imports
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'src'))
+from db import open_db, upsert_resource, get_resource, delete_resource
 
-# Add s3_streaming module
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'artifactUpload'))
+# Add s3_streaming module from artifactUpload
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'artifactUpload'))
 from s3_streaming import download_to_s3_streaming
 
 logger = logging.getLogger()
