@@ -14,9 +14,9 @@ import boto3
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'src'))
 from db import upsert_resource, get_resource_by_id
 
-# Add s3_streaming module from artifactUpload
+# Import download function from shared helper in artifactUpload directory
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'artifactUpload'))
-from s3_streaming import download_to_s3_streaming
+from download_helper import download_to_s3_streaming
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)

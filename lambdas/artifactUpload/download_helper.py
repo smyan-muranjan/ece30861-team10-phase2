@@ -1,0 +1,98 @@
+"""
+Helper function for downloading artifacts to S3.
+Shared between Upload Lambda and Upload Worker Lambda.
+"""
+
+import logging
+from typing import Any, Dict
+from urllib.parse import urlparse
+import boto3
+
+# These imports will be available from the artifactUpload directory
+from s3_streaming import (
+    download_huggingface_to_s3_streaming,
+    download_github_to_s3_streaming,
+    S3StreamUploader
+)
+
+logger = logging.getLogger()
+
+
+def download_to_s3_streaming(url: str, s3_bucket: str, s3_prefix: str) -> Dict[str, Any]:
+    """
+    Stream files directly to S3 without zipping.
+    Files are stored in their original structure under the s3_prefix.
+    
+    Args:
+        url: Source URL (GitHub or HuggingFace)
+        s3_bucket: Target S3 bucket
+        s3_prefix: S3 prefix where files will be stored (e.g., "model/bert-base/hf")
+    
+    Returns:
+        Dict with download metadata
+    """
+    logger.info("Starting streaming download for URL: %s", url)
+    
+    parsed_url = urlparse(url)
+    is_github = "github.com" in parsed_url.netloc
+    is_huggingface = "huggingface.co" in parsed_url.netloc
+    
+    artifact_name = url.split("/")[-1].replace(".git", "")
+    
+    try:
+        if is_huggingface:
+            # Extract repo_id from URL
+            repo_id = "/".join(urlparse(url).path.strip("/").split("/")[-2:])
+            logger.info(f"Streaming HuggingFace repo {repo_id} directly to S3...")
+            
+            result = download_huggingface_to_s3_streaming(
+                repo_id=repo_id,
+                s3_bucket=s3_bucket,
+                s3_prefix=s3_prefix
+            )
+            
+            uploaded_keys = result["uploaded_keys"]
+            content_size = result["total_size_bytes"]
+            
+        elif is_github:
+            logger.info(f"Streaming GitHub repo directly to S3...")
+            
+            result = download_github_to_s3_streaming(
+                url=url,
+                s3_bucket=s3_bucket,
+                s3_prefix=s3_prefix
+            )
+            
+            uploaded_keys = result["uploaded_keys"]
+            content_size = result["total_size_bytes"]
+            
+        else:
+            # Direct URL download
+            logger.info(f"Streaming direct URL to S3...")
+            uploader = S3StreamUploader(s3_bucket)
+            s3_key_full = f"{s3_prefix}/{artifact_name}"
+            
+            uploader.stream_url_to_s3(url, s3_key_full)
+            uploaded_keys = [s3_key_full]
+            
+            # Get file size from S3
+            s3_client = boto3.client('s3')
+            head = s3_client.head_object(Bucket=s3_bucket, Key=s3_key_full)
+            content_size = head['ContentLength']
+        
+        logger.info(f"Successfully streamed {len(uploaded_keys)} files to S3 ({content_size} bytes total)")
+        
+        return {
+            "artifact_name": artifact_name,
+            "content_size_bytes": content_size,
+            "s3_bucket": s3_bucket,
+            "s3_prefix": s3_prefix,
+            "is_github": is_github,
+            "is_huggingface": is_huggingface,
+            "file_count": len(uploaded_keys),
+            "uploaded_keys": uploaded_keys
+        }
+        
+    except Exception as e:
+        logger.error(f"Streaming download failed: {e}", exc_info=True)
+        raise Exception(f"Failed to stream files to S3: {str(e)}")
