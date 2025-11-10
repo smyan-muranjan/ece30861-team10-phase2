@@ -193,12 +193,22 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # Extract metadata from resource (now flattened)
         name = resource.get('name', 'unknown')
         url = resource.get('url', '')
-        s3_prefix = resource.get('s3_prefix', '')
-        s3_bucket = resource.get('s3_bucket', S3_BUCKET_NAME)
+        s3_prefix = resource.get('s3_prefix')
+        s3_bucket = resource.get('s3_bucket')
+        
+        # Fallback to environment variable if not in resource
+        if not s3_bucket:
+            s3_bucket = S3_BUCKET_NAME
+        
+        # Log what we retrieved from DynamoDB
+        logger.info("[%s] Retrieved from DB: s3_bucket=%s, s3_prefix=%s", request_id, s3_bucket, s3_prefix)
+        logger.info("[%s] S3_BUCKET_NAME env var: %s", request_id, S3_BUCKET_NAME)
+        logger.info("[%s] Full resource data: %s", request_id, {k: v for k, v in resource.items() if k in ['s3_bucket', 's3_prefix', 'category', 'name']})
         
         # Generate download URL by creating a ZIP and getting pre-signed URL
         download_url = None
         if s3_prefix and s3_bucket:
+            logger.info("[%s] Attempting to create ZIP for s3://%s/%s", request_id, s3_bucket, s3_prefix)
             try:
                 download_url = create_zip_and_get_presigned_url(
                     s3_bucket=s3_bucket,
@@ -206,11 +216,16 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                     artifact_id=artifact_id,
                     request_id=request_id
                 )
+                logger.info("[%s] Successfully created download URL", request_id)
             except Exception as e:
-                logger.error("[%s] Failed to create download URL: %s", request_id, e)
+                logger.error("[%s] Failed to create download URL: %s", request_id, e, exc_info=True)
                 download_url = None
+        else:
+            logger.warning("[%s] Missing s3_prefix (%s) or s3_bucket (%s) - cannot create download URL", 
+                          request_id, s3_prefix, s3_bucket)
         
-        logger.info("[%s] Successfully retrieved artifact: name=%s, id=%s", request_id, name, artifact_id)
+        logger.info("[%s] Successfully retrieved artifact: name=%s, id=%s, download_url=%s", 
+                   request_id, name, artifact_id, "present" if download_url else "missing")
         
         # Build response according to Artifact schema
         response_body = {
