@@ -100,6 +100,7 @@ Resources:
           DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
           LOG_LEVEL: !Ref LogLevel
           GITHUB_TOKEN: !Sub "{{resolve:secretsmanager:ece461/github-token:SecretString}}"
+          AWS_STACK_NAME: !Ref AWS::StackName  # For constructing ZIP Lambda name
       Policies:
         - S3FullAccessPolicy:
             BucketName: !Ref ModelRegistryBucket
@@ -118,6 +119,12 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ece461/github-token*"
+        - Statement:
+            - Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource:
+                - !GetAtt ArtifactZipFunction.Arn
       Events:
         UploadArtifact:
           Type: Api
@@ -247,6 +254,27 @@ Resources:
             RestApiId: !Ref ApiGateway
             Path: /artifacts/{artifact_type}/{id}
             Method: GET
+
+  # Artifact ZIP Creation Function (async, no API Gateway trigger)
+  ArtifactZipFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ArtifactZipFunction'
+      CodeUri: .
+      Handler: lambdas.artifactZip.app.lambda_handler
+      Runtime: python3.12
+      Timeout: 900  # 15 minutes
+      MemorySize: 2048
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: !Ref ModelRegistryBucket
+          DYNAMODB_TABLE_NAME: !Ref ArtifactMetadataTable
+          LOG_LEVEL: !Ref LogLevel
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref ModelRegistryBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArtifactMetadataTable
 
 Outputs:
   ApiEndpoint:

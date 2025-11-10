@@ -146,6 +146,12 @@ def upsert_resource(
         if 'uploaded_keys' in base:
             item['uploaded_keys'] = base['uploaded_keys']
         
+        # ZIP tracking fields for async ZIP creation
+        if 'zip_key' in base:
+            item['zip_key'] = base['zip_key']  # S3 key for the ZIP file (e.g., "downloads/artifact-1.zip")
+        if 'zip_status' in base:
+            item['zip_status'] = base['zip_status']  # "pending" | "ready" | "failed"
+        
         # Store aux metadata if present (truly auxiliary data)
         if 'aux' in base:
             item['aux'] = python_to_dynamodb(base['aux'])

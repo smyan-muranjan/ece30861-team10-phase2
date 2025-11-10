@@ -10,6 +10,9 @@ from urllib.parse import urlparse
 
 import boto3
 
+# Initialize Lambda client for invoking ZIP creation Lambda
+lambda_client = boto3.client('lambda')
+
 os.environ["HF_HOME"] = "/tmp/huggingface"
 os.environ["HF_HUB_CACHE"] = "/tmp/huggingface/hub"
 os.environ["TRANSFORMERS_CACHE"] = "/tmp/huggingface/transformers"
@@ -192,6 +195,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 is_huggingface = download_metadata.get("is_huggingface", False)
                 uploaded_keys = download_metadata.get("uploaded_keys", [])
                 
+                # Prepare ZIP tracking fields
+                zip_key = f"downloads/artifact-{canonical_key.replace('::', '-')}.zip"
+                
                 base_dict = {
                     "url": url,
                     "s3_bucket": S3_BUCKET_NAME,
@@ -203,7 +209,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                     "file_count": file_count,
                     "is_github": is_github,
                     "is_huggingface": is_huggingface,
-                    "uploaded_keys": uploaded_keys  # Keep as array for S3 cleanup
+                    "uploaded_keys": uploaded_keys,  # Keep as array for S3 cleanup
+                    "zip_key": zip_key,
+                    "zip_status": "pending"  # ZIP will be created asynchronously
                 }
                 
                 rid = upsert_resource(
@@ -217,17 +225,47 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 
                 logger.info(f"[{request_id}] Stored DATASET metadata with resource_id={rid}")
                 
+                # Trigger ZIP creation Lambda asynchronously
+                try:
+                    zip_lambda_name = os.environ.get('ZIP_LAMBDA_NAME', f"{os.environ.get('AWS_STACK_NAME', 'ece461-pr-32')}-ArtifactZipFunction")
+                    logger.info(f"[{request_id}] Triggering ZIP creation Lambda: {zip_lambda_name}")
+                    
+                    lambda_client.invoke(
+                        FunctionName=zip_lambda_name,
+                        InvocationType='Event',  # Asynchronous invocation
+                        Payload=json.dumps({
+                            'resource_id': rid,
+                            's3_bucket': S3_BUCKET_NAME,
+                            's3_prefix': s3_prefix,
+                            'zip_key': zip_key
+                        })
+                    )
+                    logger.info(f"[{request_id}] ZIP Lambda invoked successfully")
+                except Exception as e:
+                    logger.error(f"[{request_id}] Failed to invoke ZIP Lambda: {e}", exc_info=True)
+                    # Don't fail the upload if ZIP creation trigger fails
+                
+                # Generate pre-signed URL for download (even though ZIP may not exist yet)
+                s3_client = boto3.client('s3')
+                download_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET_NAME, 'Key': zip_key},
+                    ExpiresIn=3600  # 1 hour
+                )
+                
                 elapsed = time.time() - start_time
                 return {
                     "statusCode": 201,
                     "body": json.dumps({
-                        "message": "Dataset uploaded successfully (no rating applied)",
-                        "resource_id": rid,
-                        "canonical_key": canonical_key,
-                        "s3_prefix": s3_prefix,
-                        "content_size_bytes": content_size_bytes,
-                        "file_count": file_count,
-                        "elapsed_time_seconds": round(elapsed, 2)
+                        "metadata": {
+                            "name": name,
+                            "id": str(rid),
+                            "type": category.lower()
+                        },
+                        "data": {
+                            "url": url,
+                            "download_url": download_url
+                        }
                     })
                 }
             except Exception as e:
@@ -336,6 +374,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             is_huggingface = download_metadata.get("is_huggingface", False)
             uploaded_keys = download_metadata.get("uploaded_keys", [])
             
+            # Prepare ZIP tracking fields
+            zip_key = f"downloads/artifact-{rid}.zip"
+            
             base_dict = {
                 "url": url,
                 "s3_bucket": S3_BUCKET_NAME,
@@ -348,7 +389,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "is_github": is_github,
                 "is_huggingface": is_huggingface,
                 "uploaded_keys": uploaded_keys,  # Keep as array for S3 cleanup
-                "pending_upload": False  # Upload complete
+                "pending_upload": False,  # Upload complete
+                "zip_key": zip_key,
+                "zip_status": "pending"  # ZIP will be created asynchronously
             }
             
             upsert_resource(
@@ -360,6 +403,27 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             )
             db_conn.commit()
             logger.info(f"[{request_id}] Updated resource {rid} with S3 information")
+            
+            # Trigger ZIP creation Lambda asynchronously
+            try:
+                zip_lambda_name = os.environ.get('ZIP_LAMBDA_NAME', f"{os.environ.get('AWS_STACK_NAME', 'ece461-pr-32')}-ArtifactZipFunction")
+                logger.info(f"[{request_id}] Triggering ZIP creation Lambda: {zip_lambda_name}")
+                
+                lambda_client.invoke(
+                    FunctionName=zip_lambda_name,
+                    InvocationType='Event',  # Asynchronous invocation
+                    Payload=json.dumps({
+                        'resource_id': rid,
+                        's3_bucket': S3_BUCKET_NAME,
+                        's3_prefix': s3_prefix,
+                        'zip_key': zip_key
+                    })
+                )
+                logger.info(f"[{request_id}] ZIP Lambda invoked successfully")
+            except Exception as e:
+                logger.error(f"[{request_id}] Failed to invoke ZIP Lambda: {e}", exc_info=True)
+                # Don't fail the upload if ZIP creation trigger fails
+                
         except Exception as e:
             logger.error(f"[{request_id}] Database error updating S3 info: {e}", exc_info=True)
             db_conn.rollback()
@@ -372,19 +436,27 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         finally:
             db_conn.close()
         
+        # Generate pre-signed URL for download (even though ZIP may not exist yet)
+        s3_client = boto3.client('s3')
+        download_url = s3_client.generate_presigned_url(
+            'get_object',
+            Params={'Bucket': S3_BUCKET_NAME, 'Key': zip_key},
+            ExpiresIn=3600  # 1 hour
+        )
+        
         elapsed = time.time() - start_time
         return {
             "statusCode": 201,
             "body": json.dumps({
-                "message": "Artifact rated and uploaded successfully",
-                "resource_id": rid,
-                "canonical_key": canonical_key,
-                "s3_prefix": s3_prefix,
-                "net_score": round(net_score, 3),
-                "metrics": {k: round(v, 3) for k, v in scores.items()},
-                "content_size_bytes": content_size_bytes,
-                "file_count": file_count,
-                "elapsed_time_seconds": round(elapsed, 2)
+                "metadata": {
+                    "name": name,
+                    "id": str(rid),
+                    "type": category.lower()
+                },
+                "data": {
+                    "url": url,
+                    "download_url": download_url
+                }
             })
         }
         
