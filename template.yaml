@@ -238,6 +238,8 @@ Resources:
       Policies:
         - DynamoDBReadPolicy:
             TableName: !Ref ArtifactMetadataTable
+        - S3CrudPolicy:
+            BucketName: !Ref ModelRegistryBucket
       Events:
         RetrieveArtifact:
           Type: Api
