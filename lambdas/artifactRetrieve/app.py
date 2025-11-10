@@ -3,23 +3,108 @@ Lambda handler for retrieving artifact metadata and download URL.
 Handles GET /artifacts/{artifact_type}/{id}
 """
 
+import io
 import json
 import logging
 import os
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any, Dict
+
+import boto3
 
 # Add parent directory to path to import src modules
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.db import get_resource_by_id
-from lambdas.shared_utils import get_api_endpoint_from_event
 
 logger = logging.getLogger()
 logger.setLevel(getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
 
 # Environment variables
 S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME")
+
+
+def create_zip_and_get_presigned_url(s3_bucket: str, s3_prefix: str, artifact_id: int, request_id: str) -> str:
+    """
+    List all objects in S3 prefix, stream them into a ZIP file,
+    upload the ZIP to S3, and return a pre-signed URL.
+    
+    Args:
+        s3_bucket: S3 bucket name
+        s3_prefix: S3 prefix where artifact files are stored
+        artifact_id: Resource ID for naming the ZIP file
+        request_id: Request ID for logging
+        
+    Returns:
+        Pre-signed URL for the ZIP file (valid for 1 hour)
+    """
+    s3_client = boto3.client('s3')
+    
+    try:
+        # List all objects under the prefix
+        logger.info("[%s] Listing objects in s3://%s/%s", request_id, s3_bucket, s3_prefix)
+        paginator = s3_client.get_paginator('list_objects_v2')
+        
+        # Create ZIP in memory
+        zip_buffer = io.BytesIO()
+        
+        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+            file_count = 0
+            
+            for page in paginator.paginate(Bucket=s3_bucket, Prefix=s3_prefix):
+                if 'Contents' not in page:
+                    logger.warning("[%s] No files found in s3://%s/%s", request_id, s3_bucket, s3_prefix)
+                    break
+                
+                for obj in page['Contents']:
+                    s3_key = obj['Key']
+                    
+                    # Skip if it's just the prefix itself (directory marker)
+                    if s3_key == s3_prefix or s3_key.endswith('/'):
+                        continue
+                    
+                    # Get the object
+                    logger.debug("[%s] Adding to ZIP: %s", request_id, s3_key)
+                    response = s3_client.get_object(Bucket=s3_bucket, Key=s3_key)
+                    file_content = response['Body'].read()
+                    
+                    # Add to ZIP with relative path (remove prefix)
+                    relative_path = s3_key[len(s3_prefix):].lstrip('/')
+                    zip_file.writestr(relative_path, file_content)
+                    file_count += 1
+            
+            logger.info("[%s] Added %d files to ZIP", request_id, file_count)
+        
+        # Upload ZIP to S3
+        zip_buffer.seek(0)
+        zip_key = f"downloads/artifact-{artifact_id}.zip"
+        
+        logger.info("[%s] Uploading ZIP to s3://%s/%s", request_id, s3_bucket, zip_key)
+        s3_client.put_object(
+            Bucket=s3_bucket,
+            Key=zip_key,
+            Body=zip_buffer.getvalue(),
+            ContentType='application/zip'
+        )
+        
+        # Generate pre-signed URL (valid for 1 hour)
+        presigned_url = s3_client.generate_presigned_url(
+            'get_object',
+            Params={
+                'Bucket': s3_bucket,
+                'Key': zip_key
+            },
+            ExpiresIn=3600
+        )
+        
+        logger.info("[%s] Generated pre-signed URL for ZIP file", request_id)
+        return presigned_url
+        
+    except Exception as e:
+        logger.error("[%s] Error creating ZIP and pre-signed URL: %s", request_id, e, exc_info=True)
+        raise
+
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -111,13 +196,19 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         s3_prefix = resource.get('s3_prefix', '')
         s3_bucket = resource.get('s3_bucket', S3_BUCKET_NAME)
         
-        # Generate download URL
-        # Construct the API endpoint URL from the event context
+        # Generate download URL by creating a ZIP and getting pre-signed URL
+        download_url = None
         if s3_prefix and s3_bucket:
-            api_endpoint = get_api_endpoint_from_event(event)
-            download_url = f"{api_endpoint}/download/{artifact_type}/{artifact_id}"
-        else:
-            download_url = None
+            try:
+                download_url = create_zip_and_get_presigned_url(
+                    s3_bucket=s3_bucket,
+                    s3_prefix=s3_prefix,
+                    artifact_id=artifact_id,
+                    request_id=request_id
+                )
+            except Exception as e:
+                logger.error("[%s] Failed to create download URL: %s", request_id, e)
+                download_url = None
         
         logger.info("[%s] Successfully retrieved artifact: name=%s, id=%s", request_id, name, artifact_id)
         
