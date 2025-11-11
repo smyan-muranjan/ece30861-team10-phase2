@@ -39,7 +39,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         "zip_key": "downloads/artifact-1.zip"
     }
     """
-    request_id = context.request_id
+    request_id = context.aws_request_id if context else "unknown"
     logger.info("[%s] Starting ZIP creation", request_id)
     logger.info("[%s] Event: %s", request_id, event)
     
