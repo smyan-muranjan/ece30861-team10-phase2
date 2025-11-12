@@ -18,6 +18,19 @@ from models import (
     ArtifactAuditEntry
 )
 
+# Add service imports at top of file
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from services.rating_service import rate_artifact, get_artifact_metadata
+from services.download_service import download_artifact_to_s3
+from services.artifact_service import (
+    create_artifact as create_artifact_db,
+    save_rating,
+    check_artifact_exists
+)
+from services.s3_service import generate_presigned_download_url
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -33,21 +46,195 @@ async def create_artifact(
 ):
     """
     Register a new artifact (BASELINE)
-    Upload, rate, and store artifact from URL
-    Returns 201 with artifact info, or 424 if rating disqualifies it
+    
+    Process:
+    1. Extract metadata from URL
+    2. Check if artifact already exists (409)
+    3. For MODEL/CODE: Rate first, reject if < 0.5 (424)
+    4. For DATASET: Skip rating
+    5. Create DB entry
+    6. Schedule background S3 upload/ZIP
+    7. Return 201 with artifact info
+    
+    Returns:
+        201: Success with artifact metadata and download URL
+        400: Invalid URL or missing fields
+        409: Artifact already exists
+        424: Rating below threshold (MODEL/CODE only)
     """
-    # TODO: Validate authentication token
-    # TODO: Rate the artifact synchronously
-    # TODO: Return 424 if any metric < 0.5
-    # TODO: Schedule background task for S3 upload and ZIP creation
-    # TODO: Save to database
-    
-    logger.info(f"Creating artifact type={artifact_type}, url={data.url}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+    try:
+        # Step 1: Extract metadata from URL
+        logger.info(f"Creating artifact type={artifact_type.value}, url={data.url}")
+        
+        category, name, version, ctx = await get_artifact_metadata(data.url)
+        
+        # Validate artifact type matches detected category
+        if artifact_type.value.upper() != category.upper():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Artifact type mismatch: path={artifact_type.value}, detected={category}"
+            )
+        
+        # Step 2: Check if artifact already exists
+        existing_id = await check_artifact_exists(name, version, category)
+        if existing_id:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Artifact already exists with ID {existing_id}"
+            )
+        
+        # Generate S3 paths
+        s3_prefix = f"{category.lower()}/{name}/{version}"
+        
+        # Step 3: Create temporary DB entry for rating
+        artifact_id = await create_artifact_db(
+            url=data.url,
+            category=category,
+            name=name,
+            version=version,
+            s3_prefix=None  # Will be set after upload
+        )
+        
+        # Step 4: Handle DATASET separately (no rating)
+        if category.upper() == "DATASET":
+            logger.info(f"DATASET artifact - skipping rating, scheduling upload")
+            
+            # Generate ZIP key
+            zip_key = f"downloads/artifact-{artifact_id}.zip"
+            
+            # Schedule background upload
+            background_tasks.add_task(
+                upload_dataset_background,
+                artifact_id=artifact_id,
+                url=data.url,
+                s3_prefix=s3_prefix,
+                zip_key=zip_key
+            )
+            
+            # Generate presigned URL (ZIP won't exist yet)
+            download_url = await generate_presigned_download_url(zip_key)
+            
+            return Artifact(
+                metadata=ArtifactMetadata(
+                    name=name,
+                    id=artifact_id,
+                    type=category.lower(),
+                    version=version
+                ),
+                data=ArtifactData(
+                    url=data.url
+                )
+            )
+        
+        # Step 5: For MODEL/CODE - rate BEFORE uploading
+        logger.info(f"{category} artifact - rating before upload")
+        
+        try:
+            scores, net_score, passes_threshold = await rate_artifact(
+                url=data.url,
+                resource_id=artifact_id,
+                category=category
+            )
+        except Exception as e:
+            # Rating failed - delete artifact and return error
+            from services.artifact_service import delete_artifact
+            await delete_artifact(artifact_id)
+            raise HTTPException(
+                status_code=400,
+                detail=f"Failed to rate artifact: {str(e)}"
+            )
+        
+        # Step 6: Check if rating passes threshold
+        if not passes_threshold:
+            # Delete artifact and return 424
+            from services.artifact_service import delete_artifact
+            await delete_artifact(artifact_id)
+            
+            raise HTTPException(
+                status_code=424,
+                detail=f"Artifact rating below threshold (net_score={net_score:.3f}). "
+                      f"All metrics must be >= 0.5"
+            )
+        
+        # Step 7: Save rating to database
+        await save_rating(artifact_id, scores, net_score)
+        logger.info(f"Rating passed (net_score={net_score:.3f}), scheduling upload")
+        
+        # Step 8: Schedule background upload
+        zip_key = f"downloads/artifact-{artifact_id}.zip"
+        
+        background_tasks.add_task(
+            upload_artifact_background,
+            artifact_id=artifact_id,
+            url=data.url,
+            s3_prefix=s3_prefix,
+            zip_key=zip_key
+        )
+        
+        # Step 9: Generate presigned URL and return
+        download_url = await generate_presigned_download_url(zip_key)
+        
+        return Artifact(
+            metadata=ArtifactMetadata(
+                name=name,
+                id=artifact_id,
+                type=category.lower(),
+                version=version
+            ),
+            data=ArtifactData(
+                url=data.url
+            )
+        )
+        
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error creating artifact: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error: {str(e)}"
+        )
+
+
+async def upload_dataset_background(artifact_id: int, url: str, s3_prefix: str, zip_key: str):
+    """
+    Background task to upload dataset to S3
+    (Datasets don't need rating, so upload immediately)
+    """
+    try:
+        logger.info(f"Background upload starting for dataset artifact {artifact_id}")
+        
+        # Download and upload to S3
+        metadata = await download_artifact_to_s3(url, s3_prefix)
+        
+        # Update database with S3 info
+        # TODO: Update artifact with s3_prefix, zip_key
+        
+        logger.info(f"Background upload completed for artifact {artifact_id}")
+        
+    except Exception as e:
+        logger.error(f"Background upload failed for artifact {artifact_id}: {e}", exc_info=True)
+
+
+async def upload_artifact_background(artifact_id: int, url: str, s3_prefix: str, zip_key: str):
+    """
+    Background task to upload MODEL/CODE artifact to S3 after rating passes
+    """
+    try:
+        logger.info(f"Background upload starting for artifact {artifact_id}")
+        
+        # Download and upload to S3
+        metadata = await download_artifact_to_s3(url, s3_prefix)
+        
+        # Update database with S3 info
+        # TODO: Update artifact with s3_prefix, zip_key
+        
+        logger.info(f"Background upload completed for artifact {artifact_id}")
+        
+    except Exception as e:
+        logger.error(f"Background upload failed for artifact {artifact_id}: {e}", exc_info=True)
+
 
 
 @router.get("/artifacts/{artifact_type}/{id}", response_model=Artifact)

@@ -1,0 +1,82 @@
+"""
+Rating Service
+Integrates with existing Phase 1 rating code from src/
+"""
+import sys
+import os
+import logging
+from typing import Dict, Tuple, Any
+
+# Add parent directory to path to import from src/
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
+
+from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
+
+logger = logging.getLogger(__name__)
+
+
+async def rate_artifact(url: str, resource_id: int, category: str) -> Tuple[Dict[str, float], float, bool]:
+    """
+    Rate an artifact using Phase 1 metrics
+    
+    Args:
+        url: URL to the artifact (GitHub or HuggingFace)
+        resource_id: Database resource ID (needed for evaluate_metrics)
+        category: Artifact category (MODEL, DATASET, CODE)
+        
+    Returns:
+        Tuple of (scores_dict, net_score, passes_threshold)
+        
+    Raises:
+        Exception if rating fails
+    """
+    try:
+        # Build context from URL
+        logger.info(f"Building context for URL: {url}")
+        detected_category, ctx = build_context_for_url(url)
+        
+        if category.upper() != detected_category.upper():
+            logger.warning(f"Category mismatch: requested={category}, detected={detected_category}")
+            # Use detected category
+            category = detected_category
+        
+        # Evaluate metrics (this calls Phase 1 metric evaluation)
+        logger.info(f"Evaluating metrics for resource_id={resource_id}, category={category}")
+        scores, net_score, latencies = evaluate_metrics(resource_id, category, ctx)
+        
+        logger.info(f"Rating complete: net_score={net_score:.3f}, scores={scores}")
+        
+        # Check if meets ingestion threshold (>= 0.5 for each metric)
+        passes = check_ingest_threshold(scores, ctx)
+        
+        return scores, net_score, passes
+        
+    except Exception as e:
+        logger.error(f"Failed to rate artifact: {e}", exc_info=True)
+        raise
+
+
+async def get_artifact_metadata(url: str) -> Tuple[str, str, str, Any]:
+    """
+    Extract metadata from artifact URL without full rating
+    
+    Args:
+        url: Artifact URL
+        
+    Returns:
+        Tuple of (category, name, version, context_object)
+    """
+    try:
+        category, ctx = build_context_for_url(url)
+        
+        # Extract name and version
+        name = getattr(ctx, 'hf_id', None) or getattr(ctx, 'name', None) or url.split('/')[-1]
+        version = 'hf' if getattr(ctx, 'hf_id', None) else 'git'
+        
+        logger.info(f"Extracted metadata: category={category}, name={name}, version={version}")
+        
+        return category, name, version, ctx
+        
+    except Exception as e:
+        logger.error(f"Failed to extract metadata from URL: {e}", exc_info=True)
+        raise
