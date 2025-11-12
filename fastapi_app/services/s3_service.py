@@ -20,7 +20,7 @@ def get_s3_client():
     return boto3.client('s3', region_name=S3_REGION)
 
 
-async def generate_presigned_download_url(zip_key: str, expiration: int = 3600) -> str:
+def generate_presigned_download_url(zip_key: str, expiration: int = 3600) -> str:
     """
     Generate a presigned URL for downloading a ZIP file from S3
     

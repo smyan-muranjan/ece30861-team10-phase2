@@ -40,7 +40,12 @@ class EnumerateOffset(str):
 class ArtifactData(BaseModel):
     """Data for creating an artifact"""
     url: str = Field(..., description="Downloadable source URL")
+    download_url: Optional[str] = Field(None, description="Direct download link for stored artifact bundle")
     JSProgram: Optional[str] = Field(None, description="JavaScript program for sensitive models")
+    
+    class Config:
+        # Exclude None fields from response
+        exclude_none = True
 
 
 class ArtifactMetadata(BaseModel):
@@ -48,7 +53,7 @@ class ArtifactMetadata(BaseModel):
     name: str
     id: int
     type: ArtifactType
-    version: Optional[str] = None
+    version: Optional[str] = None  # Internal use only, excluded from API responses
 
 
 class Artifact(BaseModel):

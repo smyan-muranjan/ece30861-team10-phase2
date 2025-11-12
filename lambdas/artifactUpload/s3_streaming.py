@@ -7,6 +7,7 @@ import subprocess
 from urllib.parse import urlparse
 from typing import List, Dict, Any
 import requests
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger()
 
@@ -115,6 +116,11 @@ def download_huggingface_to_s3_streaming(repo_id: str, s3_bucket: str, s3_prefix
     """
     Download HuggingFace repo files directly to S3 with minimal memory usage.
     
+    OPTIMIZATIONS:
+    - Parallel downloads (MAX_WORKERS=8)
+    - Streams directly to S3 without local storage
+    - Progress tracking for large downloads
+    
     Args:
         repo_id: HuggingFace repository ID (e.g., 'google-bert/bert-base-uncased')
         s3_bucket: S3 bucket name
@@ -128,40 +134,80 @@ def download_huggingface_to_s3_streaming(repo_id: str, s3_bucket: str, s3_prefix
     except ImportError:
         raise Exception("huggingface_hub is required for HuggingFace downloads.")
     
+    import time
+    MAX_WORKERS = 8  # Parallel downloads
+    
+    start_time = time.time()
     uploader = S3StreamUploader(s3_bucket)
-    uploaded_keys = []
-    total_size = 0
     
     try:
+        # Step 1: List all files
+        list_start = time.time()
         files = list_repo_files(repo_id=repo_id)
-        logger.info(f"Found {len(files)} files in {repo_id}")
+        list_time = time.time() - list_start
+        logger.info(f"Found {len(files)} files in {repo_id} ({list_time:.2f}s)")
         
-        for file_path in files:
+        # Step 2: Download files in parallel
+        def download_file(file_path: str) -> tuple[str, int]:
+            """Download a single file - used for parallel execution"""
             try:
-                # Get direct download URL
                 file_url = hf_hub_url(repo_id=repo_id, filename=file_path)
                 s3_key = f"{s3_prefix}/{file_path}"
                 
                 # Stream directly to S3
-                logger.info(f"Streaming {file_path} to S3...")
-                result = uploader.stream_url_to_s3(file_url, s3_key)
-                uploaded_keys.append(s3_key)
+                uploader.stream_url_to_s3(file_url, s3_key)
                 
                 # Get file size from S3
                 head = uploader.s3_client.head_object(Bucket=s3_bucket, Key=s3_key)
                 file_size = head['ContentLength']
-                total_size += file_size
                 
-                logger.info(f"Successfully streamed {file_path} ({file_size} bytes) to S3")
-                
+                logger.info(f"Streamed {file_path} ({file_size / 1024 / 1024:.2f} MB) to S3")
+                return (s3_key, file_size)
             except Exception as err:
                 logger.warning(f"Failed to stream file {file_path}: {err}")
-                continue
+                return (None, 0)
+        
+        download_start = time.time()
+        uploaded_keys = []
+        total_size = 0
+        
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            # Submit all download tasks
+            future_to_file = {
+                executor.submit(download_file, file_path): file_path
+                for file_path in files
+            }
+            
+            # Collect results as they complete
+            completed = 0
+            for future in as_completed(future_to_file):
+                file_path = future_to_file[future]
+                try:
+                    s3_key, file_size = future.result()
+                    if s3_key:
+                        uploaded_keys.append(s3_key)
+                        total_size += file_size
+                    
+                    completed += 1
+                    if completed % 10 == 0 or completed == len(files):
+                        logger.info(f"Progress: {completed}/{len(files)} files downloaded")
+                        
+                except Exception as e:
+                    logger.error(f"Failed to download {file_path}: {e}")
+                    continue
+        
+        download_time = time.time() - download_start
+        total_time = time.time() - start_time
+        
+        logger.info(f"Downloaded {len(uploaded_keys)}/{len(files)} files in {download_time:.2f}s "
+                   f"({total_size / 1024 / 1024:.1f} MB total, {total_time:.2f}s overall)")
         
         return {
             "uploaded_keys": uploaded_keys,
             "total_size_bytes": total_size,
-            "file_count": len(uploaded_keys)
+            "file_count": len(uploaded_keys),
+            "download_time_seconds": download_time,
+            "total_time_seconds": total_time
         }
         
     except Exception as e:

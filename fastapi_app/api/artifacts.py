@@ -2,7 +2,7 @@
 Artifacts endpoints (BASELINE)
 Handles CRUD operations, rating, cost, lineage, license checks, etc.
 """
-from fastapi import APIRouter, Header, Query, Path, HTTPException, BackgroundTasks, Response
+from fastapi import APIRouter, Header, Query, Path, HTTPException, Response
 from typing import Optional, List, Dict
 import logging
 import sys
@@ -29,7 +29,6 @@ from services.artifact_service import (
     save_rating,
     check_artifact_exists
 )
-from services.s3_service import generate_presigned_download_url
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -37,24 +36,24 @@ router = APIRouter()
 
 # === BASELINE ENDPOINTS ===
 
-@router.post("/artifact/{artifact_type}", status_code=201, response_model=Artifact)
+@router.post("/artifact/{artifact_type}", status_code=201, response_model=Artifact, response_model_exclude={"metadata": {"version"}}, response_model_exclude_none=True)
 async def create_artifact(
     artifact_type: ArtifactType,
     data: ArtifactData,
-    background_tasks: BackgroundTasks,
     x_authorization: str = Header(None, alias="X-Authorization")
 ):
     """
-    Register a new artifact (BASELINE)
+    Register a new artifact (BASELINE) - Synchronous version
     
     Process:
     1. Extract metadata from URL
     2. Check if artifact already exists (409)
     3. For MODEL/CODE: Rate first, reject if < 0.5 (424)
     4. For DATASET: Skip rating
-    5. Create DB entry
-    6. Schedule background S3 upload/ZIP
-    7. Return 201 with artifact info
+    5. Download artifact to storage
+    6. Create ZIP file
+    7. Save to database
+    8. Return 201 with artifact info and download URL
     
     Returns:
         201: Success with artifact metadata and download URL
@@ -62,6 +61,10 @@ async def create_artifact(
         409: Artifact already exists
         424: Rating below threshold (MODEL/CODE only)
     """
+    from services.zip_service import create_zip_from_storage
+    from services import storage_adapter
+    from database import get_db
+    
     try:
         # Step 1: Extract metadata from URL
         logger.info(f"Creating artifact type={artifact_type.value}, url={data.url}")
@@ -83,7 +86,7 @@ async def create_artifact(
                 detail=f"Artifact already exists with ID {existing_id}"
             )
         
-        # Generate S3 paths
+        # Generate storage paths
         s3_prefix = f"{category.lower()}/{name}/{version}"
         
         # Step 3: Create temporary DB entry for rating
@@ -95,84 +98,71 @@ async def create_artifact(
             s3_prefix=None  # Will be set after upload
         )
         
-        # Step 4: Handle DATASET separately (no rating)
-        if category.upper() == "DATASET":
-            logger.info(f"DATASET artifact - skipping rating, scheduling upload")
-            
-            # Generate ZIP key
-            zip_key = f"downloads/artifact-{artifact_id}.zip"
-            
-            # Schedule background upload
-            background_tasks.add_task(
-                upload_dataset_background,
-                artifact_id=artifact_id,
-                url=data.url,
-                s3_prefix=s3_prefix,
-                zip_key=zip_key
-            )
-            
-            # Generate presigned URL (ZIP won't exist yet)
-            download_url = await generate_presigned_download_url(zip_key)
-            
-            return Artifact(
-                metadata=ArtifactMetadata(
-                    name=name,
-                    id=artifact_id,
-                    type=category.lower(),
-                    version=version
-                ),
-                data=ArtifactData(
-                    url=data.url
-                )
-            )
-        
-        # Step 5: For MODEL/CODE - rate BEFORE uploading
-        logger.info(f"{category} artifact - rating before upload")
-        
-        try:
-            scores, net_score, passes_threshold = await rate_artifact(
-                url=data.url,
-                resource_id=artifact_id,
-                category=category
-            )
-        except Exception as e:
-            # Rating failed - delete artifact and return error
-            from services.artifact_service import delete_artifact
-            await delete_artifact(artifact_id)
-            raise HTTPException(
-                status_code=400,
-                detail=f"Failed to rate artifact: {str(e)}"
-            )
-        
-        # Step 6: Check if rating passes threshold
-        if not passes_threshold:
-            # Delete artifact and return 424
-            from services.artifact_service import delete_artifact
-            await delete_artifact(artifact_id)
-            
-            raise HTTPException(
-                status_code=424,
-                detail=f"Artifact rating below threshold (net_score={net_score:.3f}). "
-                      f"All metrics must be >= 0.5"
-            )
-        
-        # Step 7: Save rating to database
-        await save_rating(artifact_id, scores, net_score)
-        logger.info(f"Rating passed (net_score={net_score:.3f}), scheduling upload")
-        
-        # Step 8: Schedule background upload
         zip_key = f"downloads/artifact-{artifact_id}.zip"
         
-        background_tasks.add_task(
-            upload_artifact_background,
-            artifact_id=artifact_id,
-            url=data.url,
-            s3_prefix=s3_prefix,
-            zip_key=zip_key
-        )
+        # Step 4: For MODEL/CODE - rate BEFORE uploading
+        if category.upper() != "DATASET":
+            logger.info(f"{category} artifact - rating before upload")
+            
+            try:
+                # Pass the context to avoid rebuilding it
+                scores, net_score, passes_threshold = await rate_artifact(
+                    url=data.url,
+                    resource_id=artifact_id,
+                    category=category,
+                    ctx=ctx  # Reuse context from metadata extraction
+                )
+            except Exception as e:
+                # Rating failed - delete artifact and return error
+                from services.artifact_service import delete_artifact
+                await delete_artifact(artifact_id)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Failed to rate artifact: {str(e)}"
+                )
+            
+            # Check if rating passes threshold
+            if not passes_threshold:
+                # Delete artifact and return 424
+                from services.artifact_service import delete_artifact
+                await delete_artifact(artifact_id)
+                
+                raise HTTPException(
+                    status_code=424,
+                    detail=f"Artifact rating below threshold (net_score={net_score:.3f}). "
+                          f"All metrics must be >= 0.5"
+                )
+            
+            # Save rating to database
+            await save_rating(artifact_id, scores, net_score)
+            logger.info(f"Rating passed (net_score={net_score:.3f}), proceeding with upload")
+        else:
+            logger.info(f"DATASET artifact - skipping rating")
         
-        # Step 9: Generate presigned URL and return
-        download_url = await generate_presigned_download_url(zip_key)
+        # Step 5: Download artifact to storage (S3 or local)
+        logger.info(f"Downloading artifact to storage: {s3_prefix}")
+        metadata = await download_artifact_to_s3(data.url, s3_prefix)
+        logger.info(f"Downloaded {metadata.get('file_count', 0)} files to storage")
+        
+        # Step 6: Create ZIP from uploaded files
+        logger.info(f"Creating ZIP file: {zip_key}")
+        zip_result = await create_zip_from_storage(s3_prefix, zip_key)
+        logger.info(f"Created ZIP with {zip_result['file_count']} files, "
+                   f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB")
+        
+        # Step 7: Update database with storage info
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE artifacts 
+                SET s3_prefix = ?, zip_key = ?
+                WHERE id = ?
+            """, (s3_prefix, zip_key, artifact_id))
+            conn.commit()
+        
+        # Step 8: Generate download URL and return
+        download_url = storage_adapter.generate_download_url(zip_key)
+        logger.info(f"Artifact {artifact_id} created successfully with download URL")
         
         return Artifact(
             metadata=ArtifactMetadata(
@@ -182,7 +172,8 @@ async def create_artifact(
                 version=version
             ),
             data=ArtifactData(
-                url=data.url
+                url=data.url,
+                download_url=download_url
             )
         )
         
@@ -197,99 +188,7 @@ async def create_artifact(
         )
 
 
-async def upload_dataset_background(artifact_id: int, url: str, s3_prefix: str, zip_key: str):
-    """
-    Background task to upload dataset to S3
-    (Datasets don't need rating, so upload immediately)
-    """
-    from ..services.zip_service import create_zip_from_s3
-    from ..database import get_db
-    
-    try:
-        logger.info(f"Background upload starting for dataset artifact {artifact_id}")
-        
-        # Step 1: Download and upload to S3
-        metadata = await download_artifact_to_s3(url, s3_prefix)
-        logger.info(f"Downloaded {metadata.get('file_count', 0)} files to S3")
-        
-        # Step 2: Create ZIP from uploaded files
-        zip_result = await create_zip_from_s3(s3_prefix, zip_key)
-        logger.info(f"Created ZIP with {zip_result['file_count']} files, "
-                   f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB")
-        
-        # Step 3: Update database with S3 info
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                UPDATE artifacts 
-                SET s3_prefix = ?, zip_key = ?
-                WHERE id = ?
-            """, (s3_prefix, zip_key, artifact_id))
-            conn.commit()
-        
-        logger.info(f"Background upload completed for artifact {artifact_id}")
-        
-    except Exception as e:
-        logger.error(f"Background upload failed for artifact {artifact_id}: {e}", exc_info=True)
-        # Mark artifact as failed in database
-        try:
-            with get_db() as conn:
-                cursor = conn.cursor()
-                cursor.execute("""
-                    UPDATE artifacts SET s3_prefix = NULL, zip_key = NULL WHERE id = ?
-                """, (artifact_id,))
-                conn.commit()
-        except:
-            pass
-
-
-async def upload_artifact_background(artifact_id: int, url: str, s3_prefix: str, zip_key: str):
-    """
-    Background task to upload MODEL/CODE artifact to S3 after rating passes
-    """
-    from ..services.zip_service import create_zip_from_s3
-    from ..database import get_db
-    
-    try:
-        logger.info(f"Background upload starting for artifact {artifact_id}")
-        
-        # Step 1: Download and upload to S3
-        metadata = await download_artifact_to_s3(url, s3_prefix)
-        logger.info(f"Downloaded {metadata.get('file_count', 0)} files to S3")
-        
-        # Step 2: Create ZIP from uploaded files
-        zip_result = await create_zip_from_s3(s3_prefix, zip_key)
-        logger.info(f"Created ZIP with {zip_result['file_count']} files, "
-                   f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB")
-        
-        # Step 3: Update database with S3 info
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                UPDATE artifacts 
-                SET s3_prefix = ?, zip_key = ?
-                WHERE id = ?
-            """, (s3_prefix, zip_key, artifact_id))
-            conn.commit()
-        
-        logger.info(f"Background upload completed for artifact {artifact_id}")
-        
-    except Exception as e:
-        logger.error(f"Background upload failed for artifact {artifact_id}: {e}", exc_info=True)
-        # Mark artifact as failed in database
-        try:
-            with get_db() as conn:
-                cursor = conn.cursor()
-                cursor.execute("""
-                    UPDATE artifacts SET s3_prefix = NULL, zip_key = NULL WHERE id = ?
-                """, (artifact_id,))
-                conn.commit()
-        except:
-            pass
-
-
-
-@router.get("/artifacts/{artifact_type}/{id}", response_model=Artifact)
+@router.get("/artifacts/{artifact_type}/{id}", response_model=Artifact, response_model_exclude={"metadata": {"version"}}, response_model_exclude_none=True)
 async def get_artifact(
     artifact_type: ArtifactType,
     id: int = Path(..., alias="id"),
@@ -610,15 +509,75 @@ async def reset_registry(
 ):
     """
     Reset registry to default state (BASELINE)
-    Clears all artifacts, keeps default admin user
+    Clears all artifacts, database, and storage (S3 or local)
     """
     # TODO: Validate authentication (must be admin)
-    # TODO: Clear database
-    # TODO: Clear S3 bucket
     
     from database import reset_db
+    from services import storage_adapter
+    import os
+    import shutil
     
-    logger.info("Resetting registry")
+    logger.info("Resetting registry (database + storage)")
+    
+    # Step 1: Clear database
     reset_db()
+    logger.info("✅ Database reset complete")
     
+    # Step 2: Clear storage (S3 or local)
+    try:
+        if storage_adapter.USE_LOCAL_STORAGE:
+            # Local storage mode - delete contents
+            local_storage_dir = os.environ.get("LOCAL_STORAGE_DIR", "./local_storage")
+            
+            if os.path.exists(local_storage_dir):
+                # Delete all subdirectories and files in local storage
+                for item in os.listdir(local_storage_dir):
+                    item_path = os.path.join(local_storage_dir, item)
+                    try:
+                        if os.path.isfile(item_path) or os.path.islink(item_path):
+                            os.unlink(item_path)
+                        elif os.path.isdir(item_path):
+                            shutil.rmtree(item_path)
+                    except Exception as e:
+                        logger.warning(f"Failed to delete {item_path}: {e}")
+                
+                logger.info(f"✅ Local storage cleared: {local_storage_dir}")
+            else:
+                logger.info(f"Local storage directory does not exist: {local_storage_dir}")
+        else:
+            # S3 mode - delete all objects
+            import boto3
+            from botocore.exceptions import ClientError
+            
+            bucket_name = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
+            s3_client = boto3.client('s3')
+            
+            try:
+                # List and delete all objects
+                paginator = s3_client.get_paginator('list_objects_v2')
+                pages = paginator.paginate(Bucket=bucket_name)
+                
+                delete_count = 0
+                for page in pages:
+                    if 'Contents' in page:
+                        objects = [{'Key': obj['Key']} for obj in page['Contents']]
+                        if objects:
+                            s3_client.delete_objects(
+                                Bucket=bucket_name,
+                                Delete={'Objects': objects}
+                            )
+                            delete_count += len(objects)
+                
+                logger.info(f"✅ S3 storage cleared: {delete_count} objects deleted from {bucket_name}")
+            except ClientError as e:
+                logger.error(f"Failed to clear S3 bucket: {e}")
+                # Don't fail the reset if S3 cleanup fails
+    
+    except Exception as e:
+        logger.error(f"Error during storage cleanup: {e}", exc_info=True)
+        # Don't fail the reset if storage cleanup fails
+    
+    logger.info("✅ Registry reset complete")
     return {"message": "Registry reset to default state"}
+

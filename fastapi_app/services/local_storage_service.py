@@ -163,29 +163,23 @@ def calculate_prefix_size(prefix: str) -> int:
 
 def generate_download_url(key: str, expiration: int = 3600) -> str:
     """
-    Generate a download URL for a file
-    
-    For local storage, this returns a file:// URL
-    In production with S3, this would be a presigned URL
+    Generate an absolute path for local downloads.
     
     Args:
-        key: Storage key
-        expiration: Not used for local storage (included for API compatibility)
+        key: Storage key (relative path)
+        expiration: Ignored for local storage (no expiration)
         
     Returns:
-        File URL
+        Absolute file path to the local file
+        
+    Note: Does NOT check if file exists - allows generating URLs for files
+          that will be created in the background
     """
-    local_path = _get_local_path(key)
+    file_path = os.path.join(LOCAL_STORAGE_DIR, key)
+    absolute_path = os.path.abspath(file_path)
     
-    if not os.path.exists(local_path):
-        raise FileNotFoundError(f"File not found: {key}")
-    
-    # Return absolute file path as URL
-    abs_path = os.path.abspath(local_path)
-    file_url = f"file://{abs_path}"
-    
-    logger.info(f"Generated local download URL: {file_url}")
-    return file_url
+    # Return absolute path for local development
+    return absolute_path
 
 
 def file_exists(key: str) -> bool:

@@ -17,7 +17,7 @@ from src.core import build_context_for_url, check_ingest_threshold, evaluate_met
 logger = logging.getLogger(__name__)
 
 
-async def rate_artifact(url: str, resource_id: int, category: str) -> Tuple[Dict[str, float], float, bool]:
+async def rate_artifact(url: str, resource_id: int, category: str, ctx: Any = None) -> Tuple[Dict[str, float], float, bool]:
     """
     Rate an artifact using Phase 1 metrics
     
@@ -25,6 +25,7 @@ async def rate_artifact(url: str, resource_id: int, category: str) -> Tuple[Dict
         url: URL to the artifact (GitHub or HuggingFace)
         resource_id: Database resource ID (needed for evaluate_metrics)
         category: Artifact category (MODEL, DATASET, CODE)
+        ctx: Optional pre-built context (if None, will build from URL)
         
     Returns:
         Tuple of (scores_dict, net_score, passes_threshold)
@@ -33,14 +34,17 @@ async def rate_artifact(url: str, resource_id: int, category: str) -> Tuple[Dict
         Exception if rating fails
     """
     try:
-        # Build context from URL
-        logger.info(f"Building context for URL: {url}")
-        detected_category, ctx = build_context_for_url(url)
-        
-        if category.upper() != detected_category.upper():
-            logger.warning(f"Category mismatch: requested={category}, detected={detected_category}")
-            # Use detected category
-            category = detected_category
+        # Build context from URL if not provided
+        if ctx is None:
+            logger.info(f"Building context for URL: {url}")
+            detected_category, ctx = build_context_for_url(url)
+            
+            if category.upper() != detected_category.upper():
+                logger.warning(f"Category mismatch: requested={category}, detected={detected_category}")
+                # Use detected category
+                category = detected_category
+        else:
+            logger.info(f"Using pre-built context for rating")
         
         # Evaluate metrics (this calls Phase 1 metric evaluation)
         logger.info(f"Evaluating metrics for resource_id={resource_id}, category={category}")
@@ -72,8 +76,17 @@ async def get_artifact_metadata(url: str) -> Tuple[str, str, str, Any]:
         category, ctx = build_context_for_url(url)
         
         # Extract name and version
-        name = getattr(ctx, 'hf_id', None) or getattr(ctx, 'name', None) or url.split('/')[-1]
-        version = 'hf' if getattr(ctx, 'hf_id', None) else 'git'
+        # For HuggingFace URLs, hf_id is like "google-bert/bert-base-uncased"
+        # We want just the model name: "bert-base-uncased"
+        hf_id = getattr(ctx, 'hf_id', None)
+        if hf_id:
+            # Extract just the repo name (part after the slash)
+            hf_id_str = str(hf_id)
+            name = hf_id_str.split('/')[-1]
+        else:
+            name = getattr(ctx, 'name', None) or url.split('/')[-1]
+        
+        version = 'hf' if hf_id else 'git'
         
         logger.info(f"Extracted metadata: category={category}, name={name}, version={version}")
         
