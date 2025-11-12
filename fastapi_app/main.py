@@ -8,6 +8,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 import os
 import logging
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 from api import health, artifacts, authentication, tracks
 from database import init_db
@@ -18,6 +22,12 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+# Log storage mode
+USE_LOCAL_STORAGE = os.environ.get("USE_LOCAL_STORAGE", "false").lower() == "true"
+storage_mode = "LOCAL STORAGE" if USE_LOCAL_STORAGE else "S3"
+storage_location = os.environ.get("LOCAL_STORAGE_DIR", "./local_storage") if USE_LOCAL_STORAGE else f"s3://{os.environ.get('AWS_BUCKET', 'ece461-p2-registry')}"
+logger.info(f"🗄️  Storage Mode: {storage_mode} at {storage_location}")
 
 # Initialize FastAPI app
 app = FastAPI(

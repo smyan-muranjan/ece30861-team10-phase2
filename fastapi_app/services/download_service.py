@@ -1,25 +1,60 @@
 """
 Download Service
-Handles downloading artifacts from GitHub/HuggingFace and uploading to S3
-Reuses existing Lambda download logic
+Handles downloading artifacts from GitHub/HuggingFace to storage (S3 or local)
+Automatically switches between S3 and local storage based on USE_LOCAL_STORAGE flag
 """
-import sys
 import os
 import logging
 from typing import Dict
 
-# Add parent directory to path to import from lambdas/
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
-
-from lambdas.artifactUpload.download_helper import download_to_s3_streaming
-
 logger = logging.getLogger(__name__)
 
-# S3 Configuration
-S3_BUCKET = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
+# Check storage mode
+USE_LOCAL_STORAGE = os.environ.get("USE_LOCAL_STORAGE", "false").lower() == "true"
+
+if USE_LOCAL_STORAGE:
+    # Local development mode - download to local disk
+    from services.local_download_service import download_artifact_to_local
+    
+    async def download_artifact_to_storage(url: str, storage_prefix: str) -> Dict[str, any]:
+        """Download artifact to local storage"""
+        logger.info(f"📁 Downloading artifact to LOCAL storage: {url}")
+        return download_artifact_to_local(url, storage_prefix)
+        
+else:
+    # Production mode - download to S3
+    import importlib.util
+    
+    S3_BUCKET = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
+    
+    # Import download_to_s3_streaming directly from file to avoid __init__.py import issues
+    download_helper_path = os.path.join(
+        os.path.dirname(__file__), '..', '..', 'lambdas', 'artifactUpload', 'download_helper.py'
+    )
+    spec = importlib.util.spec_from_file_location("download_helper", download_helper_path)
+    download_helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(download_helper)
+    download_to_s3_streaming = download_helper.download_to_s3_streaming
+    
+    async def download_artifact_to_storage(url: str, storage_prefix: str) -> Dict[str, any]:
+        """Download artifact to S3"""
+        logger.info(f"☁️  Downloading artifact to S3: {url}")
+        return download_to_s3_streaming(url, S3_BUCKET, storage_prefix)
 
 
+# Legacy function name for backwards compatibility
 async def download_artifact_to_s3(url: str, s3_prefix: str) -> Dict[str, any]:
+    """
+    Legacy function name - redirects to download_artifact_to_storage
+    
+    Args:
+        url: GitHub or HuggingFace URL
+        s3_prefix: Storage prefix (works for both S3 and local)
+        
+    Returns:
+        Dictionary with download metadata
+    """
+    return await download_artifact_to_storage(url, s3_prefix)
     """
     Download an artifact from GitHub or HuggingFace and upload to S3
     

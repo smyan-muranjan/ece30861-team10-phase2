@@ -297,17 +297,94 @@ async def get_artifact(
 ):
     """
     Retrieve artifact metadata by ID (BASELINE)
+    
+    Returns artifact metadata with download URL for the ZIP file.
+    Migrated from lambdas/artifactRetrieve/app.py
     """
-    # TODO: Validate authentication
-    # TODO: Query database for artifact
-    # TODO: Return 404 if not found
+    from database import get_db
     
-    logger.info(f"Getting artifact type={artifact_type}, id={id}")
+    logger.info(f"Retrieving artifact: type={artifact_type.value}, id={id}")
     
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+    # Authentication check (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for artifact {id}")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
+    
+    try:
+        # Query database for artifact
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT id, name, version, type, url, s3_prefix, zip_key
+                FROM artifacts
+                WHERE id = ?
+            """, (id,))
+            row = cursor.fetchone()
+        
+        if not row:
+            logger.warning(f"Artifact not found: id={id}")
+            raise HTTPException(
+                status_code=404,
+                detail="Artifact does not exist"
+            )
+        
+        # Unpack row
+        artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
+        
+        # Validate artifact type matches the requested type
+        if stored_type.lower() != artifact_type.value.lower():
+            logger.warning(
+                f"Artifact type mismatch: requested={artifact_type.value}, "
+                f"stored={stored_type} for id={id}"
+            )
+            raise HTTPException(
+                status_code=404,
+                detail="Artifact does not exist"
+            )
+        
+        # Generate download URL if ZIP is available
+        download_url = None
+        if zip_key:
+            try:
+                # Use storage adapter to support both S3 and local storage
+                from services.storage_adapter import generate_download_url
+                download_url = generate_download_url(zip_key)
+                logger.info(f"Generated download URL for artifact {id}")
+            except Exception as e:
+                logger.error(f"Failed to generate download URL for artifact {id}: {e}", exc_info=True)
+                # Don't fail the request if URL generation fails
+                download_url = None
+        else:
+            logger.warning(f"No zip_key for artifact {id} - background upload may still be in progress")
+        
+        # Build response
+        logger.info(f"Successfully retrieved artifact: name={name}, id={id}, has_download_url={download_url is not None}")
+        
+        return Artifact(
+            metadata=ArtifactMetadata(
+                name=name,
+                id=str(artifact_id),
+                type=artifact_type.value
+            ),
+            data=ArtifactData(
+                url=url,
+                download_url=download_url
+            )
+        )
+        
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error retrieving artifact {id}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error: {str(e)}"
+        )
 
 
 @router.put("/artifacts/{artifact_type}/{id}", status_code=200)

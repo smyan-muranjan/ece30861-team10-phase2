@@ -1,8 +1,8 @@
-# FastAPI Upload Endpoint Migration Summary
+# FastAPI Migration Status
 
-## ✅ Completed Migration: POST /artifact/{type}
+## ✅ Completed Migrations
 
-### What Was Migrated
+### 1. POST /artifact/{type} - Artifact Upload
 
 Successfully migrated the Lambda `artifactUpload` endpoint to FastAPI, reusing all existing Phase 1 logic.
 
@@ -104,7 +104,70 @@ python test_upload.py
 
 1. ✅ Migrate `/tracks` → DONE
 2. ✅ Migrate POST `/artifact/{type}` → DONE
-3. ⏳ Migrate GET `/artifact/{type}/{id}` - Retrieve artifact
+3. ✅ Migrate GET `/artifacts/{artifact_type}/{id}` → DONE
+4. ⏳ Migrate GET `/artifact/model/{id}/rate` - Get rating
+5. ⏳ Migrate DELETE `/reset` - Already stubbed
+6. ⏳ Add authentication (Security Track)
+7. ⏳ Add React frontend
+8. ⏳ Deploy to EC2
+
+---
+
+### 2. GET /artifacts/{artifact_type}/{id} - Artifact Retrieve
+
+Successfully migrated the Lambda `artifactRetrieve` endpoint to FastAPI.
+
+**What It Does:**
+- Queries SQLite database for artifact metadata by ID
+- Validates artifact type matches requested type
+- Generates presigned S3 URL for ZIP download (valid for 1 hour)
+- Returns 404 if artifact not found or type mismatch
+
+**Implementation Details:**
+1. ✅ Parse path parameters (artifact_type, id)
+2. ✅ Validate artifact type (model/dataset/code)
+3. ✅ Query SQLite for artifact record
+4. ✅ Check type matches stored type
+5. ✅ Generate presigned download URL from zip_key
+6. ✅ Return artifact metadata with download URL
+
+**Status Codes:**
+| Code | Condition | Implemented |
+|------|-----------|-------------|
+| 200 | Success | ✅ |
+| 400 | Invalid artifact_type or id | ✅ |
+| 403 | Missing auth (not enforced yet) | ✅ (placeholder) |
+| 404 | Artifact not found or type mismatch | ✅ |
+| 500 | Server error | ✅ |
+
+**Response Format:**
+```json
+{
+  "metadata": {
+    "name": "openai-whisper",
+    "id": "7364518290",
+    "type": "code"
+  },
+  "data": {
+    "url": "https://github.com/openai/whisper",
+    "download_url": "https://s3.amazonaws.com/..."
+  }
+}
+```
+
+**Migration Notes:**
+- Lambda used `get_resource_by_id()` from `src/db.py` which queries DynamoDB
+- FastAPI queries SQLite directly using SQL
+- Presigned URL generation reuses existing `s3_service.py`
+- If ZIP doesn't exist yet (background task still running), returns artifact without download_url
+
+---
+
+### Next Steps (Updated)
+
+1. ✅ Migrate `/tracks` → DONE
+2. ✅ Migrate POST `/artifact/{type}` → DONE
+3. ✅ Migrate GET `/artifacts/{artifact_type}/{id}` → DONE
 4. ⏳ Migrate GET `/artifact/model/{id}/rate` - Get rating
 5. ⏳ Migrate DELETE `/reset` - Already stubbed
 6. ⏳ Add authentication (Security Track)
@@ -119,14 +182,15 @@ fastapi_app/
 ├── models.py                    # Pydantic schemas
 ├── database.py                  # SQLite setup
 ├── api/
-│   ├── artifacts.py            # ✅ POST /artifact/{type} implemented
+│   ├── artifacts.py            # ✅ POST /artifact/{type}, GET /artifacts/{artifact_type}/{id}
 │   ├── tracks.py               # ✅ GET /tracks implemented
 │   ├── health.py               # ✅ GET /health implemented
 │   └── authentication.py       # Stub
 ├── services/                    # NEW - Business logic
 │   ├── rating_service.py       # ✅ Phase 1 rating integration
 │   ├── download_service.py     # ✅ GitHub/HF download
-│   ├── s3_service.py           # ✅ S3 operations
+│   ├── s3_service.py           # ✅ S3 operations (presigned URLs)
+│   ├── zip_service.py          # ✅ ZIP creation from S3 files
 │   └── artifact_service.py     # ✅ SQLite CRUD
 └── test_upload.py              # ✅ Upload endpoint test
 ```
