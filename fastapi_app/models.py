@@ -161,5 +161,5 @@ class TracksResponse(BaseModel):
     plannedTracks: List[str] = Field(
         ..., 
         description="List of tracks the student plans to implement",
-        example=["Access control track"]
+        example=["Performance track"]
     )

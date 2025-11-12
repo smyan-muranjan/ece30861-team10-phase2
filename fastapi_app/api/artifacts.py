@@ -5,10 +5,15 @@ Handles CRUD operations, rating, cost, lineage, license checks, etc.
 from fastapi import APIRouter, Header, Query, Path, HTTPException, BackgroundTasks, Response
 from typing import Optional, List, Dict
 import logging
+import sys
+import os
+
+# Add parent directory to path for imports
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models import (
     Artifact, ArtifactData, ArtifactMetadata, ArtifactQuery, ArtifactRegEx,
-    ArtifactType, ArtifactID, AuthenticationToken, EnumerateOffset,
+    ArtifactType, AuthenticationToken, EnumerateOffset,
     ModelRating, ArtifactCost, ArtifactLineageGraph, SimpleLicenseCheckRequest,
     ArtifactAuditEntry
 )

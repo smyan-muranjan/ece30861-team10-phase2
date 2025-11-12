@@ -3,8 +3,13 @@ Authentication endpoints (NON-BASELINE, Security Track)
 """
 from fastapi import APIRouter, HTTPException
 import logging
+import sys
+import os
 
-from models import AuthenticationRequest, AuthenticationToken
+# Add parent directory to path for imports
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from models import AuthenticationRequest
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

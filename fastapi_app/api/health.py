@@ -6,6 +6,10 @@ from typing import Optional
 import logging
 from datetime import datetime, timedelta
 
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from models import HealthComponentCollection, HealthComponentStatus
 
 logger = logging.getLogger(__name__)
