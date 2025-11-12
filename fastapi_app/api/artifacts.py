@@ -387,17 +387,139 @@ async def update_artifact(
 ):
     """
     Update artifact content (BASELINE)
+    
+    The name and id must match the existing artifact.
+    The artifact source (from artifact_data.url) will replace the previous contents.
+    Does not re-rate the artifact, only updates the stored files.
     """
-    # TODO: Validate authentication
-    # TODO: Check artifact exists
-    # TODO: Update artifact data
+    from database import get_db
+    from services.artifact_service import update_artifact as update_artifact_db
+    from services.download_service import download_artifact_to_storage
+    from services.zip_service import create_zip_from_storage
+    from services.storage_adapter import delete_objects
     
     logger.info(f"Updating artifact type={artifact_type}, id={id}")
     
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+    # Authentication check (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for update artifact {id}")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
+    
+    try:
+        # Step 1: Validate metadata - name and id must match
+        if str(artifact.metadata.id) != str(id):
+            logger.warning(f"ID mismatch: path id={id}, metadata id={artifact.metadata.id}")
+            raise HTTPException(
+                status_code=400,
+                detail="The artifact id in the request body must match the id in the path"
+            )
+        
+        # Step 2: Check if artifact exists and verify type
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT id, name, type, s3_prefix, zip_key
+                FROM artifacts
+                WHERE id = ?
+            """, (id,))
+            row = cursor.fetchone()
+        
+        if not row:
+            logger.warning(f"Artifact not found: id={id}")
+            raise HTTPException(
+                status_code=404,
+                detail="Artifact does not exist"
+            )
+        
+        artifact_id, db_name, db_type, old_s3_prefix, old_zip_key = row
+        
+        # Verify artifact type matches
+        if db_type.lower() != artifact_type.value.lower():
+            logger.warning(f"Type mismatch: requested={artifact_type.value}, stored={db_type}")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Artifact type mismatch. Expected {db_type}, got {artifact_type.value}"
+            )
+        
+        # Verify name matches
+        if db_name != artifact.metadata.name:
+            logger.warning(f"Name mismatch: metadata name={artifact.metadata.name}, db name={db_name}")
+            raise HTTPException(
+                status_code=400,
+                detail="The artifact name in the request body must match the existing artifact name"
+            )
+        
+        # Step 3: Delete old files from storage
+        if old_s3_prefix:
+            logger.info(f"Deleting old files at prefix: {old_s3_prefix}")
+            deleted_count = delete_objects(old_s3_prefix)
+            logger.info(f"Deleted {deleted_count} old files")
+        
+        if old_zip_key:
+            logger.info(f"Deleting old zip: {old_zip_key}")
+            from services.storage_adapter import delete_from_storage
+            try:
+                delete_from_storage(old_zip_key)
+            except Exception as e:
+                logger.warning(f"Failed to delete old zip (may not exist): {e}")
+        
+        # Step 4: Download new artifact content to storage
+        # Parse name and version from the new URL
+        from services.rating_service import get_artifact_metadata as extract_metadata
+        
+        new_category, new_name, new_version, _ = await extract_metadata(artifact.data.url)
+        
+        # Verify the category matches the artifact type
+        if new_category.upper() != artifact_type.value.upper():
+            raise HTTPException(
+                status_code=400,
+                detail=f"URL category mismatch: expected {artifact_type.value}, got {new_category}"
+            )
+        
+        # Generate new storage prefix
+        import time
+        timestamp = int(time.time())
+        s3_prefix = f"{artifact_type.value}/{new_name}/{new_version}-{timestamp}/"
+        
+        logger.info(f"Downloading updated artifact to: {s3_prefix}")
+        download_result = await download_artifact_to_storage(artifact.data.url, s3_prefix)
+        logger.info(f"Downloaded {download_result.get('file_count', 0)} files")
+        
+        # Step 5: Create new ZIP file
+        zip_key = f"{artifact_type.value}/{new_name}/{new_version}-{timestamp}.zip"
+        logger.info(f"Creating new ZIP file: {zip_key}")
+        zip_result = await create_zip_from_storage(s3_prefix, zip_key)
+        logger.info(f"Created ZIP with {zip_result['file_count']} files")
+        
+        # Step 6: Update database
+        updated = await update_artifact_db(
+            artifact_id=artifact_id,
+            url=artifact.data.url,
+            s3_prefix=s3_prefix,
+            zip_key=zip_key
+        )
+        
+        if not updated:
+            raise HTTPException(
+                status_code=404,
+                detail="Failed to update artifact in database"
+            )
+        
+        logger.info(f"Successfully updated artifact {artifact_id}")
+        return {"message": "Artifact is updated"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error updating artifact: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error: {str(e)}"
+        )
 
 
 @router.delete("/artifacts/{artifact_type}/{id}", status_code=200)

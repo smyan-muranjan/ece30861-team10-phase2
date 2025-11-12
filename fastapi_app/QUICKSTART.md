@@ -48,6 +48,20 @@ curl -X POST http://localhost:8000/artifact/dataset \
 # Get artifact by ID (returns metadata with download_url)
 curl http://localhost:8000/artifacts/model/1
 
+# Update artifact (replaces content with new URL)
+curl -X PUT http://localhost:8000/artifacts/model/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "metadata": {
+      "name": "whisper-tiny",
+      "id": 1,
+      "type": "model"
+    },
+    "data": {
+      "url": "https://huggingface.co/openai/whisper-base"
+    }
+  }'
+
 # Get model rating by ID (returns computed metrics)
 curl http://localhost:8000/artifact/model/1/rate
 
@@ -84,6 +98,7 @@ curl -X DELETE http://localhost:8000/reset
 | GET | `/tracks` | ✅ Working |
 | POST | `/artifact/{type}` | ✅ Working |
 | GET | `/artifacts/{type}/{id}` | ✅ Working |
+| PUT | `/artifacts/{type}/{id}` | ✅ Working |
 | POST | `/artifacts` | ✅ Working |
 | GET | `/artifact/model/{id}/rate` | ✅ Working |
 | POST | `/artifact/model/{id}/license-check` | ✅ Working |

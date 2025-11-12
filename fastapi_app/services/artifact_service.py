@@ -254,6 +254,44 @@ async def get_rating(artifact_id: int) -> Optional[Dict]:
         raise
 
 
+async def update_artifact(
+    artifact_id: int,
+    url: str,
+    s3_prefix: Optional[str] = None,
+    zip_key: Optional[str] = None
+) -> bool:
+    """
+    Update an artifact's URL and storage information
+    
+    Args:
+        artifact_id: Artifact ID
+        url: New artifact URL
+        s3_prefix: New S3 prefix where files are stored
+        zip_key: New S3 key for the ZIP file
+        
+    Returns:
+        True if updated successfully, False if not found
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE artifacts
+                SET url = ?, s3_prefix = ?, zip_key = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (url, s3_prefix, zip_key, artifact_id))
+            conn.commit()
+            
+            if cursor.rowcount > 0:
+                logger.info(f"Updated artifact {artifact_id}")
+                return True
+            return False
+            
+    except Exception as e:
+        logger.error(f"Failed to update artifact: {e}", exc_info=True)
+        raise
+
+
 async def delete_artifact(artifact_id: int) -> bool:
     """
     Delete an artifact
