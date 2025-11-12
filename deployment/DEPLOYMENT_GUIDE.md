@@ -11,13 +11,15 @@ Complete guide for deploying the ECE 461 project on AWS EC2 with GitHub Actions 
 3. [Prerequisites](#prerequisites) - Detailed AWS resource requirements
 4. [GitHub Actions Configuration](#github-actions-configuration) - CI/CD setup details
 5. [Deployment Methods](#deployment-methods) - Different ways to deploy
-6. [Service Management](#service-management) - Managing the running service
-7. [Monitoring and Debugging](#monitoring-and-debugging) - Logs and health checks
-8. [Cost Management](#cost-management) - Optimize your AWS bill
-9. [Troubleshooting](#troubleshooting) - Common issues and solutions
-10. [Rollback Procedure](#rollback-procedure) - Recover from bad deployments
-11. [Maintenance Checklist](#maintenance-checklist) - Ongoing tasks
-12. [Migration Notes](#migration-notes) - Lambda to EC2 transition info
+6. [Environment Configuration](#environment-configuration) - **Environment variables and storage modes**
+7. [Service Management](#service-management) - Managing the running service
+8. [Monitoring and Debugging](#monitoring-and-debugging) - Logs and health checks
+9. [Cost Management](#cost-management) - Optimize your AWS bill
+10. [Troubleshooting](#troubleshooting) - Common issues and solutions
+11. [Rollback Procedure](#rollback-procedure) - Recover from bad deployments
+12. [Maintenance Checklist](#maintenance-checklist) - Ongoing tasks
+13. [Migration Notes](#migration-notes) - Lambda to EC2 transition info
+14. [Performance Testing Guide](#performance-testing-guide) - **100-client load test setup**
 
 ---
 
@@ -38,10 +40,34 @@ The deployment uses:
 **Instance Type: t3.large**
 - **8GB RAM** - Handles large models (whisper, BERT) + frontend without crashes
 - **2 vCPUs** - Good for concurrent operations
-- **50GB Storage** - Room for artifacts and frontend builds
-- **Cost**: $0.0832/hour = ~$15-20/month with stop/start scheduling
+- **80GB Storage** - Comfortable room for 10-15 large models/datasets + builds
+- **Cost**: $0.0832/hour = ~$17-22/month with stop/start scheduling
 
-> **Note**: t3.medium (4GB RAM) works for light usage but may have memory issues with large models.
+> **Storage Note**: 80GB is sufficient for development and light usage. For performance testing with 500 models (as required in project specs), you'll need **500-750GB** storage. See [Performance Testing Storage](#performance-testing-storage) below.
+> 
+> **Instance Note**: t3.medium (4GB RAM) works for light usage but may have memory issues with large models.
+
+#### Performance Testing Storage
+
+If you need to run the performance analysis experiment (100 concurrent clients downloading from 500 models):
+
+**Recommended Configuration for Performance Testing:**
+```
+Instance type: t3.xlarge (4 vCPU, 16GB RAM)
+Storage: 750 GiB gp3 (with 3000 IOPS, 125 MB/s throughput)
+Duration: Run only during testing (stop when not in use)
+Cost: ~$0.1664/hour = ~$5/test session (30 hours)
+```
+
+**Storage Breakdown:**
+- 500 models @ ~1GB average: ~500 GB
+- Concurrent download cache (100 clients): ~25 GB
+- Performance logs & metrics: ~20 GB
+- Database & system: ~30 GB
+- Buffer: ~175 GB
+- **Total: 750 GB**
+
+**Alternative**: Use S3 for model storage and cache only active models locally (~100GB EBS + S3). This is more cost-effective for testing.
 
 ---
 
@@ -60,7 +86,7 @@ The deployment uses:
    AMI: Amazon Linux 2023
    Instance type: t3.large
    Key pair: Create new (save the .pem file!)
-   Storage: 50 GiB gp3
+   Storage: 80 GiB gp3  (or 50 GiB minimum if tight on budget)
    ```
 
 3. **Network settings** → Click "Edit":
@@ -218,6 +244,8 @@ curl http://localhost:8000/health
 # Should see:
 # {"status":"healthy","timestamp":"2025-..."}
 ```
+
+> **Note**: The setup script configures basic environment variables. For production, you should customize them (especially `GITHUB_TOKEN` for metrics). See [Environment Configuration](#environment-configuration) section for details.
 
 ---
 
@@ -480,6 +508,182 @@ ssh -i your-key.pem ec2-user@your-ec2-ip 'sudo ./deploy-local.sh'
 
 ---
 
+## Environment Configuration
+
+### Production Environment Variables
+
+The application uses environment variables for configuration. On EC2, these should be configured in the systemd service file.
+
+#### Required Environment Variables
+
+Edit `/etc/systemd/system/ece461-api.service` on your EC2 instance:
+
+```ini
+[Unit]
+Description=ECE 461 FastAPI Application
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/opt/ece461-api/fastapi_app
+Environment="PATH=/opt/ece461-api/venv/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/opt/ece461-api/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+
+# Database Configuration
+Environment="DB_DIR=/opt/ece461-api/fastapi_app/data"
+
+# Storage Configuration
+# For production: Use S3 storage
+Environment="USE_LOCAL_STORAGE=false"
+Environment="AWS_BUCKET=ece461-p2-registry"
+Environment="AWS_REGION=us-east-1"
+
+# For development/testing: Use local storage
+# Environment="USE_LOCAL_STORAGE=true"
+# Environment="LOCAL_STORAGE_DIR=/opt/ece461-api/fastapi_app/local_storage"
+
+# ZIP Compression Performance
+# 0 = No compression (fastest, largest files)
+# 1 = Fastest compression (best for development)
+# 6 = Balanced (recommended for production)
+# 9 = Best compression (slowest, smallest files)
+Environment="ZIP_COMPRESSION_LEVEL=6"
+
+# GitHub API (for metrics evaluation)
+# Get token from: https://github.com/settings/tokens
+Environment="GITHUB_TOKEN=your_github_token_here"
+
+# Logging
+Environment="LOG_LEVEL=INFO"
+
+# Server
+Environment="HOST=0.0.0.0"
+Environment="PORT=8000"
+
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+
+#### Configuring Environment Variables
+
+**Option 1: Edit systemd service file (Recommended for Production)**
+
+```bash
+# SSH to EC2
+ssh -i your-key.pem ec2-user@your-ec2-ip
+
+# Edit service file
+sudo nano /etc/systemd/system/ece461-api.service
+
+# Add/modify Environment variables as shown above
+
+# Reload systemd and restart service
+sudo systemctl daemon-reload
+sudo systemctl restart ece461-api
+
+# Verify
+sudo systemctl status ece461-api
+```
+
+**Option 2: Use .env file (Local Development Only)**
+
+For local development, create a `.env` file in `fastapi_app/`:
+
+```bash
+# fastapi_app/.env
+DB_DIR=./data
+USE_LOCAL_STORAGE=true
+LOCAL_STORAGE_DIR=./local_storage
+ZIP_COMPRESSION_LEVEL=1
+AWS_BUCKET=ece461-p2-registry
+AWS_REGION=us-east-1
+GITHUB_TOKEN=your_token_here
+LOG_LEVEL=INFO
+HOST=0.0.0.0
+PORT=8000
+```
+
+> **Security Note**: Never commit `.env` files with secrets to git! The `.env` file should be in `.gitignore`.
+
+**Option 3: Use AWS Systems Manager Parameter Store (Advanced)**
+
+For sensitive values like `GITHUB_TOKEN`:
+
+```bash
+# Store secret in AWS Parameter Store
+aws ssm put-parameter \
+  --name "/ece461/github-token" \
+  --value "ghp_YOUR_TOKEN" \
+  --type "SecureString"
+
+# Modify systemd service to fetch from Parameter Store
+# Add to ExecStartPre in service file:
+ExecStartPre=/bin/bash -c 'export GITHUB_TOKEN=$(aws ssm get-parameter --name /ece461/github-token --with-decryption --query Parameter.Value --output text)'
+```
+
+#### Environment Variables Reference
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `DB_DIR` | Yes | `./data` | Directory for SQLite database |
+| `USE_LOCAL_STORAGE` | Yes | `false` | `true` = local storage, `false` = S3 |
+| `LOCAL_STORAGE_DIR` | If local | `./local_storage` | Local storage directory |
+| `AWS_BUCKET` | If S3 | - | S3 bucket name for artifacts |
+| `AWS_REGION` | Yes | `us-east-1` | AWS region |
+| `ZIP_COMPRESSION_LEVEL` | No | `6` | 0-9, compression level for ZIP artifacts |
+| `GITHUB_TOKEN` | Yes | - | GitHub API token for metrics |
+| `LOG_LEVEL` | No | `INFO` | Logging level (DEBUG/INFO/WARNING/ERROR) |
+| `HOST` | No | `0.0.0.0` | Server bind address |
+| `PORT` | No | `8000` | Server port |
+
+#### Storage Mode Selection
+
+**Use S3 Storage (Production)**
+```ini
+Environment="USE_LOCAL_STORAGE=false"
+Environment="AWS_BUCKET=ece461-p2-registry"
+```
+- ✅ Scalable, no disk space limits
+- ✅ Persistent across instance restarts
+- ✅ Can be shared across multiple instances
+- ⚠️ Slightly higher latency (50-100ms)
+- ⚠️ S3 costs (~$0.023/GB/month)
+
+**Use Local Storage (Development/Testing)**
+```ini
+Environment="USE_LOCAL_STORAGE=true"
+Environment="LOCAL_STORAGE_DIR=/opt/ece461-api/fastapi_app/local_storage"
+```
+- ✅ Fastest performance (no network latency)
+- ✅ No S3 costs
+- ⚠️ Limited by EBS disk size
+- ⚠️ Lost on instance termination
+- ⚠️ Cannot share across instances
+
+#### Updating Environment Variables
+
+After changing environment variables:
+
+```bash
+# Reload systemd configuration
+sudo systemctl daemon-reload
+
+# Restart service to apply changes
+sudo systemctl restart ece461-api
+
+# Verify service started correctly
+sudo systemctl status ece461-api
+
+# Check logs for any errors
+journalctl -u ece461-api -n 50 --no-pager
+```
+
+---
+
 ## Service Management
 
 ### systemd Commands
@@ -524,25 +728,6 @@ sudo tail -f /var/log/nginx/access.log
 
 # View error logs
 sudo tail -f /var/log/nginx/error.log
-```
-
-### Environment Configuration
-
-Edit `/etc/systemd/system/ece461-api.service`:
-
-```ini
-Environment="USE_LOCAL_STORAGE=false"
-Environment="AWS_REGION=us-east-1"
-Environment="AWS_BUCKET=ece461-p2-registry"
-Environment="DB_DIR=/opt/ece461-api/fastapi_app/data"
-Environment="LOG_LEVEL=INFO"
-```
-
-After editing, reload:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl restart ece461-api
 ```
 
 ---
@@ -681,20 +866,20 @@ sudo tail -f /var/log/nginx/error.log
 | Resource | Configuration | Cost |
 |----------|--------------|------|
 | EC2 (t3.large) | ~8 hours/day, 5 days/week | ~$15-20 |
-| EBS Storage | 50GB | ~$5 |
+| EBS Storage | 80GB | ~$8 |
 | S3 Storage | 100GB | ~$2.30 |
 | Data Transfer | 50GB out | ~$4.50 |
-| **Total** | | **~$27-32/month** |
+| **Total** | | **~$30-35/month** |
 
 #### 24/7 Operation
 
 | Resource | Configuration | Cost |
 |----------|--------------|------|
 | EC2 (t3.large) | 24/7 | ~$60 |
-| EBS Storage | 50GB | ~$5 |
+| EBS Storage | 80GB | ~$8 |
 | S3 Storage | 100GB | ~$2.30 |
 | Data Transfer | 100GB out | ~$9 |
-| **Total** | | **~$76/month** |
+| **Total** | | **~$79/month** |
 
 ### Save Money: Stop/Start Instance
 
@@ -906,6 +1091,55 @@ sudo systemctl daemon-reload
    aws s3 ls s3://ece461-sam-artifacts-smyan-muranjan/
    ```
 
+### Environment Variable Not Taking Effect
+
+**Problem:** Changed environment variable but app still uses old value
+
+**Solution:**
+```bash
+# 1. Edit the systemd service file
+sudo nano /etc/systemd/system/ece461-api.service
+
+# 2. Verify your changes are saved
+
+# 3. MUST reload systemd daemon
+sudo systemctl daemon-reload
+
+# 4. Restart the service
+sudo systemctl restart ece461-api
+
+# 5. Verify service started successfully
+sudo systemctl status ece461-api
+
+# 6. Check logs for environment-related errors
+journalctl -u ece461-api -n 50 | grep -i "environment\|storage\|token"
+```
+
+### GitHub Token Issues (Metrics Failing)
+
+**Problem:** Metrics evaluation fails with authentication error
+
+**Solution:**
+```bash
+# 1. Generate new GitHub token
+# Go to: https://github.com/settings/tokens
+# Create token with repo scope
+
+# 2. Update environment variable
+sudo nano /etc/systemd/system/ece461-api.service
+
+# Find line:
+# Environment="GITHUB_TOKEN=your_token_here"
+# Replace with your actual token
+
+# 3. Reload and restart
+sudo systemctl daemon-reload
+sudo systemctl restart ece461-api
+
+# 4. Test metrics endpoint
+curl http://localhost:8000/artifacts/model/1/rate
+```
+
 ### Can't SSH After Stop/Start
 
 **Problem:** Public IP changed
@@ -1030,12 +1264,256 @@ Key changes:
 - No maintenance
 
 **EC2 + FastAPI + SQLite:**
-- ~$27-32/month with stop/start
-- ~$76/month for 24/7
+- ~$30-35/month with stop/start
+- ~$79/month for 24/7
 - More cost-effective at high traffic volumes
 - Full control over environment
 
 See `MIGRATION_STATUS.md` for detailed migration status.
+
+---
+
+## Performance Testing Guide
+
+### Experimental Design for 100-Client Concurrent Download Test
+
+**Objective**: Measure throughput, mean/median/99th percentile latency when 100 clients download Tiny-LLM from a registry with 500 models.
+
+#### Test Setup
+
+**1. Infrastructure Configuration**
+
+```bash
+# Launch dedicated performance test instance
+Instance type: t3.xlarge (4 vCPU, 16GB RAM, 5 Gbps network)
+Storage: 750 GiB gp3 (3000 IOPS, 125 MB/s throughput)
+OS: Amazon Linux 2023
+```
+
+**Option A: Local Storage (Full Performance)**
+- Store all 500 models on EBS
+- Fastest response times
+- Cost: ~$75/month for storage (750GB @ $0.10/GB)
+
+**Option B: S3-Backed Storage (Cost-Effective)**
+- Store models in S3
+- Cache frequently accessed models locally
+- More realistic production scenario
+- Cost: ~$11.50/month for S3 storage (500GB @ $0.023/GB)
+
+**2. Test Data Preparation**
+
+```bash
+# Populate registry with 500 models
+# Option 1: Use actual diverse models
+python scripts/populate_registry.py \
+  --count 500 \
+  --target-model "arnir0/Tiny-LLM" \
+  --include-variants
+
+# Option 2: Replicate Tiny-LLM with unique IDs (faster setup)
+python scripts/populate_test_data.py \
+  --base-model "arnir0/Tiny-LLM" \
+  --total-models 500
+```
+
+**3. Load Testing Tool Setup**
+
+Use Locust, k6, or Apache JMeter:
+
+```python
+# locust_test.py
+from locust import HttpUser, task, between
+import random
+
+class ModelDownloadUser(HttpUser):
+    wait_time = between(0.1, 0.5)
+    
+    @task
+    def download_tiny_llm(self):
+        # All clients target the same Tiny-LLM model
+        model_id = "tiny-llm-id"  # ID of Tiny-LLM in your registry
+        
+        with self.client.get(
+            f"/artifacts/model/{model_id}/download",
+            name="Download Tiny-LLM",
+            catch_response=True,
+            stream=True
+        ) as response:
+            if response.status_code == 200:
+                # Download full file
+                total_size = 0
+                for chunk in response.iter_content(chunk_size=8192):
+                    total_size += len(chunk)
+                response.success()
+            else:
+                response.failure(f"Failed: {response.status_code}")
+
+# Run test
+# locust -f locust_test.py --users 100 --spawn-rate 10 --run-time 5m --host http://YOUR_EC2_DNS
+```
+
+**4. Metrics Collection**
+
+Collect these metrics:
+
+```python
+# metrics_collector.py
+import time
+import statistics
+from collections import defaultdict
+
+class PerformanceMetrics:
+    def __init__(self):
+        self.latencies = []  # All request latencies
+        self.start_time = None
+        self.end_time = None
+        self.successful_downloads = 0
+        self.failed_downloads = 0
+        self.bytes_transferred = 0
+    
+    def calculate_metrics(self):
+        sorted_latencies = sorted(self.latencies)
+        total_time = self.end_time - self.start_time
+        
+        return {
+            "throughput_requests_per_sec": self.successful_downloads / total_time,
+            "throughput_mbps": (self.bytes_transferred / total_time) / (1024 * 1024),
+            "mean_latency_ms": statistics.mean(self.latencies) * 1000,
+            "median_latency_ms": statistics.median(self.latencies) * 1000,
+            "p99_latency_ms": sorted_latencies[int(len(sorted_latencies) * 0.99)] * 1000,
+            "total_requests": len(self.latencies),
+            "successful_requests": self.successful_downloads,
+            "failed_requests": self.failed_downloads,
+            "duration_seconds": total_time
+        }
+```
+
+#### Experimental Design
+
+**Black-Box Measurements (External Perspective)**
+
+1. **Setup Phase** (5 minutes)
+   - Start 100 client threads/processes
+   - Each client waits at a barrier
+   - Synchronize start time
+
+2. **Load Phase** (5-10 minutes)
+   - All 100 clients simultaneously request Tiny-LLM download
+   - Measure:
+     - Time to first byte (TTFB)
+     - Total download time per client
+     - Throughput (models/sec and MB/sec)
+     - Error rate
+
+3. **Data Collection**
+   ```bash
+   # Sample expected output
+   Throughput: 45 downloads/sec (11.07 GB/sec)
+   Mean latency: 2.22 seconds
+   Median latency: 2.15 seconds
+   99th percentile latency: 4.85 seconds
+   Success rate: 99.5% (995/1000 requests)
+   ```
+
+**White-Box Measurements (Internal Perspective)**
+
+Monitor server-side metrics during the test:
+
+```bash
+# 1. System resource monitoring
+htop  # CPU usage per core
+iotop  # Disk I/O
+nethogs  # Network bandwidth per process
+
+# 2. Application logs with timing
+journalctl -u ece461-api -f | grep "download"
+
+# 3. nginx access logs analysis
+tail -f /var/log/nginx/access.log | awk '{print $9, $10, $11}'
+
+# 4. Custom instrumentation in code
+# Add timing logs in download_service.py:
+import time
+logger.info(f"Download request for model {model_id}")
+start = time.time()
+# ... download logic ...
+logger.info(f"Download completed in {time.time() - start:.2f}s")
+```
+
+**Metrics to Collect (White-Box)**
+
+1. **CPU utilization per core**: Identify bottlenecks
+2. **Memory usage**: Check for memory leaks during load
+3. **Disk I/O wait time**: EBS throughput limits
+4. **Network bandwidth**: Approach 5 Gbps limit?
+5. **Database query time**: SQLite query performance under load
+6. **File system cache hit rate**: How effective is OS caching?
+7. **Uvicorn worker distribution**: Load balancing across workers
+
+#### Expected Results & Analysis
+
+**Bottleneck Identification:**
+
+| Metric | Expected Range | What It Indicates |
+|--------|----------------|-------------------|
+| CPU > 80% | Compute-bound | Consider more vCPUs or workers |
+| Disk I/O wait > 20% | I/O-bound | Upgrade to gp3 with higher IOPS |
+| Network > 4 Gbps | Network-bound | Upgrade instance type (5 Gbps limit) |
+| Memory > 90% | Memory pressure | Increase RAM or reduce cache size |
+
+**Storage Cost Comparison for Testing:**
+
+| Option | Storage | Monthly Cost | Setup Time | Realism |
+|--------|---------|--------------|------------|---------|
+| **EBS 750GB** | Local | ~$75 | 1-2 hours | Low (no network latency) |
+| **S3 + 100GB Cache** | Hybrid | ~$22 | 30 mins | High (production-like) |
+| **Pure S3** | Remote | ~$12 | 15 mins | High + Network overhead |
+
+#### Recommendation for Your Project
+
+**Use S3-backed storage with local caching:**
+
+1. **Cost-effective**: ~$22/month vs $75/month
+2. **Realistic**: Mimics production architecture
+3. **Scalable**: Easily test with more models
+4. **Fast enough**: S3 has excellent throughput for 100 clients
+
+**Test Configuration:**
+```bash
+# Environment variables for test instance
+USE_LOCAL_STORAGE=false
+AWS_BUCKET=ece461-p2-registry
+CACHE_SIZE_GB=100  # Cache hot models
+CACHE_POLICY=LRU   # Least recently used eviction
+```
+
+**Run the test:**
+```bash
+# 1. Prepare 500 models in S3
+python scripts/upload_test_models.py --count 500
+
+# 2. Start the API server
+cd /opt/ece461-api/fastapi_app
+sudo systemctl start ece461-api
+
+# 3. Run load test from separate machine(s)
+locust -f locust_test.py \
+  --users 100 \
+  --spawn-rate 10 \
+  --run-time 10m \
+  --host http://YOUR_EC2_DNS \
+  --html report.html
+```
+
+**Analysis deliverable:**
+
+Create a report with:
+- Throughput graph over time
+- Latency distribution (histogram)
+- P50/P95/P99 latency table
+- Bottleneck analysis (CPU/Memory/Disk/Network)
+- Recommendations for optimization
 
 ---
 
