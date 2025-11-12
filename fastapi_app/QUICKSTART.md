@@ -29,29 +29,40 @@ curl http://localhost:8000/tracks
 # Upload artifact (GitHub code)
 curl -X POST http://localhost:8000/artifact/code \
   -H "Content-Type: application/json" \
-  -H "X-Authorization: bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" \
   -d '{"url": "https://github.com/octocat/Hello-World"}'
 
 # Upload artifact (HuggingFace model)
 curl -X POST http://localhost:8000/artifact/model \
   -H "Content-Type: application/json" \
-  -H "X-Authorization: bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" \
   -d '{"url": "https://huggingface.co/google-bert/bert-base-uncased"}'
+
+curl -X POST http://localhost:8000/artifact/model \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://huggingface.co/openai/whisper-tiny"}'
 
 # Upload dataset
 curl -X POST http://localhost:8000/artifact/dataset \
   -H "Content-Type: application/json" \
-  -H "X-Authorization: bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" \
   -d '{"url": "https://huggingface.co/datasets/squad"}'
 
 # Get artifact by ID (returns metadata with download_url)
-curl http://localhost:8000/artifacts/model/1 \
-  -H "X-Authorization: bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+curl http://localhost:8000/artifacts/model/1
+
+# Get model rating by ID (returns computed metrics)
+curl http://localhost:8000/artifact/model/1/rate
+
+# List all artifacts (using wildcard)
+curl -X POST http://localhost:8000/artifacts \
+  -H "Content-Type: application/json" \
+  -d '[{"name": "*"}]'
+
+# Search artifacts by name and filter by type
+curl -X POST http://localhost:8000/artifacts \
+  -H "Content-Type: application/json" \
+  -d '[{"name": "bert-base-uncased", "types": ["model"]}]'
 
 # Reset database (clears all artifacts)
-curl -X DELETE http://localhost:8000/reset \
-  -H "X-Authorization: bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
-```
+curl -X DELETE http://localhost:8000/reset
 
 ## Stop Server
 
@@ -68,6 +79,8 @@ curl -X DELETE http://localhost:8000/reset \
 | GET | `/tracks` | ✅ Working |
 | POST | `/artifact/{type}` | ✅ Working |
 | GET | `/artifacts/{type}/{id}` | ✅ Working |
+| POST | `/artifacts` | ✅ Working |
+| GET | `/artifact/model/{id}/rate` | ✅ Working |
 | DELETE | `/reset` | ✅ Working |
 
 ## File Structure

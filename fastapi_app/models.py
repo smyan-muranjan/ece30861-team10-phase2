@@ -53,7 +53,7 @@ class ArtifactMetadata(BaseModel):
     name: str
     id: int
     type: ArtifactType
-    version: Optional[str] = None  # Internal use only, excluded from API responses
+    version: Optional[str] = Field(None, exclude=True)  # Internal use only, never exposed in API
 
 
 class Artifact(BaseModel):
@@ -64,8 +64,8 @@ class Artifact(BaseModel):
 
 class ArtifactQuery(BaseModel):
     """Query parameters for searching artifacts"""
-    name: Optional[str] = Field(None, description="Artifact name or * for all")
-    version: Optional[str] = Field(None, description="Version string (exact, range, tilde, carat)")
+    name: str = Field(..., description="Artifact name or * for all")
+    types: Optional[List[ArtifactType]] = Field(None, description="Optional list of artifact types to filter results")
 
 
 class ArtifactRegEx(BaseModel):
@@ -74,20 +74,58 @@ class ArtifactRegEx(BaseModel):
 
 
 class ModelRating(BaseModel):
-    """Rating scores for a model"""
-    BusFactor: float = Field(..., ge=0, le=1)
-    Correctness: float = Field(..., ge=0, le=1)
-    RampUp: float = Field(..., ge=0, le=1)
-    ResponsiveMaintainer: float = Field(..., ge=0, le=1)
-    LicenseScore: float = Field(..., ge=0, le=1)
-    GoodPinningPractice: float = Field(..., ge=0, le=1)
-    PullRequest: float = Field(..., ge=0, le=1)
-    NetScore: float = Field(..., ge=0, le=1)
+    """Rating scores for a model - matches OpenAPI spec exactly"""
+    # Metadata
+    name: str = Field(..., description="Human-friendly label for the evaluated model")
+    category: str = Field(..., description="Model category assigned during evaluation")
     
-    # Phase 2 new metrics
-    Reproducibility: float = Field(..., ge=-1, le=1, description="0=no code, 0.5=runs with debugging, 1=runs perfectly")
-    Reviewedness: float = Field(..., ge=-1, le=1, description="Fraction of code reviewed, -1 if no GitHub")
-    TreeScore: float = Field(..., ge=0, le=1, description="Average score of parent models")
+    # Net Score
+    net_score: float = Field(..., description="Overall score synthesizing all metrics")
+    net_score_latency: float = Field(..., description="Time (seconds) required to compute net_score")
+    
+    # Ramp Up Time
+    ramp_up_time: float = Field(..., description="Ease-of-adoption rating for the model")
+    ramp_up_time_latency: float = Field(..., description="Time (seconds) required to compute ramp_up_time")
+    
+    # Bus Factor
+    bus_factor: float = Field(..., description="Team redundancy score for the upstream project")
+    bus_factor_latency: float = Field(..., description="Time (seconds) required to compute bus_factor")
+    
+    # Performance Claims
+    performance_claims: float = Field(..., description="Alignment between stated and observed performance")
+    performance_claims_latency: float = Field(..., description="Time (seconds) required to compute performance_claims")
+    
+    # License
+    license: float = Field(..., description="Licensing suitability score")
+    license_latency: float = Field(..., description="Time (seconds) required to compute license")
+    
+    # Dataset and Code Score
+    dataset_and_code_score: float = Field(..., description="Availability and quality of accompanying datasets and code")
+    dataset_and_code_score_latency: float = Field(..., description="Time (seconds) required to compute dataset_and_code_score")
+    
+    # Dataset Quality
+    dataset_quality: float = Field(..., description="Quality rating for associated datasets")
+    dataset_quality_latency: float = Field(..., description="Time (seconds) required to compute dataset_quality")
+    
+    # Code Quality
+    code_quality: float = Field(..., description="Quality rating for provided code artifacts")
+    code_quality_latency: float = Field(..., description="Time (seconds) required to compute code_quality")
+    
+    # Reproducibility
+    reproducibility: float = Field(..., description="Likelihood that reported results can be reproduced")
+    reproducibility_latency: float = Field(..., description="Time (seconds) required to compute reproducibility")
+    
+    # Reviewedness
+    reviewedness: float = Field(..., description="Measure of peer or community review coverage")
+    reviewedness_latency: float = Field(..., description="Time (seconds) required to compute reviewedness")
+    
+    # Tree Score
+    tree_score: float = Field(..., description="Supply-chain health score for model dependencies")
+    tree_score_latency: float = Field(..., description="Time (seconds) required to compute tree_score")
+    
+    # Size Score (nested object)
+    size_score: Dict[str, float] = Field(..., description="Size suitability scores for common deployment targets")
+    size_score_latency: float = Field(..., description="Time (seconds) required to compute size_score")
 
 
 class ArtifactCost(BaseModel):

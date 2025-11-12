@@ -106,7 +106,7 @@ async def create_artifact(
             
             try:
                 # Pass the context to avoid rebuilding it
-                scores, net_score, passes_threshold = await rate_artifact(
+                scores, net_score, passes_threshold, latencies = await rate_artifact(
                     url=data.url,
                     resource_id=artifact_id,
                     category=category,
@@ -133,8 +133,11 @@ async def create_artifact(
                           f"All metrics must be >= 0.5"
                 )
             
+            # Merge scores and latencies for saving
+            combined_scores = {**scores, **latencies}
+            
             # Save rating to database
-            await save_rating(artifact_id, scores, net_score)
+            await save_rating(artifact_id, combined_scores, net_score, name, category)
             logger.info(f"Rating passed (net_score={net_score:.3f}), proceeding with upload")
         else:
             logger.info(f"DATASET artifact - skipping rating")
@@ -338,19 +341,98 @@ async def list_artifacts(
 ):
     """
     Enumerate/search artifacts (BASELINE)
-    Supports name search, version filtering, and pagination
+    
+    Supports:
+    - Name search (including "*" for all artifacts)
+    - Type filtering (model, dataset, code)
+    - Pagination via offset parameter
+    
+    Query behavior:
+    - Multiple queries are combined with OR logic
+    - Each query can specify a name and optional type filters
+    - Name "*" returns all artifacts
+    
+    Returns:
+        List of ArtifactMetadata matching the queries
+        Response header includes 'offset' for pagination
+        
+    Status codes:
+        200: Success with artifact list
+        400: Malformed query
+        403: Authentication failed
+        413: Too many results
     """
-    # TODO: Validate authentication
-    # TODO: Parse queries (support "*" for all, regex, version ranges)
-    # TODO: Query database with pagination
-    # TODO: Set offset header in response
+    from services.artifact_service import search_artifacts
     
-    logger.info(f"Listing artifacts with {len(queries)} queries")
+    if not queries:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one query must be provided"
+        )
     
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+    # Parse offset (defaults to 0)
+    current_offset = int(offset) if offset else 0
+    page_size = 100  # Results per page
+    max_results = 1000  # Maximum total results to prevent overload
+    
+    try:
+        # Collect results from all queries
+        all_results = []
+        seen_ids = set()
+        
+        for query in queries:
+            # Extract query parameters
+            name = query.name
+            types = [t.value for t in query.types] if query.types else None
+            
+            # Search artifacts
+            results, total_count = await search_artifacts(
+                name=name,
+                types=types,
+                limit=page_size,
+                offset=current_offset
+            )
+            
+            # Deduplicate results across queries
+            for result in results:
+                if result['id'] not in seen_ids:
+                    seen_ids.add(result['id'])
+                    all_results.append(result)
+        
+        # Check if too many results
+        if len(all_results) > max_results:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Query returned too many results ({len(all_results)} > {max_results}). Please refine your search."
+            )
+        
+        # Calculate next offset
+        next_offset = current_offset + len(all_results)
+        
+        # Set pagination header
+        response.headers["offset"] = str(next_offset)
+        
+        # Convert to ArtifactMetadata response model
+        artifacts = [
+            ArtifactMetadata(
+                name=r['name'],
+                id=r['id'],
+                type=ArtifactType(r['type'])
+            )
+            for r in all_results
+        ]
+        
+        logger.info(f"Returning {len(artifacts)} artifacts, next_offset={next_offset}")
+        return artifacts
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to list artifacts: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error: {str(e)}"
+        )
 
 
 @router.get("/artifact/model/{id}/rate", response_model=ModelRating)
@@ -360,19 +442,87 @@ async def rate_model(
 ):
     """
     Get rating for a model artifact (BASELINE)
-    Returns computed metrics from Phase 1 + new Phase 2 metrics
+    
+    Returns computed metrics from Phase 1 + Phase 2:
+    - BusFactor, Correctness, RampUp, ResponsiveMaintainer
+    - LicenseScore, GoodPinningPractice, PullRequest
+    - NetScore (overall score)
+    - Reproducibility (0=no code, 0.5=runs with debugging, 1=runs perfectly)
+    - Reviewedness (fraction of code reviewed, -1 if no GitHub)
+    - TreeScore (average score of parent models)
+    
+    Returns:
+        200: ModelRating with all computed metrics
+        400: Invalid artifact_id
+        403: Authentication failed
+        404: Artifact does not exist
+        500: Rating computation failed
     """
-    # TODO: Validate authentication
-    # TODO: Get artifact from database
-    # TODO: Return cached rating or compute new one
-    # TODO: Return 500 if any metric computation fails
+    from services.artifact_service import get_artifact_by_id, get_rating
     
-    logger.info(f"Rating model id={id}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+    try:
+        # Check if artifact exists
+        artifact = await get_artifact_by_id(id)
+        if not artifact:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Artifact with id {id} does not exist"
+            )
+        
+        # Verify it's a model type
+        if artifact['type'] != 'model':
+            raise HTTPException(
+                status_code=400,
+                detail=f"Artifact {id} is not a model (type: {artifact['type']})"
+            )
+        
+        # Get cached rating from database
+        rating = await get_rating(id)
+        
+        if not rating:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Rating not available for artifact {id}. The artifact may not have been rated yet."
+            )
+        
+        # Convert to ModelRating response model
+        return ModelRating(
+            name=rating['name'],
+            category=rating['category'],
+            net_score=rating['net_score'],
+            net_score_latency=rating['net_score_latency'],
+            ramp_up_time=rating['ramp_up_time'],
+            ramp_up_time_latency=rating['ramp_up_time_latency'],
+            bus_factor=rating['bus_factor'],
+            bus_factor_latency=rating['bus_factor_latency'],
+            performance_claims=rating['performance_claims'],
+            performance_claims_latency=rating['performance_claims_latency'],
+            license=rating['license'],
+            license_latency=rating['license_latency'],
+            dataset_and_code_score=rating['dataset_and_code_score'],
+            dataset_and_code_score_latency=rating['dataset_and_code_score_latency'],
+            dataset_quality=rating['dataset_quality'],
+            dataset_quality_latency=rating['dataset_quality_latency'],
+            code_quality=rating['code_quality'],
+            code_quality_latency=rating['code_quality_latency'],
+            reproducibility=rating['reproducibility'],
+            reproducibility_latency=rating['reproducibility_latency'],
+            reviewedness=rating['reviewedness'],
+            reviewedness_latency=rating['reviewedness_latency'],
+            tree_score=rating['tree_score'],
+            tree_score_latency=rating['tree_score_latency'],
+            size_score=rating['size_score'],
+            size_score_latency=rating['size_score_latency']
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to get rating for artifact {id}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"The artifact rating system encountered an error: {str(e)}"
+        )
 
 
 @router.get("/artifact/{artifact_type}/{id}/cost", response_model=Dict)

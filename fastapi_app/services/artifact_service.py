@@ -110,40 +110,61 @@ async def get_artifact_by_id(artifact_id: int) -> Optional[Dict]:
         raise
 
 
-async def save_rating(artifact_id: int, scores: Dict[str, float], net_score: float):
+async def save_rating(artifact_id: int, scores: Dict[str, float], net_score: float, name: str = "Unknown", category: str = "Unknown"):
     """
-    Save rating scores for an artifact
+    Save rating scores for an artifact (updated for OpenAPI spec)
     
     Args:
         artifact_id: Artifact ID
-        scores: Dictionary of metric scores
+        scores: Dictionary of metric scores and latencies
         net_score: Overall net score
+        name: Artifact name
+        category: Artifact category
     """
     try:
         with get_db() as conn:
             cursor = conn.cursor()
             
+            # Default size scores
+            size_score = scores.get('size_score', {
+                'raspberry_pi': 0.0,
+                'jetson_nano': 0.0,
+                'desktop_pc': 1.0,
+                'aws_server': 1.0
+            })
+            
             cursor.execute("""
                 INSERT OR REPLACE INTO ratings (
-                    artifact_id, bus_factor, correctness, ramp_up,
-                    responsive_maintainer, license_score, good_pinning_practice,
-                    pull_request, net_score, reproducibility, reviewedness, tree_score,
+                    artifact_id, name, category,
+                    net_score, net_score_latency,
+                    ramp_up_time, ramp_up_time_latency,
+                    bus_factor, bus_factor_latency,
+                    performance_claims, performance_claims_latency,
+                    license, license_latency,
+                    dataset_and_code_score, dataset_and_code_score_latency,
+                    dataset_quality, dataset_quality_latency,
+                    code_quality, code_quality_latency,
+                    reproducibility, reproducibility_latency,
+                    reviewedness, reviewedness_latency,
+                    tree_score, tree_score_latency,
+                    size_score_json, size_score_latency,
                     computed_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             """, (
-                artifact_id,
-                scores.get('BusFactor', 0.0),
-                scores.get('Correctness', 0.0),
-                scores.get('RampUp', 0.0),
-                scores.get('ResponsiveMaintainer', 0.0),
-                scores.get('LicenseScore', 0.0),
-                scores.get('GoodPinningPractice', 0.0),
-                scores.get('PullRequest', 0.0),
-                net_score,
-                scores.get('Reproducibility', 0.0),
-                scores.get('Reviewedness', -1.0),  # -1 if no GitHub
-                scores.get('TreeScore', 0.0)
+                artifact_id, name, category,
+                net_score, scores.get('net_score_latency', 0.0),
+                scores.get('RampUp', 0.0), scores.get('ramp_up_time_latency', 0.0),
+                scores.get('BusFactor', 0.0), scores.get('bus_factor_latency', 0.0),
+                scores.get('performance_claims', 0.0), scores.get('performance_claims_latency', 0.0),
+                scores.get('LicenseScore', 0.0), scores.get('license_latency', 0.0),
+                scores.get('dataset_and_code_score', 0.5), scores.get('dataset_and_code_score_latency', 0.0),
+                scores.get('dataset_quality', 0.5), scores.get('dataset_quality_latency', 0.0),
+                scores.get('code_quality', 0.5), scores.get('code_quality_latency', 0.0),
+                scores.get('Reproducibility', 0.0), scores.get('reproducibility_latency', 0.0),
+                scores.get('Reviewedness', -1.0), scores.get('reviewedness_latency', 0.0),
+                scores.get('TreeScore', 0.0), scores.get('tree_score_latency', 0.0),
+                json.dumps(size_score), scores.get('size_score_latency', 0.0)
             ))
             
             conn.commit()
@@ -156,21 +177,32 @@ async def save_rating(artifact_id: int, scores: Dict[str, float], net_score: flo
 
 async def get_rating(artifact_id: int) -> Optional[Dict]:
     """
-    Get rating for an artifact
+    Get rating for an artifact (updated for OpenAPI spec)
     
     Args:
         artifact_id: Artifact ID
         
     Returns:
-        Dictionary with rating scores, or None if not rated
+        Dictionary with rating scores and latencies, or None if not rated
     """
     try:
         with get_db() as conn:
             cursor = conn.cursor()
             cursor.execute("""
-                SELECT bus_factor, correctness, ramp_up, responsive_maintainer,
-                       license_score, good_pinning_practice, pull_request, net_score,
-                       reproducibility, reviewedness, tree_score, computed_at
+                SELECT name, category,
+                       net_score, net_score_latency,
+                       ramp_up_time, ramp_up_time_latency,
+                       bus_factor, bus_factor_latency,
+                       performance_claims, performance_claims_latency,
+                       license, license_latency,
+                       dataset_and_code_score, dataset_and_code_score_latency,
+                       dataset_quality, dataset_quality_latency,
+                       code_quality, code_quality_latency,
+                       reproducibility, reproducibility_latency,
+                       reviewedness, reviewedness_latency,
+                       tree_score, tree_score_latency,
+                       size_score_json, size_score_latency,
+                       computed_at
                 FROM ratings
                 WHERE artifact_id = ?
             """, (artifact_id,))
@@ -179,19 +211,42 @@ async def get_rating(artifact_id: int) -> Optional[Dict]:
             if not row:
                 return None
             
+            # Parse size_score JSON
+            size_score = json.loads(row[24]) if row[24] else {
+                'raspberry_pi': 0.0,
+                'jetson_nano': 0.0,
+                'desktop_pc': 1.0,
+                'aws_server': 1.0
+            }
+            
             return {
-                'BusFactor': row[0],
-                'Correctness': row[1],
-                'RampUp': row[2],
-                'ResponsiveMaintainer': row[3],
-                'LicenseScore': row[4],
-                'GoodPinningPractice': row[5],
-                'PullRequest': row[6],
-                'NetScore': row[7],
-                'Reproducibility': row[8],
-                'Reviewedness': row[9],
-                'TreeScore': row[10],
-                'computed_at': row[11]
+                'name': row[0],
+                'category': row[1],
+                'net_score': row[2],
+                'net_score_latency': row[3],
+                'ramp_up_time': row[4],
+                'ramp_up_time_latency': row[5],
+                'bus_factor': row[6],
+                'bus_factor_latency': row[7],
+                'performance_claims': row[8],
+                'performance_claims_latency': row[9],
+                'license': row[10],
+                'license_latency': row[11],
+                'dataset_and_code_score': row[12],
+                'dataset_and_code_score_latency': row[13],
+                'dataset_quality': row[14],
+                'dataset_quality_latency': row[15],
+                'code_quality': row[16],
+                'code_quality_latency': row[17],
+                'reproducibility': row[18],
+                'reproducibility_latency': row[19],
+                'reviewedness': row[20],
+                'reviewedness_latency': row[21],
+                'tree_score': row[22],
+                'tree_score_latency': row[23],
+                'size_score': size_score,
+                'size_score_latency': row[25],
+                'computed_at': row[26]
             }
             
     except Exception as e:
@@ -250,4 +305,82 @@ async def check_artifact_exists(name: str, version: str, type_: str) -> Optional
             
     except Exception as e:
         logger.error(f"Failed to check artifact existence: {e}", exc_info=True)
+        raise
+
+
+async def search_artifacts(
+    name: Optional[str] = None,
+    types: Optional[List[str]] = None,
+    limit: int = 100,
+    offset: int = 0
+) -> Tuple[List[Dict], int]:
+    """
+    Search for artifacts based on query criteria
+    
+    Args:
+        name: Artifact name to search for, or "*" for all artifacts
+        types: List of artifact types to filter by (model, dataset, code)
+        limit: Maximum number of results to return
+        offset: Number of results to skip (for pagination)
+        
+    Returns:
+        Tuple of (list of artifact dictionaries, total count)
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            
+            # Build query dynamically based on filters
+            query = "SELECT id, name, version, type FROM artifacts WHERE 1=1"
+            params = []
+            
+            # Filter by name (support wildcard "*")
+            if name and name != "*":
+                query += " AND name = ?"
+                params.append(name)
+            
+            # Filter by types
+            if types:
+                placeholders = ','.join(['?' for _ in types])
+                query += f" AND type IN ({placeholders})"
+                params.extend([t.lower() for t in types])
+            
+            # Add ordering and pagination
+            query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+            params.extend([limit, offset])
+            
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+            
+            # Get total count for pagination
+            count_query = "SELECT COUNT(*) FROM artifacts WHERE 1=1"
+            count_params = []
+            
+            if name and name != "*":
+                count_query += " AND name = ?"
+                count_params.append(name)
+            
+            if types:
+                placeholders = ','.join(['?' for _ in types])
+                count_query += f" AND type IN ({placeholders})"
+                count_params.extend([t.lower() for t in types])
+            
+            cursor.execute(count_query, count_params)
+            total_count = cursor.fetchone()[0]
+            
+            results = [
+                {
+                    'id': row[0],
+                    'name': row[1],
+                    'version': row[2],
+                    'type': row[3]
+                }
+                for row in rows
+            ]
+            
+            logger.info(f"Found {len(results)} artifacts (total: {total_count})")
+            return results, total_count
+            
+    except Exception as e:
+        logger.error(f"Failed to search artifacts: {e}", exc_info=True)
         raise

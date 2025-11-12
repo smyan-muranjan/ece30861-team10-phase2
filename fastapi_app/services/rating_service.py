@@ -17,7 +17,7 @@ from src.core import build_context_for_url, check_ingest_threshold, evaluate_met
 logger = logging.getLogger(__name__)
 
 
-async def rate_artifact(url: str, resource_id: int, category: str, ctx: Any = None) -> Tuple[Dict[str, float], float, bool]:
+async def rate_artifact(url: str, resource_id: int, category: str, ctx: Any = None) -> Tuple[Dict[str, float], float, bool, Dict[str, float]]:
     """
     Rate an artifact using Phase 1 metrics
     
@@ -28,7 +28,7 @@ async def rate_artifact(url: str, resource_id: int, category: str, ctx: Any = No
         ctx: Optional pre-built context (if None, will build from URL)
         
     Returns:
-        Tuple of (scores_dict, net_score, passes_threshold)
+        Tuple of (scores_dict, net_score, passes_threshold, latencies_dict)
         
     Raises:
         Exception if rating fails
@@ -55,7 +55,7 @@ async def rate_artifact(url: str, resource_id: int, category: str, ctx: Any = No
         # Check if meets ingestion threshold (>= 0.5 for each metric)
         passes = check_ingest_threshold(scores, ctx)
         
-        return scores, net_score, passes
+        return scores, net_score, passes, latencies
         
     except Exception as e:
         logger.error(f"Failed to rate artifact: {e}", exc_info=True)
