@@ -7,16 +7,17 @@ Complete guide for deploying the ECE 461 project on AWS EC2 with GitHub Actions 
 ## Table of Contents
 
 1. [Overview](#overview)
-2. [Quick Start](#quick-start)
-3. [Prerequisites](#prerequisites)
-4. [Initial EC2 Setup](#initial-ec2-setup)
-5. [GitHub Actions Configuration](#github-actions-configuration)
-6. [Deployment Methods](#deployment-methods)
-7. [Service Management](#service-management)
-8. [Monitoring and Debugging](#monitoring-and-debugging)
-9. [Cost Management](#cost-management)
-10. [Troubleshooting](#troubleshooting)
-11. [Migration Notes](#migration-notes)
+2. [Quick Start](#quick-start) - **Start here for first-time setup**
+3. [Prerequisites](#prerequisites) - Detailed AWS resource requirements
+4. [GitHub Actions Configuration](#github-actions-configuration) - CI/CD setup details
+5. [Deployment Methods](#deployment-methods) - Different ways to deploy
+6. [Service Management](#service-management) - Managing the running service
+7. [Monitoring and Debugging](#monitoring-and-debugging) - Logs and health checks
+8. [Cost Management](#cost-management) - Optimize your AWS bill
+9. [Troubleshooting](#troubleshooting) - Common issues and solutions
+10. [Rollback Procedure](#rollback-procedure) - Recover from bad deployments
+11. [Maintenance Checklist](#maintenance-checklist) - Ongoing tasks
+12. [Migration Notes](#migration-notes) - Lambda to EC2 transition info
 
 ---
 
@@ -45,6 +46,8 @@ The deployment uses:
 ---
 
 ## Quick Start
+
+> **Note**: This guide uses a **single EC2 instance** for both production and preview deployments. Preview environments run on different ports (8001, 8002, etc.) on the same instance, saving costs while maintaining isolation.
 
 ### 1. Launch EC2 Instance (5 minutes)
 
@@ -182,9 +185,28 @@ aws ec2 describe-instances \
 
 ---
 
-### 5. Test Your Setup (2 minutes)
+### 5. Configure GitHub Secrets (3 minutes)
 
-Still in EC2 terminal:
+Now set up GitHub Actions for automated deployments.
+
+1. Go to: `https://github.com/YOUR_USERNAME/YOUR_REPO/settings/secrets/actions`
+
+2. Click **"New repository secret"** for each:
+
+| Secret Name | Value | Where to Get It |
+|-------------|-------|-----------------|
+| `AWS_ACCESS_KEY_ID` | Your AWS access key | See Prerequisites section |
+| `AWS_SECRET_ACCESS_KEY` | Your AWS secret key | See Prerequisites section |
+| `PRODUCTION_EC2_INSTANCE_ID` | From step 4 above | `i-0abcd1234efgh5678` |
+| `PREVIEW_EC2_INSTANCE_ID` | **Same as above** | `i-0abcd1234efgh5678` |
+| `PRODUCTION_API_URL` | `http://` + Public DNS | `http://ec2-3-85-123-45.compute-1.amazonaws.com` |
+| `PREVIEW_EC2_HOST` | Public DNS (no http://) | `ec2-3-85-123-45.compute-1.amazonaws.com` |
+
+---
+
+### 6. Test Your Setup (2 minutes)
+
+In your EC2 terminal:
 
 ```bash
 # Check if service is ready
@@ -199,9 +221,35 @@ curl http://localhost:8000/health
 
 ---
 
+### 7. Deploy from GitHub (1 minute)
+
+From your **local machine**:
+
+```bash
+# Push to main branch
+git add .
+git commit -m "Configure EC2 deployment"
+git push origin implement-baseline-endpoints
+
+# Watch deployment
+# Go to: https://github.com/YOUR_USERNAME/YOUR_REPO/actions
+```
+
+After ~3-5 minutes, your API will be live at:
+```
+http://YOUR_EC2_DNS/health
+http://YOUR_EC2_DNS/docs  (interactive API docs)
+```
+
+🎉 **You're done!** Your FastAPI backend is now deployed on EC2 with automated CI/CD.
+
+---
+
 ## Prerequisites
 
 ### AWS Resources
+
+> **Single Instance Setup**: This guide assumes you're using **one EC2 instance** for both production and preview deployments. This is the recommended approach for cost efficiency in school projects.
 
 #### 1. IAM Role for EC2
 
@@ -277,6 +325,21 @@ Or create a new one:
 aws s3 mb s3://your-bucket-name
 ```
 
+#### 4. AWS Access Keys
+
+You'll need AWS access keys to configure GitHub Actions for automated deployments.
+
+**To create access keys:**
+1. Go to: https://console.aws.amazon.com/iam/home#/users
+2. Click your username → Security credentials tab
+3. Scroll to "Access keys" → Create access key
+4. Select "Command Line Interface (CLI)" → Next → Create
+5. **Copy both values** (you can't see them again!)
+   - Access key ID (e.g., `AKIAIOSFODNN7EXAMPLE`)
+   - Secret access key (e.g., `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`)
+
+**Save these securely!** You'll add them as GitHub secrets in the Quick Start section.
+
 ---
 
 ## GitHub Actions Configuration
@@ -292,17 +355,11 @@ Click **"New repository secret"** for each:
 | `AWS_ACCESS_KEY_ID` | AWS access key for deployments | `AKIAIOSFODNN7EXAMPLE` |
 | `AWS_SECRET_ACCESS_KEY` | AWS secret key | `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY` |
 | `PRODUCTION_EC2_INSTANCE_ID` | EC2 instance ID for production | `i-1234567890abcdef0` |
-| `PREVIEW_EC2_INSTANCE_ID` | EC2 instance ID for preview (can be same) | `i-1234567890abcdef0` |
+| `PREVIEW_EC2_INSTANCE_ID` | **Same as production instance ID** | `i-1234567890abcdef0` |
 | `PRODUCTION_API_URL` | Full URL of production API | `http://ec2-3-85-123-45.compute-1.amazonaws.com` |
-| `PREVIEW_EC2_HOST` | Public DNS/IP for preview (no http://) | `ec2-3-85-123-45.compute-1.amazonaws.com` |
+| `PREVIEW_EC2_HOST` | **Same as production DNS** (no http://) | `ec2-3-85-123-45.compute-1.amazonaws.com` |
 
-### Getting AWS Access Keys
-
-1. Go to: https://console.aws.amazon.com/iam/home#/users
-2. Click your username → Security credentials tab
-3. Scroll to "Access keys" → Create access key
-4. Select "Command Line Interface (CLI)" → Next → Create
-5. **Copy both values** (you can't see them again!)
+> **Important**: For cost efficiency, use the **same EC2 instance** for both production and preview. Set both `PRODUCTION_EC2_INSTANCE_ID` and `PREVIEW_EC2_INSTANCE_ID` to the same value. Preview deployments will run on different ports (8001, 8002, etc.) on the same instance.
 
 ### Workflow Overview
 
@@ -326,21 +383,29 @@ Click **"New repository secret"** for each:
 
 #### Preview Deployment (Pull Request)
 
+Preview deployments run on the **same EC2 instance** as production, but on different ports for isolation.
+
 1. **Build and Test Job** (same as above)
 
 2. **Deploy Preview Job**
    - Download deployment artifact
    - Upload to S3 with PR number
-   - Deploy to preview EC2
+   - Deploy to **same EC2 instance** as production
    - Create systemd service on unique port (8000 + PR#)
    - Start preview service
-   - Comment on PR with preview URL
+   - Comment on PR with preview URL (e.g., `http://YOUR_EC2_DNS:8001`)
 
 3. **Cleanup Preview Job** (on PR close)
    - Stop and disable systemd service
    - Remove preview files
    - Delete S3 artifact
    - Comment on PR about cleanup
+
+**Port Assignment:**
+- Production: Port 8000 → `http://YOUR_EC2_DNS`
+- PR #1: Port 8001 → `http://YOUR_EC2_DNS:8001`
+- PR #2: Port 8002 → `http://YOUR_EC2_DNS:8002`
+- PR #N: Port 8000+N → `http://YOUR_EC2_DNS:800N`
 
 ---
 
@@ -675,18 +740,23 @@ aws ec2 describe-instances --instance-ids i-YOUR-INSTANCE-ID \
 - t3.large 24/7 for 1.5 months
 - OR t3.large with stop/start for 4+ months
 
-### Reduce Preview Environment Costs
+### Single Instance Setup (Recommended)
 
-#### Option 1: Use same EC2 instance for production and preview
+**Use one EC2 instance for both production and preview** (already configured in this guide):
+
 ```yaml
 # In GitHub secrets, set both to same instance ID
-PRODUCTION_EC2_INSTANCE_ID: i-same-instance-id
-PREVIEW_EC2_INSTANCE_ID: i-same-instance-id
+PRODUCTION_EC2_INSTANCE_ID: i-1234567890abcdef0
+PREVIEW_EC2_INSTANCE_ID: i-1234567890abcdef0  # Same instance!
 ```
 
-#### Option 2: Use on-demand spot instance for previews
-- Launch preview EC2 as spot instance (~70% cost reduction)
-- Acceptable for non-critical preview environments
+**Benefits:**
+- 50% cost reduction (one instance instead of two)
+- Easier to maintain and monitor
+- Preview environments isolated by port numbers
+- Sufficient for school projects with limited concurrent PRs
+
+**Alternative**: If you need complete isolation or expect many concurrent PRs (5+), you can launch a separate EC2 instance for previews and use a spot instance (~70% cost reduction).
 
 ### Scaling Options
 
