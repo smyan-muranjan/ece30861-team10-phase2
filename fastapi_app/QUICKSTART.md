@@ -51,6 +51,11 @@ curl http://localhost:8000/artifacts/model/1
 # Get model rating by ID (returns computed metrics)
 curl http://localhost:8000/artifact/model/1/rate
 
+# Check license compatibility (model + GitHub project)
+curl -X POST http://localhost:8000/artifact/model/1/license-check \
+  -H "Content-Type: application/json" \
+  -d '{"github_url": "https://github.com/openai/whisper"}'
+
 # List all artifacts (using wildcard)
 curl -X POST http://localhost:8000/artifacts \
   -H "Content-Type: application/json" \
@@ -81,6 +86,7 @@ curl -X DELETE http://localhost:8000/reset
 | GET | `/artifacts/{type}/{id}` | ✅ Working |
 | POST | `/artifacts` | ✅ Working |
 | GET | `/artifact/model/{id}/rate` | ✅ Working |
+| POST | `/artifact/model/{id}/license-check` | ✅ Working |
 | DELETE | `/reset` | ✅ Working |
 
 ## File Structure

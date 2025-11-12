@@ -666,19 +666,114 @@ async def check_license(
 ):
     """
     Check license compatibility (BASELINE)
-    Assess if GitHub project license is compatible with model license
+    
+    Assess whether the GitHub project's license is compatible with the model's license
+    for fine-tuning and inference/generation usage.
+    
+    Based on ModelGo concepts for license compatibility analysis.
+    
+    Args:
+        id: Model artifact ID
+        request: SimpleLicenseCheckRequest with github_url
+        x_authorization: Authentication token
+        
+    Returns:
+        bool: True if licenses are compatible, False otherwise
+        
+    Status codes:
+        200: License compatibility analysis produced successfully
+        400: Malformed request or unsupported usage context
+        403: Authentication failed
+        404: Artifact or GitHub project not found
+        502: External license information could not be retrieved
     """
-    # TODO: Validate authentication
-    # TODO: Get model license from metadata
-    # TODO: Get GitHub license from API
-    # TODO: Check compatibility using ModelGo logic
-    
-    logger.info(f"Checking license for model id={id}, github={request.github_url}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
+    from services.license_service import (
+        get_model_license_from_db,
+        detect_license_from_github,
+        check_compatibility
     )
+    from services.artifact_service import get_artifact_by_id
+    
+    logger.info(f"License check requested: model_id={id}, github_url={request.github_url}")
+    
+    # Validate authentication (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for license check on artifact {id}")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
+    
+    try:
+        # Step 1: Verify artifact exists and is a model
+        artifact = await get_artifact_by_id(id)
+        if not artifact:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Artifact with id {id} does not exist"
+            )
+        
+        if artifact['type'] != 'model':
+            raise HTTPException(
+                status_code=400,
+                detail=f"Artifact {id} is not a model (type: {artifact['type']}). License check only supported for models."
+            )
+        
+        # Step 2: Validate GitHub URL format
+        import re
+        github_pattern = r"https?://github\.com/([-.\w]+)/([-.\w]+)"
+        if not re.match(github_pattern, request.github_url, re.IGNORECASE):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid GitHub URL format. Expected: https://github.com/owner/repo"
+            )
+        
+        # Step 3: Get model license
+        logger.info(f"Retrieving license for model {id}")
+        model_license = get_model_license_from_db(id)
+        
+        if not model_license or model_license == "unknown":
+            logger.warning(f"Model {id} has no detectable license")
+            # Return False for conservative approach - can't verify compatibility
+            return False
+        
+        logger.info(f"Model {id} license: {model_license}")
+        
+        # Step 4: Get GitHub project license
+        logger.info(f"Retrieving license for GitHub project: {request.github_url}")
+        github_license = detect_license_from_github(request.github_url)
+        
+        if not github_license or github_license == "unknown":
+            logger.warning(f"GitHub project has no detectable license: {request.github_url}")
+            raise HTTPException(
+                status_code=404,
+                detail="The GitHub project could not be found or has no detectable license"
+            )
+        
+        logger.info(f"GitHub project license: {github_license}")
+        
+        # Step 5: Check compatibility for fine-tuning and inference
+        # Per the spec: "for fine-tune + inference/generation"
+        is_compatible, explanation = check_compatibility(
+            model_license=model_license,
+            github_license=github_license,
+            usage_context="fine_tune_and_inference"
+        )
+        
+        logger.info(f"License compatibility result: {is_compatible} - {explanation}")
+        
+        return is_compatible
+        
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error during license check: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail=f"External license information could not be retrieved: {str(e)}"
+        )
 
 
 
