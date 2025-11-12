@@ -37,6 +37,7 @@ Background Task:
 | `download_service.py` | Download from GitHub/HF to S3 | `lambdas/artifactUpload/download_helper.py` |
 | `s3_service.py` | S3 operations (upload, download, presigned URLs) | New |
 | `artifact_service.py` | SQLite CRUD for artifacts | New (replaces DynamoDB) |
+| `zip_service.py` | Create ZIP files from S3 artifacts | `lambdas/artifactZip/app.py` |
 
 ### Database Changes
 

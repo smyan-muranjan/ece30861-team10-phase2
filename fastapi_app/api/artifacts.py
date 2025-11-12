@@ -202,38 +202,90 @@ async def upload_dataset_background(artifact_id: int, url: str, s3_prefix: str, 
     Background task to upload dataset to S3
     (Datasets don't need rating, so upload immediately)
     """
+    from ..services.zip_service import create_zip_from_s3
+    from ..database import get_db
+    
     try:
         logger.info(f"Background upload starting for dataset artifact {artifact_id}")
         
-        # Download and upload to S3
+        # Step 1: Download and upload to S3
         metadata = await download_artifact_to_s3(url, s3_prefix)
+        logger.info(f"Downloaded {metadata.get('file_count', 0)} files to S3")
         
-        # Update database with S3 info
-        # TODO: Update artifact with s3_prefix, zip_key
+        # Step 2: Create ZIP from uploaded files
+        zip_result = await create_zip_from_s3(s3_prefix, zip_key)
+        logger.info(f"Created ZIP with {zip_result['file_count']} files, "
+                   f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB")
+        
+        # Step 3: Update database with S3 info
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE artifacts 
+                SET s3_prefix = ?, zip_key = ?
+                WHERE id = ?
+            """, (s3_prefix, zip_key, artifact_id))
+            conn.commit()
         
         logger.info(f"Background upload completed for artifact {artifact_id}")
         
     except Exception as e:
         logger.error(f"Background upload failed for artifact {artifact_id}: {e}", exc_info=True)
+        # Mark artifact as failed in database
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute("""
+                    UPDATE artifacts SET s3_prefix = NULL, zip_key = NULL WHERE id = ?
+                """, (artifact_id,))
+                conn.commit()
+        except:
+            pass
 
 
 async def upload_artifact_background(artifact_id: int, url: str, s3_prefix: str, zip_key: str):
     """
     Background task to upload MODEL/CODE artifact to S3 after rating passes
     """
+    from ..services.zip_service import create_zip_from_s3
+    from ..database import get_db
+    
     try:
         logger.info(f"Background upload starting for artifact {artifact_id}")
         
-        # Download and upload to S3
+        # Step 1: Download and upload to S3
         metadata = await download_artifact_to_s3(url, s3_prefix)
+        logger.info(f"Downloaded {metadata.get('file_count', 0)} files to S3")
         
-        # Update database with S3 info
-        # TODO: Update artifact with s3_prefix, zip_key
+        # Step 2: Create ZIP from uploaded files
+        zip_result = await create_zip_from_s3(s3_prefix, zip_key)
+        logger.info(f"Created ZIP with {zip_result['file_count']} files, "
+                   f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB")
+        
+        # Step 3: Update database with S3 info
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE artifacts 
+                SET s3_prefix = ?, zip_key = ?
+                WHERE id = ?
+            """, (s3_prefix, zip_key, artifact_id))
+            conn.commit()
         
         logger.info(f"Background upload completed for artifact {artifact_id}")
         
     except Exception as e:
         logger.error(f"Background upload failed for artifact {artifact_id}: {e}", exc_info=True)
+        # Mark artifact as failed in database
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute("""
+                    UPDATE artifacts SET s3_prefix = NULL, zip_key = NULL WHERE id = ?
+                """, (artifact_id,))
+                conn.commit()
+        except:
+            pass
 
 
 
