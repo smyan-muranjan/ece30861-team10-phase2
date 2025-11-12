@@ -6,3 +6,11 @@ __pycache__/
 *.pyo
 *.pyd
 get_auth_token.ps1
+# Runtime model storage (never commit)
+fastapi_app/local_storage/
+*.safetensors
+*.bin
+*.msgpack
+*.onnx
+*.ot
+*.h5
