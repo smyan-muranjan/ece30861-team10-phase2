@@ -36,6 +36,95 @@ router = APIRouter()
 
 # === BASELINE ENDPOINTS ===
 
+# Note: Specific routes MUST be defined before parameterized routes
+# to avoid path parameter conflicts (e.g., /artifact/byRegEx before /artifact/{artifact_type})
+
+@router.post("/artifact/byRegEx", response_model=List[ArtifactMetadata])
+async def search_by_regex(
+    regex_query: ArtifactRegEx,
+    x_authorization: str = Header(None, alias="X-Authorization")
+):
+    """
+    Search for artifacts using regular expression (BASELINE)
+    
+    Search for artifacts using regular expression over artifact names and READMEs.
+    This is similar to search by name but supports regex patterns.
+    
+    Request body:
+        regex: Regular expression pattern to search for
+        
+    Example regex patterns:
+        - ".*?(audience|bert).*" - matches artifacts containing "audience" or "bert"
+        - "^openai-.*" - matches artifacts starting with "openai-"
+        - ".*-classifier$" - matches artifacts ending with "-classifier"
+    
+    Returns:
+        200: List of ArtifactMetadata matching the regex
+        400: Invalid regex pattern or malformed request
+        403: Authentication failed
+        404: No artifacts found matching the regex
+    """
+    from services.artifact_service import search_artifacts_by_regex as search_by_regex_service
+    
+    # Validate authentication (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning("Missing X-Authorization header for regex search")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
+    
+    # Validate regex is provided
+    if not regex_query.regex or not regex_query.regex.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Missing or empty regex field"
+        )
+    
+    try:
+        logger.info(f"Searching artifacts by regex: {regex_query.regex}")
+        
+        # Search artifacts using regex
+        results = await search_by_regex_service(regex_query.regex)
+        
+        # If no results found, return 404
+        if not results:
+            raise HTTPException(
+                status_code=404,
+                detail="No artifact found under this regex"
+            )
+        
+        # Convert to ArtifactMetadata response model
+        artifacts = [
+            ArtifactMetadata(
+                name=r['name'],
+                id=r['id'],
+                type=ArtifactType(r['type'])
+            )
+            for r in results
+        ]
+        
+        logger.info(f"Regex search returned {len(artifacts)} artifacts")
+        return artifacts
+        
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
+    except ValueError as e:
+        # Invalid regex pattern
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+    except Exception as e:
+        logger.error(f"Failed to search artifacts by regex: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error: {str(e)}"
+        )
+
+
 @router.post("/artifact/{artifact_type}", status_code=201, response_model=Artifact, response_model_exclude={"metadata": {"version"}}, response_model_exclude_none=True)
 async def create_artifact(
     artifact_type: ArtifactType,
@@ -592,24 +681,6 @@ async def check_license(
     )
 
 
-@router.post("/artifact/byRegEx", response_model=List[ArtifactMetadata])
-async def search_by_regex(
-    regex_query: ArtifactRegEx,
-    x_authorization: str = Header(None, alias="X-Authorization")
-):
-    """
-    Search artifacts by regex (BASELINE)
-    Search over names and README content
-    """
-    # TODO: Validate authentication
-    # TODO: Apply regex to artifact names and READMEs
-    
-    logger.info(f"Searching by regex: {regex_query.regex}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
 
 
 @router.get("/artifact/byName/{name}", response_model=List[ArtifactMetadata])

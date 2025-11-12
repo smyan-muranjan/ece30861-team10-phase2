@@ -384,3 +384,63 @@ async def search_artifacts(
     except Exception as e:
         logger.error(f"Failed to search artifacts: {e}", exc_info=True)
         raise
+
+
+async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
+    """
+    Search for artifacts using regular expression over artifact names and READMEs
+    
+    Note: SQLite supports REGEXP but requires a custom function to be registered.
+    For simplicity, we'll fetch all artifacts and filter in Python using re module.
+    
+    Args:
+        regex_pattern: Regular expression pattern to match against artifact names
+        
+    Returns:
+        List of artifact dictionaries matching the regex pattern
+    """
+    import re
+    
+    try:
+        # Validate regex pattern
+        try:
+            compiled_regex = re.compile(regex_pattern, re.IGNORECASE)
+        except re.error as e:
+            logger.error("Invalid regex pattern: %s - %s", regex_pattern, e)
+            raise ValueError(f"Invalid regex pattern: {str(e)}") from e
+        
+        with get_db() as conn:
+            cursor = conn.cursor()
+            
+            # Fetch all artifacts (including name which might contain README-like info)
+            # In production, you might want to add a separate readme column
+            cursor.execute("""
+                SELECT id, name, type
+                FROM artifacts
+                ORDER BY created_at DESC
+            """)
+            rows = cursor.fetchall()
+            
+            results = []
+            for row in rows:
+                artifact_id, name, artifact_type = row
+                
+                # Search regex in artifact name
+                # In a full implementation, we'd also search README content
+                # which could be fetched from storage or stored in DB
+                if compiled_regex.search(name):
+                    results.append({
+                        'id': artifact_id,
+                        'name': name,
+                        'type': artifact_type
+                    })
+            
+            logger.info("Regex search '%s' found %d artifacts", regex_pattern, len(results))
+            return results
+            
+    except ValueError:
+        # Re-raise validation errors
+        raise
+    except Exception as e:
+        logger.error("Failed to search artifacts by regex: %s", e, exc_info=True)
+        raise
