@@ -44,3 +44,6 @@ frontend/.next/
 
 # AWS
 .aws/
+
+# Local storage
+local_storage/
