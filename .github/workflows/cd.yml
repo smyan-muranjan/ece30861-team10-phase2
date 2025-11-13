@@ -91,6 +91,31 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
 
+      - name: Start EC2 instance
+        run: |
+          INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
+          
+          # Check instance state
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" \
+            --output text)
+          
+          echo "Instance state: $STATE"
+          
+          if [ "$STATE" = "stopped" ]; then
+            echo "Starting EC2 instance..."
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+            echo "Instance started successfully!"
+            
+            # Wait for SSM agent to be ready
+            echo "Waiting for SSM agent..."
+            sleep 30
+          else
+            echo "Instance already running"
+          fi
+
       - name: Deploy to EC2 via SSM
         run: |
           INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
@@ -171,6 +196,15 @@ jobs:
           echo "Health check failed after 10 attempts"
           exit 1
 
+      - name: Stop EC2 instance
+        if: always()  # Run even if previous steps fail
+        run: |
+          INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
+          
+          echo "Stopping EC2 instance to save costs..."
+          aws ec2 stop-instances --instance-ids "$INSTANCE_ID"
+          echo "Instance stop initiated. It will shut down in ~30 seconds."
+
   # JOB 3: Deploy Preview Environment (on PR open/update)
   deploy-preview:
     needs: build-and-test
@@ -189,6 +223,31 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
+
+      - name: Start EC2 instance
+        run: |
+          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
+          
+          # Check instance state
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" \
+            --output text)
+          
+          echo "Instance state: $STATE"
+          
+          if [ "$STATE" = "stopped" ]; then
+            echo "Starting EC2 instance for preview..."
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+            echo "Instance started successfully!"
+            
+            # Wait for SSM agent to be ready
+            echo "Waiting for SSM agent..."
+            sleep 30
+          else
+            echo "Instance already running"
+          fi
 
       - name: Deploy to Preview EC2
         run: |
@@ -307,6 +366,31 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
 
+      - name: Start EC2 instance if stopped
+        run: |
+          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
+          
+          # Check instance state
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" \
+            --output text)
+          
+          echo "Instance state: $STATE"
+          
+          if [ "$STATE" = "stopped" ]; then
+            echo "Starting EC2 instance for cleanup..."
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+            echo "Instance started successfully!"
+            
+            # Wait for SSM agent to be ready
+            echo "Waiting for SSM agent..."
+            sleep 30
+          else
+            echo "Instance already running"
+          fi
+
       - name: Cleanup Preview Environment
         run: |
           INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
@@ -332,6 +416,14 @@ jobs:
           
           # Delete S3 artifact
           aws s3 rm s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz || true
+
+      - name: Stop EC2 instance
+        run: |
+          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
+          
+          echo "Stopping EC2 instance to save costs..."
+          aws ec2 stop-instances --instance-ids "$INSTANCE_ID"
+          echo "Instance stop initiated. It will shut down in ~30 seconds."
 
       - name: Comment PR with cleanup status
         uses: actions/github-script@v7
