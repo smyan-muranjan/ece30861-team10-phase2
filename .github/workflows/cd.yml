@@ -181,19 +181,65 @@ jobs:
 
       - name: Health check
         run: |
-          PRODUCTION_URL="${{ secrets.PRODUCTION_API_URL }}"
+          INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
           
-          for i in {1..10}; do
-            if curl -f "${PRODUCTION_URL}/health" > /dev/null 2>&1; then
-              echo "Health check passed!"
-              curl "${PRODUCTION_URL}/health"
+          echo "Running health check on EC2 instance..."
+          
+          # Run health check via SSM (checks localhost:8000 on the instance)
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters 'commands=[
+              "for i in {1..10}; do",
+              "  if curl -f http://localhost:8000/health > /dev/null 2>&1; then",
+              "    echo \"Health check passed!\"",
+              "    curl http://localhost:8000/health",
+              "    exit 0",
+              "  fi",
+              "  echo \"Waiting for service... (attempt $i/10)\"",
+              "  sleep 5",
+              "done",
+              "echo \"Health check failed after 10 attempts\"",
+              "sudo systemctl status ece461-api",
+              "exit 1"
+            ]' \
+            --comment "Health check for production deployment" \
+            --output text \
+            --query "Command.CommandId")
+          
+          echo "Health check Command ID: $COMMAND_ID"
+          
+          # Wait for health check to complete
+          for i in {1..30}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query "Status" \
+              --output text)
+            
+            if [ "$STATUS" = "Success" ]; then
+              echo "✅ Health check passed!"
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$INSTANCE_ID" \
+                --query "StandardOutputContent" \
+                --output text
               exit 0
+            elif [ "$STATUS" = "Failed" ]; then
+              echo "❌ Health check failed!"
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$INSTANCE_ID" \
+                --query '{Output:StandardOutputContent,Error:StandardErrorContent}' \
+                --output json
+              exit 1
             fi
-            echo "Waiting for service to be ready... (attempt $i/10)"
-            sleep 10
+            
+            echo "Health check status: $STATUS (waiting...)"
+            sleep 2
           done
           
-          echo "Health check failed after 10 attempts"
+          echo "Health check timed out"
           exit 1
 
       - name: Stop EC2 instance
@@ -417,14 +463,12 @@ jobs:
           
           # Delete S3 artifact
           aws s3 rm s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz || true
-
-      - name: Stop EC2 instance
-        run: |
-          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
           
-          echo "Stopping EC2 instance to save costs..."
-          aws ec2 stop-instances --instance-ids "$INSTANCE_ID"
-          echo "Instance stop initiated. It will shut down in ~30 seconds."
+          # Note: We don't stop the instance here because:
+          # 1. If PR was merged, production deployment needs the instance running
+          # 2. Production deployment will stop it after it's done
+          # 3. If PR was closed without merge, instance stays running (acceptable cost trade-off)
+          echo "Preview cleanup complete. Instance left running for potential production deployment."
 
       - name: Comment PR with cleanup status
         uses: actions/github-script@v7
