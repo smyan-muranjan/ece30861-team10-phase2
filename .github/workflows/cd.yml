@@ -101,17 +101,20 @@ jobs:
               "set -e",
               "sudo mkdir -p ${{ env.APP_DIR }}",
               "cd ${{ env.APP_DIR }}",
-              "aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/production/latest.tar.gz /tmp/deployment.tar.gz",
-              "sudo tar -xzf /tmp/deployment.tar.gz -C ${{ env.APP_DIR }}",
+              "aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/production/latest.tar.gz ${{ env.APP_DIR }}/deployment.tar.gz",
+              "sudo tar -xzf ${{ env.APP_DIR }}/deployment.tar.gz -C ${{ env.APP_DIR }}",
               "sudo chown -R ec2-user:ec2-user ${{ env.APP_DIR }}",
               "cd ${{ env.APP_DIR }}/fastapi_app",
-              "python3 -m pip install --upgrade pip",
-              "pip3 install -r requirements.txt",
-              "pip3 install -r ../requirements.txt",
+              "export TMPDIR=${{ env.APP_DIR }}/tmp",
+              "mkdir -p ${{ env.APP_DIR }}/tmp",
+              "python3 -m pip install --no-cache-dir --upgrade pip",
+              "pip3 install --no-cache-dir -r requirements.txt",
+              "pip3 install --no-cache-dir -r ../requirements.txt",
               "sudo systemctl restart ${{ env.SERVICE_NAME }}",
               "sleep 5",
               "sudo systemctl status ${{ env.SERVICE_NAME }}",
-              "rm -f /tmp/deployment.tar.gz"
+              "rm -f ${{ env.APP_DIR }}/deployment.tar.gz",
+              "rm -rf ${{ env.APP_DIR }}/tmp"
             ]' \
             --comment "Deploy FastAPI app to production" \
             --output text \
@@ -200,14 +203,16 @@ jobs:
               \"set -e\",
               \"sudo mkdir -p ${PREVIEW_DIR}\",
               \"cd ${PREVIEW_DIR}\",
-              \"aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz /tmp/preview-${PR_NUMBER}.tar.gz\",
-              \"sudo tar -xzf /tmp/preview-${PR_NUMBER}.tar.gz -C ${PREVIEW_DIR}\",
+              \"aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
+              \"sudo tar -xzf ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz -C ${PREVIEW_DIR}\",
               \"sudo chown -R ec2-user:ec2-user ${PREVIEW_DIR}\",
               \"cd ${PREVIEW_DIR}/fastapi_app\",
               \"python3 -m venv venv\",
               \"source venv/bin/activate\",
-              \"pip install -r requirements.txt\",
-              \"pip install -r ../requirements.txt\",
+              \"export TMPDIR=${PREVIEW_DIR}/tmp\",
+              \"mkdir -p ${PREVIEW_DIR}/tmp\",
+              \"pip install --no-cache-dir -r requirements.txt\",
+              \"pip install --no-cache-dir -r ../requirements.txt\",
               \"sudo systemctl stop ece461-api-pr-${PR_NUMBER} || true\",
               \"echo '[Unit]' | sudo tee /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Description=ECE461 API Preview PR ${PR_NUMBER}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
@@ -223,7 +228,8 @@ jobs:
               \"sudo systemctl start ece461-api-pr-${PR_NUMBER}\",
               \"sleep 5\",
               \"sudo systemctl status ece461-api-pr-${PR_NUMBER}\",
-              \"rm -f /tmp/preview-${PR_NUMBER}.tar.gz\"
+              \"rm -f ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
+              \"rm -rf ${PREVIEW_DIR}/tmp\"
             ]" \
             --comment "Deploy preview for PR ${PR_NUMBER}" \
             --output text \
