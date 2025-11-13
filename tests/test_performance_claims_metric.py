@@ -7,7 +7,9 @@ from src.metrics.performance_claims_metric import PerformanceClaimsMetric
 from src.repo_context import RepoContext
 
 
-def make_ctx(hf_id=None, gh_url=None, card_data=None, readme_content=None, linked_code=None):
+def make_ctx(
+    hf_id=None, gh_url=None, card_data=None, readme_content=None, linked_code=None
+):
     """Create a mock repository context for testing."""
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = hf_id
@@ -19,7 +21,6 @@ def make_ctx(hf_id=None, gh_url=None, card_data=None, readme_content=None, linke
 
 
 class TestPerformanceClaimsMetric:
-
     def test_claims_bad_input(self):
         """Test bad inputs return 0.0 (after adding robustness)."""
         metric = PerformanceClaimsMetric()
@@ -53,7 +54,7 @@ class TestPerformanceClaimsMetric:
         | Task | Score |
         |---|---|
         | MNLI | 90.2 |
-        
+
         Cite us: @article{...}
         """
         ctx = make_ctx(gh_url="g", readme_content=readme)
@@ -87,9 +88,11 @@ class TestPerformanceClaimsMetric:
         """Test HF card data takes priority over linked GitHub."""
         metric = PerformanceClaimsMetric()
         linked_ctx = make_ctx(gh_url="g", readme_content="Performance: 80% accuracy.")
-        base_ctx = make_ctx(hf_id="m", card_data={"content": "f1: 0.5"}, linked_code=[linked_ctx])
+        base_ctx = make_ctx(
+            hf_id="m", card_data={"content": "f1: 0.5"}, linked_code=[linked_ctx]
+        )
         repo_context = {"_ctx_obj": base_ctx}
-        
+
         # Metric evaluates HF card, finds 'f1_score' (1 indicator)
         # Score = 0.3 + (1 * 0.15) = 0.45
         assert abs(metric.evaluate(repo_context) - 0.52) < 0.001

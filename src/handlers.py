@@ -89,9 +89,7 @@ class ModelUrlHandler(UrlHandler):
                 ]
 
                 ctx.readme_text = self.hf_client.get_readme(parsed.hf_id) or ""
-                ctx.model_index = self.hf_client.get_model_index_json(
-                    parsed.hf_id
-                )
+                ctx.model_index = self.hf_client.get_model_index_json(parsed.hf_id)
                 break
 
             except FileNotFoundError as e:
@@ -242,9 +240,7 @@ class CodeUrlHandler(UrlHandler):
                         owner, repo, branch, recursive=True
                     )
                 elif hasattr(self.gh_client, "list_tree"):
-                    tree = self.gh_client.list_tree(
-                        owner, repo, branch, recursive=True
-                    )
+                    tree = self.gh_client.list_tree(owner, repo, branch, recursive=True)
                 if tree:
                     files = []
                     for n in tree:

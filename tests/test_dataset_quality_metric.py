@@ -6,8 +6,16 @@ from src.metrics.dataset_quality_metric import DatasetQualityMetric
 from src.repo_context import RepoContext
 
 
-def make_ctx(files=None, readme=None, tags=None, card_data=None, hf_id=None,
-             gh_url=None, linked_dataset=None, linked_code=None):
+def make_ctx(
+    files=None,
+    readme=None,
+    tags=None,
+    card_data=None,
+    hf_id=None,
+    gh_url=None,
+    linked_dataset=None,
+    linked_code=None,
+):
     ctx = MagicMock(spec=RepoContext)
     ctx.files = files if files is not None else []
     ctx.readme_content = readme if readme is not None else ""
@@ -30,8 +38,11 @@ def test_quality_minimal_repo():
 
 def test_quality_basic_indicators():
     """Typical well-formed context, some indicators present."""
-    files = [MagicMock(path="README.md"), MagicMock(path="schema.json"),
-             MagicMock(path="test/validate.py")]
+    files = [
+        MagicMock(path="README.md"),
+        MagicMock(path="schema.json"),
+        MagicMock(path="test/validate.py"),
+    ]
     readme = "# Dataset\nThis dataset contains validation and information."
     ctx = make_ctx(files=files, readme=readme)
     repo_context = {"_ctx_obj": ctx}
@@ -53,7 +64,9 @@ def test_quality_with_major_org_bonus():
 
 def test_quality_with_gh_url_org_bonus():
     """Major org in GitHub URL yields bonus points."""
-    ctx = make_ctx(gh_url="https://github.com/meta/important-dataset", hf_id="other/other-dataset")
+    ctx = make_ctx(
+        gh_url="https://github.com/meta/important-dataset", hf_id="other/other-dataset"
+    )
     repo_context = {"_ctx_obj": ctx}
     metric = DatasetQualityMetric()
     score = metric.evaluate(repo_context)
@@ -90,8 +103,10 @@ def test_quality_edge_cases_missing_ctx():
 
 def test_quality_indicators_readme_content():
     """Presence of data keywords in README triggers indicators."""
-    ctx = make_ctx(readme="This benchmark uses BookCorpus and "
-                          "Wikipedia as training data and corpus.")
+    ctx = make_ctx(
+        readme="This benchmark uses BookCorpus and "
+        "Wikipedia as training data and corpus."
+    )
     repo_context = {"_ctx_obj": ctx}
     metric = DatasetQualityMetric()
     score = metric.evaluate(repo_context)

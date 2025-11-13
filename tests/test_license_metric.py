@@ -6,17 +6,28 @@ from src.metrics.license_metric import LicenseMetric
 from src.repo_context import FileInfo, RepoContext
 
 
-def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None,
-             tags=None, model_index=None, config_json=None,
-             readme_content=None, linked_code=None):
+def make_ctx(
+    hf_id=None,
+    gh_url=None,
+    files=None,
+    card_data=None,
+    tags=None,
+    model_index=None,
+    config_json=None,
+    readme_content=None,
+    linked_code=None,
+):
     """Create a mock repository context for testing."""
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = hf_id
     ctx.gh_url = gh_url
     if files:
-        ctx.files = [f if isinstance(f, FileInfo)
-                     else FileInfo(path=str(f), size_bytes=0,
-                                   ext=str(f).split('.')[-1]) for f in files]
+        ctx.files = [
+            f
+            if isinstance(f, FileInfo)
+            else FileInfo(path=str(f), size_bytes=0, ext=str(f).split(".")[-1])
+            for f in files
+        ]
     else:
         ctx.files = []
     ctx.card_data = card_data if card_data is not None else {}
@@ -29,7 +40,6 @@ def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None,
 
 
 class TestLicenseMetric:
-
     def test_license_bad_input(self):
         """Test bad inputs return 0.0."""
         metric = LicenseMetric()
@@ -42,7 +52,7 @@ class TestLicenseMetric:
         metric = LicenseMetric()
         ctx = make_ctx(hf_id="m", card_data={"license": "mit"})
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
-        
+
         ctx_gpl = make_ctx(hf_id="m", card_data={"license": "gpl-3.0"})
         assert metric.evaluate({"_ctx_obj": ctx_gpl}) == 0.0
 
@@ -51,7 +61,7 @@ class TestLicenseMetric:
         metric = LicenseMetric()
         ctx = make_ctx(hf_id="m", tags=["license:apache-2.0"])
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
-        
+
         ctx_gpl = make_ctx(hf_id="m", tags=["license:agpl-3.0"])
         assert metric.evaluate({"_ctx_obj": ctx_gpl}) == 0.0
 
@@ -79,7 +89,7 @@ class TestLicenseMetric:
         metric = LicenseMetric()
         ctx = make_ctx(gh_url="g", readme_content="Licensed under Apache 2.0")
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
-        
+
         ctx_gpl = make_ctx(gh_url="g", readme_content="This is GPLv3")
         assert metric.evaluate({"_ctx_obj": ctx_gpl}) == 0.0
 
@@ -92,7 +102,9 @@ class TestLicenseMetric:
     def test_license_github_readme_and_file(self):
         """Test GitHub repo with license in README and file."""
         metric = LicenseMetric()
-        ctx = make_ctx(gh_url="g", files=["LICENSE"], readme_content="We use the MIT license.")
+        ctx = make_ctx(
+            gh_url="g", files=["LICENSE"], readme_content="We use the MIT license."
+        )
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
     def test_license_hf_linked_github(self):
@@ -106,7 +118,9 @@ class TestLicenseMetric:
         """Test HF card data takes priority over linked GitHub."""
         metric = LicenseMetric()
         linked_ctx = make_ctx(gh_url="g", readme_content="Licensed under MIT")
-        base_ctx = make_ctx(hf_id="m", card_data={"license": "gpl-3.0"}, linked_code=[linked_ctx])
+        base_ctx = make_ctx(
+            hf_id="m", card_data={"license": "gpl-3.0"}, linked_code=[linked_ctx]
+        )
         assert metric.evaluate({"_ctx_obj": base_ctx}) == 0.0
 
     def test_license_hf_no_license(self):

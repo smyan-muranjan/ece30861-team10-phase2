@@ -1,5 +1,4 @@
 """Tests for CLI layer functionality and app.main_cli."""
-
 import json
 import sys
 from pathlib import Path
@@ -8,39 +7,31 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.app import _emit_error_ndjson, _ensure_path_secure, main_cli, read_urls
+
 SRC_PATH = Path(__file__).parent.parent / "src"
 if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
-
-from app import _emit_error_ndjson, _ensure_path_secure, main_cli, read_urls
 
 
 @pytest.fixture(autouse=True)
 def mock_core_db_interactions() -> Dict[str, Any]:
     """Mock core and DB interactions for tests."""
-    with patch(
-        "app.resolve_db_path", return_value=Path("/tmp/cli_test_main.db")
-    ) as mock_resolve, patch("app.build_context_for_url") as mock_build, patch(
-        "app.attach_explicit_links"
-    ) as mock_attach, patch(
-        "app.open_db"
-    ) as mock_open_db, patch(
-        "app.upsert_resource"
-    ) as mock_upsert, patch(
-        "app.resource_id_by_key"
-    ) as mock_res_id, patch(
-        "app.link_resources"
-    ) as mock_link, patch(
-        "app.evaluate_metrics"
-    ) as mock_evaluate, patch(
-        "app._ensure_path_secure"
-    ) as mock_ensure_secure, patch(
-        "app.require_github_token"
-    ), patch(
-        "app.check_ingest_threshold", return_value=True
-    ) as mock_check_ingest, patch(
-        "app._emit_ndjson"
-    ) as mock_emit_ndjson:
+    with (
+        patch(
+            "src.app.resolve_db_path", return_value=Path("/tmp/cli_test_main.db")
+        ) as mock_resolve,
+        patch("src.app.build_context_for_url") as mock_build,
+        patch("src.app.attach_explicit_links") as mock_attach,
+        patch("src.app.open_db") as mock_open_db,
+        patch("src.app.upsert_resource") as mock_upsert,
+        patch("src.app.resource_id_by_key") as mock_res_id,
+        patch("src.app.evaluate_metrics") as mock_evaluate,
+        patch("src.app._ensure_path_secure") as mock_ensure_secure,
+        patch("src.app.require_github_token"),
+        patch("src.app.check_ingest_threshold", return_value=True) as mock_check_ingest,
+        patch("src.app._emit_ndjson") as mock_emit_ndjson,
+    ):
         mock_conn = MagicMock()
         mock_open_db.return_value = mock_conn
         mock_upsert.return_value = 1
@@ -57,7 +48,6 @@ def mock_core_db_interactions() -> Dict[str, Any]:
             "open_db": mock_open_db,
             "upsert": mock_upsert,
             "res_id": mock_res_id,
-            "link": mock_link,
             "evaluate": mock_evaluate,
             "ensure_secure": mock_ensure_secure,
             "check_ingest": mock_check_ingest,
@@ -153,9 +143,9 @@ def test_ensure_path_secure(tmp_path: Path) -> None:
         ([], [], [], 0, 0),
     ],
 )
-@patch("app.sys.argv", ["app.py", "dummy_urls.txt"])
-@patch("app.read_urls")
-@patch("app.setup_logging")
+@patch("src.app.sys.argv", ["app.py", "dummy_urls.txt"])
+@patch("src.app.read_urls")
+@patch("src.app.setup_logging")
 def test_main_cli_scenarios(
     mock_setup_logging: Any,
     mock_read_urls: Any,
@@ -163,7 +153,9 @@ def test_main_cli_scenarios(
     capsys: Any,
     read_results: List[Tuple[Optional[str], Optional[str], Optional[str]]],
     build_side_effects: List[Union[Tuple[str, Any], Exception]],
-    eval_side_effects: List[Union[Tuple[Dict[str, float], float, Dict[str, int]], Exception]],
+    eval_side_effects: List[
+        Union[Tuple[Dict[str, float], float, Dict[str, int]], Exception]
+    ],
     expected_exit_code: int,
     expected_success_count: int,
 ) -> None:
@@ -185,24 +177,32 @@ def test_main_cli_scenarios(
 
     mock_core_db_interactions["evaluate"].side_effect = eval_side_effects
 
-    successful_build_count = sum(1 for ef in build_side_effects if isinstance(ef, tuple))
-    mock_core_db_interactions["upsert"].side_effect = list(range(1, successful_build_count + 1))
+    successful_build_count = sum(
+        1 for ef in build_side_effects if isinstance(ef, tuple)
+    )
+    mock_core_db_interactions["upsert"].side_effect = list(
+        range(1, successful_build_count + 1)
+    )
 
     exit_code = main_cli()
 
     assert exit_code == expected_exit_code
 
 
-def test_main_cli_no_args(mock_core_db_interactions: Dict[str, Any], capsys: Any) -> None:
-    with patch("app.sys.argv", ["app.py"]):
+def test_main_cli_no_args(
+    mock_core_db_interactions: Dict[str, Any], capsys: Any
+) -> None:
+    with patch("src.app.sys.argv", ["app.py"]):
         exit_code = main_cli()
     assert exit_code == 1
     captured = capsys.readouterr()
     assert "Usage:" in captured.err
 
 
-def test_main_cli_file_not_found(mock_core_db_interactions: Dict[str, Any], capsys: Any) -> None:
-    with patch("app.sys.argv", ["app.py", "nonexistent_file_abc123.txt"]):
+def test_main_cli_file_not_found(
+    mock_core_db_interactions: Dict[str, Any], capsys: Any
+) -> None:
+    with patch("src.app.sys.argv", ["app.py", "nonexistent_file_abc123.txt"]):
         exit_code = main_cli()
     assert exit_code == 1
     captured = capsys.readouterr()

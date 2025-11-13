@@ -52,9 +52,7 @@ class NetScorer:
             float: Weighted average score between 0.0 and 1.0
         """
         # Calculate total weight for metrics that have scores
-        total_weight = sum(
-            self.weights.get(name, 0) for name in self.scores.keys()
-        )
+        total_weight = sum(self.weights.get(name, 0) for name in self.scores.keys())
 
         if total_weight == 0:
             return 0.0
@@ -105,10 +103,7 @@ class NetScorer:
     def __str__(self) -> str:
         """String representation of NetScorer."""
         net_score = self.compute_net_score()
-        return (
-            f"NetScorer(net_score={net_score:.2f}, "
-            f"metrics={len(self.scores)})"
-        )
+        return f"NetScorer(net_score={net_score:.2f}, metrics={len(self.scores)})"
 
     def __repr__(self) -> str:
         """Detailed string representation of NetScorer."""

@@ -2,33 +2,40 @@
 Artifacts endpoints (BASELINE)
 Handles CRUD operations, rating, cost, lineage, license checks, etc.
 """
-from fastapi import APIRouter, Header, Query, Path, HTTPException, Response
-from typing import Optional, List, Dict
+
 import logging
-import sys
 import os
+import sys
+from typing import Dict, List, Optional
+
+from fastapi import APIRouter, Header, HTTPException, Path, Query, Response
+
+from ..models import (
+    Artifact,
+    ArtifactAuditEntry,
+    ArtifactData,
+    ArtifactLineageGraph,
+    ArtifactMetadata,
+    ArtifactQuery,
+    ArtifactRegEx,
+    ArtifactType,
+    ModelRating,
+    SimpleLicenseCheckRequest,
+)
+from ..services.artifact_service import check_artifact_exists
+from ..services.artifact_service import create_artifact as create_artifact_db
+from ..services.artifact_service import save_rating
+from ..services.download_service import download_artifact_to_s3
+from ..services.rating_service import get_artifact_metadata, rate_artifact
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from models import (
-    Artifact, ArtifactData, ArtifactMetadata, ArtifactQuery, ArtifactRegEx,
-    ArtifactType, AuthenticationToken, EnumerateOffset,
-    ModelRating, ArtifactCost, ArtifactLineageGraph, SimpleLicenseCheckRequest,
-    ArtifactAuditEntry
-)
-
 # Add service imports at top of file
-import sys
+
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from services.rating_service import rate_artifact, get_artifact_metadata
-from services.download_service import download_artifact_to_s3
-from services.artifact_service import (
-    create_artifact as create_artifact_db,
-    save_rating,
-    check_artifact_exists
-)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -39,33 +46,36 @@ router = APIRouter()
 # Note: Specific routes MUST be defined before parameterized routes
 # to avoid path parameter conflicts (e.g., /artifact/byRegEx before /artifact/{artifact_type})
 
+
 @router.post("/artifact/byRegEx", response_model=List[ArtifactMetadata])
 async def search_by_regex(
     regex_query: ArtifactRegEx,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Search for artifacts using regular expression (BASELINE)
-    
+
     Search for artifacts using regular expression over artifact names and READMEs.
     This is similar to search by name but supports regex patterns.
-    
+
     Request body:
         regex: Regular expression pattern to search for
-        
+
     Example regex patterns:
         - ".*?(audience|bert).*" - matches artifacts containing "audience" or "bert"
         - "^openai-.*" - matches artifacts starting with "openai-"
         - ".*-classifier$" - matches artifacts ending with "-classifier"
-    
+
     Returns:
         200: List of ArtifactMetadata matching the regex
         400: Invalid regex pattern or malformed request
         403: Authentication failed
         404: No artifacts found matching the regex
     """
-    from services.artifact_service import search_artifacts_by_regex as search_by_regex_service
-    
+    from ..services.artifact_service import (
+        search_artifacts_by_regex as search_by_regex_service,
+    )
+
     # Validate authentication (placeholder - not enforced yet)
     if not x_authorization:
         logger.warning("Missing X-Authorization header for regex search")
@@ -74,66 +84,66 @@ async def search_by_regex(
         #     status_code=403,
         #     detail="Authentication failed due to invalid or missing AuthenticationToken"
         # )
-    
+
     # Validate regex is provided
     if not regex_query.regex or not regex_query.regex.strip():
         raise HTTPException(
-            status_code=400,
-            detail="Missing or empty regex field"
-        )
-    
+            status_code=400, detail="Missing or empty regex field")
+
     try:
         logger.info(f"Searching artifacts by regex: {regex_query.regex}")
-        
+
         # Search artifacts using regex
         results = await search_by_regex_service(regex_query.regex)
-        
+
         # If no results found, return 404
         if not results:
             raise HTTPException(
-                status_code=404,
-                detail="No artifact found under this regex"
+                status_code=404, detail="No artifact found under this regex"
             )
-        
+
         # Convert to ArtifactMetadata response model
         artifacts = [
             ArtifactMetadata(
-                name=r['name'],
-                id=r['id'],
-                type=ArtifactType(r['type'])
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"]),
+                version=r.get("version")
             )
             for r in results
         ]
-        
+
         logger.info(f"Regex search returned {len(artifacts)} artifacts")
         return artifacts
-        
+
     except HTTPException:
         # Re-raise HTTP exceptions as-is
         raise
     except ValueError as e:
         # Invalid regex pattern
-        raise HTTPException(
-            status_code=400,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Failed to search artifacts by regex: {e}", exc_info=True)
+        logger.error(
+            f"Failed to search artifacts by regex: {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+            status_code=500, detail=f"Internal server error: {str(e)}")
 
 
-@router.post("/artifact/{artifact_type}", status_code=201, response_model=Artifact, response_model_exclude={"metadata": {"version"}}, response_model_exclude_none=True)
+@router.post(
+    "/artifact/{artifact_type}",
+    status_code=201,
+    response_model=Artifact,
+    response_model_exclude={"metadata": {"version"}},
+    response_model_exclude_none=True,
+)
 async def create_artifact(
     artifact_type: ArtifactType,
     data: ArtifactData,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Register a new artifact (BASELINE) - Synchronous version
-    
+
     Process:
     1. Extract metadata from URL
     2. Check if artifact already exists (409)
@@ -143,159 +153,166 @@ async def create_artifact(
     6. Create ZIP file
     7. Save to database
     8. Return 201 with artifact info and download URL
-    
+
     Returns:
         201: Success with artifact metadata and download URL
         400: Invalid URL or missing fields
         409: Artifact already exists
         424: Rating below threshold (MODEL/CODE only)
     """
-    from services.zip_service import create_zip_from_storage
-    from services import storage_adapter
-    from database import get_db
-    
+    from fastapi_app.database import get_db
+    from fastapi_app.services import storage_adapter
+    from fastapi_app.services.zip_service import create_zip_from_storage
+
     try:
         # Step 1: Extract metadata from URL
-        logger.info(f"Creating artifact type={artifact_type.value}, url={data.url}")
-        
+        logger.info(
+            f"Creating artifact type={artifact_type.value}, url={data.url}")
+
         category, name, version, ctx = await get_artifact_metadata(data.url)
-        
+
         # Validate artifact type matches detected category
         if artifact_type.value.upper() != category.upper():
             raise HTTPException(
                 status_code=400,
-                detail=f"Artifact type mismatch: path={artifact_type.value}, detected={category}"
+                detail=f"Artifact type mismatch: path={artifact_type.value}, detected={category}",
             )
-        
+
         # Step 2: Check if artifact already exists
         existing_id = await check_artifact_exists(name, version, category)
         if existing_id:
             raise HTTPException(
-                status_code=409,
-                detail=f"Artifact already exists with ID {existing_id}"
+                status_code=409, detail=f"Artifact already exists with ID {existing_id}"
             )
-        
+
         # Generate storage paths
         s3_prefix = f"{category.lower()}/{name}/{version}"
-        
+
         # Step 3: Create temporary DB entry for rating
         artifact_id = await create_artifact_db(
             url=data.url,
             category=category,
             name=name,
             version=version,
-            s3_prefix=None  # Will be set after upload
+            s3_prefix=None,  # Will be set after upload
         )
-        
+
         zip_key = f"downloads/artifact-{artifact_id}.zip"
-        
+
         # Step 4: For MODEL/CODE - rate BEFORE uploading
         if category.upper() != "DATASET":
             logger.info(f"{category} artifact - rating before upload")
-            
+
             try:
                 # Pass the context to avoid rebuilding it
                 scores, net_score, passes_threshold, latencies = await rate_artifact(
                     url=data.url,
                     resource_id=artifact_id,
                     category=category,
-                    ctx=ctx  # Reuse context from metadata extraction
+                    ctx=ctx,  # Reuse context from metadata extraction
                 )
             except Exception as e:
                 # Rating failed - delete artifact and return error
-                from services.artifact_service import delete_artifact
+                from ..services.artifact_service import delete_artifact
+
                 await delete_artifact(artifact_id)
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"Failed to rate artifact: {str(e)}"
+                    status_code=400, detail=f"Failed to rate artifact: {str(e)}"
                 )
-            
+
             # Check if rating passes threshold
             if not passes_threshold:
                 # Delete artifact and return 424
-                from services.artifact_service import delete_artifact
+                from ..services.artifact_service import delete_artifact
+
                 await delete_artifact(artifact_id)
-                
+
                 raise HTTPException(
                     status_code=424,
                     detail=f"Artifact rating below threshold (net_score={net_score:.3f}). "
-                          f"All metrics must be >= 0.5"
+                    f"All metrics must be >= 0.5",
                 )
-            
+
             # Merge scores and latencies for saving
             combined_scores = {**scores, **latencies}
-            
+
             # Save rating to database
             await save_rating(artifact_id, combined_scores, net_score, name, category)
-            logger.info(f"Rating passed (net_score={net_score:.3f}), proceeding with upload")
+            logger.info(
+                f"Rating passed (net_score={net_score:.3f}), proceeding with upload"
+            )
         else:
-            logger.info(f"DATASET artifact - skipping rating")
-        
+            logger.info("DATASET artifact - skipping rating")
+
         # Step 5: Download artifact to storage (S3 or local)
         logger.info(f"Downloading artifact to storage: {s3_prefix}")
         metadata = await download_artifact_to_s3(data.url, s3_prefix)
-        logger.info(f"Downloaded {metadata.get('file_count', 0)} files to storage")
-        
+        logger.info(
+            f"Downloaded {metadata.get('file_count', 0)} files to storage")
+
         # Step 6: Create ZIP from uploaded files
         logger.info(f"Creating ZIP file: {zip_key}")
         zip_result = await create_zip_from_storage(s3_prefix, zip_key)
-        logger.info(f"Created ZIP with {zip_result['file_count']} files, "
-                   f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB")
-        
+        logger.info(
+            f"Created ZIP with {zip_result['file_count']} files, "
+            f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB"
+        )
+
         # Step 7: Update database with storage info
         with get_db() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                UPDATE artifacts 
+            cursor.execute(
+                """
+                UPDATE artifacts
                 SET s3_prefix = ?, zip_key = ?
                 WHERE id = ?
-            """, (s3_prefix, zip_key, artifact_id))
+            """,
+                (s3_prefix, zip_key, artifact_id),
+            )
             conn.commit()
-        
+
         # Step 8: Generate download URL and return
         download_url = storage_adapter.generate_download_url(zip_key)
-        logger.info(f"Artifact {artifact_id} created successfully with download URL")
-        
+        logger.info(
+            f"Artifact {artifact_id} created successfully with download URL")
+
         return Artifact(
             metadata=ArtifactMetadata(
-                name=name,
-                id=artifact_id,
-                type=category.lower(),
-                version=version
+                name=name, id=artifact_id, type=ArtifactType(category.lower()), version=version
             ),
-            data=ArtifactData(
-                url=data.url,
-                download_url=download_url
-            )
+            data=ArtifactData(url=data.url, download_url=download_url, JSProgram=None),
         )
-        
+
     except HTTPException:
         # Re-raise HTTP exceptions as-is
         raise
     except Exception as e:
         logger.error(f"Unexpected error creating artifact: {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+            status_code=500, detail=f"Internal server error: {str(e)}")
 
 
-@router.get("/artifacts/{artifact_type}/{id}", response_model=Artifact, response_model_exclude={"metadata": {"version"}}, response_model_exclude_none=True)
+@router.get(
+    "/artifacts/{artifact_type}/{id}",
+    response_model=Artifact,
+    response_model_exclude={"metadata": {"version"}},
+    response_model_exclude_none=True,
+)
 async def get_artifact(
     artifact_type: ArtifactType,
     id: int = Path(..., alias="id"),
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Retrieve artifact metadata by ID (BASELINE)
-    
+
     Returns artifact metadata with download URL for the ZIP file.
     Migrated from lambdas/artifactRetrieve/app.py
     """
-    from database import get_db
-    
+    from ..database import get_db
+
     logger.info(f"Retrieving artifact: type={artifact_type.value}, id={id}")
-    
+
     # Authentication check (placeholder - not enforced yet)
     if not x_authorization:
         logger.warning(f"Missing X-Authorization header for artifact {id}")
@@ -304,28 +321,29 @@ async def get_artifact(
         #     status_code=403,
         #     detail="Authentication failed due to invalid or missing AuthenticationToken"
         # )
-    
+
     try:
         # Query database for artifact
         with get_db() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
                 SELECT id, name, version, type, url, s3_prefix, zip_key
                 FROM artifacts
                 WHERE id = ?
-            """, (id,))
+            """,
+                (id,),
+            )
             row = cursor.fetchone()
-        
+
         if not row:
             logger.warning(f"Artifact not found: id={id}")
             raise HTTPException(
-                status_code=404,
-                detail="Artifact does not exist"
-            )
-        
+                status_code=404, detail="Artifact does not exist")
+
         # Unpack row
         artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
-        
+
         # Validate artifact type matches the requested type
         if stored_type.lower() != artifact_type.value.lower():
             logger.warning(
@@ -333,49 +351,50 @@ async def get_artifact(
                 f"stored={stored_type} for id={id}"
             )
             raise HTTPException(
-                status_code=404,
-                detail="Artifact does not exist"
-            )
-        
+                status_code=404, detail="Artifact does not exist")
+
         # Generate download URL if ZIP is available
         download_url = None
         if zip_key:
             try:
                 # Use storage adapter to support both S3 and local storage
-                from services.storage_adapter import generate_download_url
+                from ..services.storage_adapter import generate_download_url
+
                 download_url = generate_download_url(zip_key)
                 logger.info(f"Generated download URL for artifact {id}")
             except Exception as e:
-                logger.error(f"Failed to generate download URL for artifact {id}: {e}", exc_info=True)
+                logger.error(
+                    f"Failed to generate download URL for artifact {id}: {e}",
+                    exc_info=True,
+                )
                 # Don't fail the request if URL generation fails
                 download_url = None
         else:
-            logger.warning(f"No zip_key for artifact {id} - background upload may still be in progress")
-        
+            logger.warning(
+                f"No zip_key for artifact {id} - background upload may still be in progress"
+            )
+
         # Build response
-        logger.info(f"Successfully retrieved artifact: name={name}, id={id}, has_download_url={download_url is not None}")
-        
+        logger.info(
+            f"Successfully retrieved artifact: name={name}, id={id}, "
+            f"has_download_url={download_url is not None}"
+        )
+
         return Artifact(
             metadata=ArtifactMetadata(
-                name=name,
-                id=str(artifact_id),
-                type=artifact_type.value
+                name=name, id=int(id), type=ArtifactType(artifact_type.value), version=version
             ),
-            data=ArtifactData(
-                url=url,
-                download_url=download_url
-            )
+            data=ArtifactData(url=url, download_url=download_url, JSProgram=None),
         )
-        
+
     except HTTPException:
         # Re-raise HTTP exceptions as-is
         raise
     except Exception as e:
-        logger.error(f"Unexpected error retrieving artifact {id}: {e}", exc_info=True)
+        logger.error(
+            f"Unexpected error retrieving artifact {id}: {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+            status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 @router.put("/artifacts/{artifact_type}/{id}", status_code=200)
@@ -383,150 +402,165 @@ async def update_artifact(
     artifact_type: ArtifactType,
     id: int,
     artifact: Artifact,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Update artifact content (BASELINE)
-    
+
     The name and id must match the existing artifact.
     The artifact source (from artifact_data.url) will replace the previous contents.
     Does not re-rate the artifact, only updates the stored files.
     """
-    from database import get_db
-    from services.artifact_service import update_artifact as update_artifact_db
-    from services.download_service import download_artifact_to_storage
-    from services.zip_service import create_zip_from_storage
-    from services.storage_adapter import delete_objects
-    
+    from ..database import get_db
+    from ..services.artifact_service import update_artifact as update_artifact_db
+    from ..services.download_service import download_artifact_to_storage
+    from ..services.storage_adapter import delete_objects
+    from ..services.zip_service import create_zip_from_storage
+
     logger.info(f"Updating artifact type={artifact_type}, id={id}")
-    
+
     # Authentication check (placeholder - not enforced yet)
     if not x_authorization:
-        logger.warning(f"Missing X-Authorization header for update artifact {id}")
+        logger.warning(
+            f"Missing X-Authorization header for update artifact {id}")
         # Uncomment to enforce:
         # raise HTTPException(
         #     status_code=403,
         #     detail="Authentication failed due to invalid or missing AuthenticationToken"
         # )
-    
+
     try:
         # Step 1: Validate metadata - name and id must match
         if str(artifact.metadata.id) != str(id):
-            logger.warning(f"ID mismatch: path id={id}, metadata id={artifact.metadata.id}")
+            logger.warning(
+                f"ID mismatch: path id={id}, metadata id={artifact.metadata.id}"
+            )
             raise HTTPException(
                 status_code=400,
-                detail="The artifact id in the request body must match the id in the path"
+                detail="The artifact id in the request body must match the id in the path",
             )
-        
+
         # Step 2: Check if artifact exists and verify type
         with get_db() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(
+                """
                 SELECT id, name, type, s3_prefix, zip_key
                 FROM artifacts
                 WHERE id = ?
-            """, (id,))
+            """,
+                (id,),
+            )
             row = cursor.fetchone()
-        
+
         if not row:
             logger.warning(f"Artifact not found: id={id}")
             raise HTTPException(
-                status_code=404,
-                detail="Artifact does not exist"
-            )
-        
+                status_code=404, detail="Artifact does not exist")
+
         artifact_id, db_name, db_type, old_s3_prefix, old_zip_key = row
-        
+
         # Verify artifact type matches
         if db_type.lower() != artifact_type.value.lower():
-            logger.warning(f"Type mismatch: requested={artifact_type.value}, stored={db_type}")
+            logger.warning(
+                f"Type mismatch: requested={artifact_type.value}, stored={db_type}"
+            )
             raise HTTPException(
                 status_code=400,
-                detail=f"Artifact type mismatch. Expected {db_type}, got {artifact_type.value}"
+                detail=f"Artifact type mismatch. Expected {db_type}, got {artifact_type.value}",
             )
-        
+
         # Verify name matches
         if db_name != artifact.metadata.name:
-            logger.warning(f"Name mismatch: metadata name={artifact.metadata.name}, db name={db_name}")
+            logger.warning(
+                f"Name mismatch: metadata name={artifact.metadata.name}, db name={db_name}"
+            )
             raise HTTPException(
                 status_code=400,
-                detail="The artifact name in the request body must match the existing artifact name"
+                detail=(
+                    "The artifact name in the request body must match "
+                    "the existing artifact name"
+                ),
             )
-        
+
         # Step 3: Delete old files from storage
         if old_s3_prefix:
             logger.info(f"Deleting old files at prefix: {old_s3_prefix}")
             deleted_count = delete_objects(old_s3_prefix)
             logger.info(f"Deleted {deleted_count} old files")
-        
+
         if old_zip_key:
             logger.info(f"Deleting old zip: {old_zip_key}")
-            from services.storage_adapter import delete_from_storage
+            from ..services.storage_adapter import delete_from_storage
+
             try:
                 delete_from_storage(old_zip_key)
             except Exception as e:
-                logger.warning(f"Failed to delete old zip (may not exist): {e}")
-        
+                logger.warning(
+                    f"Failed to delete old zip (may not exist): {e}")
+
         # Step 4: Download new artifact content to storage
         # Parse name and version from the new URL
-        from services.rating_service import get_artifact_metadata as extract_metadata
-        
-        new_category, new_name, new_version, _ = await extract_metadata(artifact.data.url)
-        
+        from ..services.rating_service import get_artifact_metadata as extract_metadata
+
+        new_category, new_name, new_version, _ = await extract_metadata(
+            artifact.data.url
+        )
+
         # Verify the category matches the artifact type
         if new_category.upper() != artifact_type.value.upper():
             raise HTTPException(
                 status_code=400,
-                detail=f"URL category mismatch: expected {artifact_type.value}, got {new_category}"
+                detail=f"URL category mismatch: expected {artifact_type.value}, got {new_category}",
             )
-        
+
         # Generate new storage prefix
         import time
+
         timestamp = int(time.time())
         s3_prefix = f"{artifact_type.value}/{new_name}/{new_version}-{timestamp}/"
-        
+
         logger.info(f"Downloading updated artifact to: {s3_prefix}")
-        download_result = await download_artifact_to_storage(artifact.data.url, s3_prefix)
+        download_result = await download_artifact_to_storage(
+            artifact.data.url, s3_prefix
+        )
         logger.info(f"Downloaded {download_result.get('file_count', 0)} files")
-        
+
         # Step 5: Create new ZIP file
         zip_key = f"{artifact_type.value}/{new_name}/{new_version}-{timestamp}.zip"
         logger.info(f"Creating new ZIP file: {zip_key}")
         zip_result = await create_zip_from_storage(s3_prefix, zip_key)
         logger.info(f"Created ZIP with {zip_result['file_count']} files")
-        
+
         # Step 6: Update database
         updated = await update_artifact_db(
             artifact_id=artifact_id,
             url=artifact.data.url,
             s3_prefix=s3_prefix,
-            zip_key=zip_key
+            zip_key=zip_key,
         )
-        
+
         if not updated:
             raise HTTPException(
-                status_code=404,
-                detail="Failed to update artifact in database"
+                status_code=404, detail="Failed to update artifact in database"
             )
-        
+
         logger.info(f"Successfully updated artifact {artifact_id}")
         return {"message": "Artifact is updated"}
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Unexpected error updating artifact: {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+            status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 @router.delete("/artifacts/{artifact_type}/{id}", status_code=200)
 async def delete_artifact(
     artifact_type: ArtifactType,
     id: int,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Delete artifact (NON-BASELINE)
@@ -534,13 +568,10 @@ async def delete_artifact(
     # TODO: Validate authentication
     # TODO: Delete from database
     # TODO: Delete from S3
-    
+
     logger.info(f"Deleting artifact type={artifact_type}, id={id}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+
+    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
 
 
 @router.post("/artifacts", response_model=List[ArtifactMetadata])
@@ -548,112 +579,111 @@ async def list_artifacts(
     queries: List[ArtifactQuery],
     response: Response,
     offset: Optional[str] = Query(None),
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Enumerate/search artifacts (BASELINE)
-    
+
     Supports:
     - Name search (including "*" for all artifacts)
     - Type filtering (model, dataset, code)
     - Pagination via offset parameter
-    
+
     Query behavior:
     - Multiple queries are combined with OR logic
     - Each query can specify a name and optional type filters
     - Name "*" returns all artifacts
-    
+
     Returns:
         List of ArtifactMetadata matching the queries
         Response header includes 'offset' for pagination
-        
+
     Status codes:
         200: Success with artifact list
         400: Malformed query
         403: Authentication failed
         413: Too many results
     """
-    from services.artifact_service import search_artifacts
-    
+    from ..services.artifact_service import search_artifacts
+
     if not queries:
         raise HTTPException(
-            status_code=400,
-            detail="At least one query must be provided"
+            status_code=400, detail="At least one query must be provided"
         )
-    
+
     # Parse offset (defaults to 0)
     current_offset = int(offset) if offset else 0
     page_size = 100  # Results per page
     max_results = 1000  # Maximum total results to prevent overload
-    
+
     try:
         # Collect results from all queries
         all_results = []
         seen_ids = set()
-        
+
         for query in queries:
             # Extract query parameters
             name = query.name
             types = [t.value for t in query.types] if query.types else None
-            
+
             # Search artifacts
             results, total_count = await search_artifacts(
-                name=name,
-                types=types,
-                limit=page_size,
-                offset=current_offset
+                name=name, types=types, limit=page_size, offset=current_offset
             )
-            
+
             # Deduplicate results across queries
             for result in results:
-                if result['id'] not in seen_ids:
-                    seen_ids.add(result['id'])
+                if result["id"] not in seen_ids:
+                    seen_ids.add(result["id"])
                     all_results.append(result)
-        
+
         # Check if too many results
         if len(all_results) > max_results:
             raise HTTPException(
                 status_code=413,
-                detail=f"Query returned too many results ({len(all_results)} > {max_results}). Please refine your search."
+                detail=(
+                    f"Query returned too many results "
+                    f"({len(all_results)} > {max_results}). "
+                    "Please refine your search."
+                ),
             )
-        
+
         # Calculate next offset
         next_offset = current_offset + len(all_results)
-        
+
         # Set pagination header
         response.headers["offset"] = str(next_offset)
-        
+
         # Convert to ArtifactMetadata response model
         artifacts = [
             ArtifactMetadata(
-                name=r['name'],
-                id=r['id'],
-                type=ArtifactType(r['type'])
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"]),
+                version=r.get("version")
             )
             for r in all_results
         ]
-        
-        logger.info(f"Returning {len(artifacts)} artifacts, next_offset={next_offset}")
+
+        logger.info(
+            f"Returning {len(artifacts)} artifacts, next_offset={next_offset}")
         return artifacts
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Failed to list artifacts: {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+            status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 @router.get("/artifact/model/{id}/rate", response_model=ModelRating)
 async def rate_model(
-    id: int,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    id: int, x_authorization: str = Header(None, alias="X-Authorization")
 ):
     """
     Get rating for a model artifact (BASELINE)
-    
+
     Returns computed metrics from Phase 1 + Phase 2:
     - BusFactor, Correctness, RampUp, ResponsiveMaintainer
     - LicenseScore, GoodPinningPractice, PullRequest
@@ -661,7 +691,7 @@ async def rate_model(
     - Reproducibility (0=no code, 0.5=runs with debugging, 1=runs perfectly)
     - Reviewedness (fraction of code reviewed, -1 if no GitHub)
     - TreeScore (average score of parent models)
-    
+
     Returns:
         200: ModelRating with all computed metrics
         400: Invalid artifact_id
@@ -669,70 +699,73 @@ async def rate_model(
         404: Artifact does not exist
         500: Rating computation failed
     """
-    from services.artifact_service import get_artifact_by_id, get_rating
-    
+    from ..services.artifact_service import get_artifact_by_id, get_rating
+
     try:
         # Check if artifact exists
         artifact = await get_artifact_by_id(id)
         if not artifact:
             raise HTTPException(
-                status_code=404,
-                detail=f"Artifact with id {id} does not exist"
+                status_code=404, detail=f"Artifact with id {id} does not exist"
             )
-        
+
         # Verify it's a model type
-        if artifact['type'] != 'model':
+        if artifact["type"] != "model":
             raise HTTPException(
                 status_code=400,
-                detail=f"Artifact {id} is not a model (type: {artifact['type']})"
+                detail=f"Artifact {id} is not a model (type: {artifact['type']})",
             )
-        
+
         # Get cached rating from database
         rating = await get_rating(id)
-        
+
         if not rating:
             raise HTTPException(
                 status_code=500,
-                detail=f"Rating not available for artifact {id}. The artifact may not have been rated yet."
+                detail=(
+                    f"Rating not available for artifact {id}. "
+                    "The artifact may not have been rated yet."
+                ),
             )
-        
+
         # Convert to ModelRating response model
         return ModelRating(
-            name=rating['name'],
-            category=rating['category'],
-            net_score=rating['net_score'],
-            net_score_latency=rating['net_score_latency'],
-            ramp_up_time=rating['ramp_up_time'],
-            ramp_up_time_latency=rating['ramp_up_time_latency'],
-            bus_factor=rating['bus_factor'],
-            bus_factor_latency=rating['bus_factor_latency'],
-            performance_claims=rating['performance_claims'],
-            performance_claims_latency=rating['performance_claims_latency'],
-            license=rating['license'],
-            license_latency=rating['license_latency'],
-            dataset_and_code_score=rating['dataset_and_code_score'],
-            dataset_and_code_score_latency=rating['dataset_and_code_score_latency'],
-            dataset_quality=rating['dataset_quality'],
-            dataset_quality_latency=rating['dataset_quality_latency'],
-            code_quality=rating['code_quality'],
-            code_quality_latency=rating['code_quality_latency'],
-            reproducibility=rating['reproducibility'],
-            reproducibility_latency=rating['reproducibility_latency'],
-            reviewedness=rating['reviewedness'],
-            reviewedness_latency=rating['reviewedness_latency'],
-            tree_score=rating['tree_score'],
-            tree_score_latency=rating['tree_score_latency'],
-            size_score=rating['size_score'],
-            size_score_latency=rating['size_score_latency']
+            name=rating["name"],
+            category=rating["category"],
+            net_score=rating["net_score"],
+            net_score_latency=rating["net_score_latency"],
+            ramp_up_time=rating["ramp_up_time"],
+            ramp_up_time_latency=rating["ramp_up_time_latency"],
+            bus_factor=rating["bus_factor"],
+            bus_factor_latency=rating["bus_factor_latency"],
+            performance_claims=rating["performance_claims"],
+            performance_claims_latency=rating["performance_claims_latency"],
+            license=rating["license"],
+            license_latency=rating["license_latency"],
+            dataset_and_code_score=rating["dataset_and_code_score"],
+            dataset_and_code_score_latency=rating["dataset_and_code_score_latency"],
+            dataset_quality=rating["dataset_quality"],
+            dataset_quality_latency=rating["dataset_quality_latency"],
+            code_quality=rating["code_quality"],
+            code_quality_latency=rating["code_quality_latency"],
+            reproducibility=rating["reproducibility"],
+            reproducibility_latency=rating["reproducibility_latency"],
+            reviewedness=rating["reviewedness"],
+            reviewedness_latency=rating["reviewedness_latency"],
+            tree_score=rating["tree_score"],
+            tree_score_latency=rating["tree_score_latency"],
+            size_score=rating["size_score"],
+            size_score_latency=rating["size_score_latency"],
         )
-        
+
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to get rating for artifact {id}: {e}", exc_info=True)
+        logger.error(
+            f"Failed to get rating for artifact {id}: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"The artifact rating system encountered an error: {str(e)}"
+            detail=f"The artifact rating system encountered an error: {str(e)}",
         )
 
 
@@ -741,7 +774,7 @@ async def get_artifact_cost(
     artifact_type: ArtifactType,
     id: int,
     dependency: bool = Query(False),
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Get size cost of artifact (BASELINE)
@@ -750,19 +783,15 @@ async def get_artifact_cost(
     # TODO: Validate authentication
     # TODO: Calculate artifact size from S3
     # TODO: If dependency=True, include lineage dependencies
-    
+
     logger.info(f"Getting cost for artifact type={artifact_type}, id={id}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+
+    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
 
 
 @router.get("/artifact/model/{id}/lineage", response_model=ArtifactLineageGraph)
 async def get_lineage(
-    id: int,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    id: int, x_authorization: str = Header(None, alias="X-Authorization")
 ):
     """
     Get lineage graph for model (BASELINE)
@@ -771,37 +800,34 @@ async def get_lineage(
     # TODO: Validate authentication
     # TODO: Parse artifact's config.json from S3
     # TODO: Build lineage graph
-    
+
     logger.info(f"Getting lineage for model id={id}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+
+    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
 
 
 @router.post("/artifact/model/{id}/license-check", response_model=bool)
 async def check_license(
     id: int,
     request: SimpleLicenseCheckRequest,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Check license compatibility (BASELINE)
-    
+
     Assess whether the GitHub project's license is compatible with the model's license
     for fine-tuning and inference/generation usage.
-    
+
     Based on ModelGo concepts for license compatibility analysis.
-    
+
     Args:
         id: Model artifact ID
         request: SimpleLicenseCheckRequest with github_url
         x_authorization: Authentication token
-        
+
     Returns:
         bool: True if licenses are compatible, False otherwise
-        
+
     Status codes:
         200: License compatibility analysis produced successfully
         400: Malformed request or unsupported usage context
@@ -809,101 +835,110 @@ async def check_license(
         404: Artifact or GitHub project not found
         502: External license information could not be retrieved
     """
-    from services.license_service import (
-        get_model_license_from_db,
+    from ..services.artifact_service import get_artifact_by_id
+    from ..services.license_service import (
+        check_compatibility,
         detect_license_from_github,
-        check_compatibility
+        get_model_license_from_db,
     )
-    from services.artifact_service import get_artifact_by_id
-    
-    logger.info(f"License check requested: model_id={id}, github_url={request.github_url}")
-    
+
+    logger.info(
+        f"License check requested: model_id={id}, github_url={request.github_url}"
+    )
+
     # Validate authentication (placeholder - not enforced yet)
     if not x_authorization:
-        logger.warning(f"Missing X-Authorization header for license check on artifact {id}")
+        logger.warning(
+            f"Missing X-Authorization header for license check on artifact {id}"
+        )
         # Uncomment to enforce:
         # raise HTTPException(
         #     status_code=403,
         #     detail="Authentication failed due to invalid or missing AuthenticationToken"
         # )
-    
+
     try:
         # Step 1: Verify artifact exists and is a model
         artifact = await get_artifact_by_id(id)
         if not artifact:
             raise HTTPException(
-                status_code=404,
-                detail=f"Artifact with id {id} does not exist"
+                status_code=404, detail=f"Artifact with id {id} does not exist"
             )
-        
-        if artifact['type'] != 'model':
+
+        if artifact["type"] != "model":
             raise HTTPException(
                 status_code=400,
-                detail=f"Artifact {id} is not a model (type: {artifact['type']}). License check only supported for models."
+                detail=(
+                    f"Artifact {id} is not a model (type: {artifact['type']}). "
+                    "License check only supported for models."
+                ),
             )
-        
+
         # Step 2: Validate GitHub URL format
         import re
+
         github_pattern = r"https?://github\.com/([-.\w]+)/([-.\w]+)"
         if not re.match(github_pattern, request.github_url, re.IGNORECASE):
             raise HTTPException(
                 status_code=400,
-                detail="Invalid GitHub URL format. Expected: https://github.com/owner/repo"
+                detail="Invalid GitHub URL format. Expected: https://github.com/owner/repo",
             )
-        
+
         # Step 3: Get model license
         logger.info(f"Retrieving license for model {id}")
         model_license = get_model_license_from_db(id)
-        
+
         if not model_license or model_license == "unknown":
             logger.warning(f"Model {id} has no detectable license")
             # Return False for conservative approach - can't verify compatibility
             return False
-        
+
         logger.info(f"Model {id} license: {model_license}")
-        
+
         # Step 4: Get GitHub project license
-        logger.info(f"Retrieving license for GitHub project: {request.github_url}")
+        logger.info(
+            f"Retrieving license for GitHub project: {request.github_url}")
         github_license = detect_license_from_github(request.github_url)
-        
+
         if not github_license or github_license == "unknown":
-            logger.warning(f"GitHub project has no detectable license: {request.github_url}")
+            logger.warning(
+                f"GitHub project has no detectable license: {request.github_url}"
+            )
             raise HTTPException(
                 status_code=404,
-                detail="The GitHub project could not be found or has no detectable license"
+                detail="The GitHub project could not be found or has no detectable license",
             )
-        
+
         logger.info(f"GitHub project license: {github_license}")
-        
+
         # Step 5: Check compatibility for fine-tuning and inference
         # Per the spec: "for fine-tune + inference/generation"
         is_compatible, explanation = check_compatibility(
             model_license=model_license,
             github_license=github_license,
-            usage_context="fine_tune_and_inference"
+            usage_context="fine_tune_and_inference",
         )
-        
-        logger.info(f"License compatibility result: {is_compatible} - {explanation}")
-        
+
+        logger.info(
+            f"License compatibility result: {is_compatible} - {explanation}")
+
         return is_compatible
-        
+
     except HTTPException:
         # Re-raise HTTP exceptions as-is
         raise
     except Exception as e:
-        logger.error(f"Unexpected error during license check: {e}", exc_info=True)
+        logger.error(
+            f"Unexpected error during license check: {e}", exc_info=True)
         raise HTTPException(
             status_code=502,
-            detail=f"External license information could not be retrieved: {str(e)}"
+            detail=f"External license information could not be retrieved: {str(e)}",
         )
-
-
 
 
 @router.get("/artifact/byName/{name}", response_model=List[ArtifactMetadata])
 async def get_by_name(
-    name: str,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    name: str, x_authorization: str = Header(None, alias="X-Authorization")
 ):
     """
     Get all artifacts with a specific name (NON-BASELINE)
@@ -911,20 +946,19 @@ async def get_by_name(
     """
     # TODO: Validate authentication
     # TODO: Query database for all artifacts with this name
-    
+
     logger.info(f"Getting artifacts by name: {name}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+
+    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
 
 
-@router.get("/artifact/{artifact_type}/{id}/audit", response_model=List[ArtifactAuditEntry])
+@router.get(
+    "/artifact/{artifact_type}/{id}/audit", response_model=List[ArtifactAuditEntry]
+)
 async def get_audit_trail(
     artifact_type: ArtifactType,
     id: int,
-    x_authorization: str = Header(None, alias="X-Authorization")
+    x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Get audit trail for artifact (NON-BASELINE, Security Track)
@@ -932,42 +966,40 @@ async def get_audit_trail(
     """
     # TODO: Validate authentication
     # TODO: Query audit_log table
-    
-    logger.info(f"Getting audit trail for artifact type={artifact_type}, id={id}")
-    
-    raise HTTPException(
-        status_code=501,
-        detail="Endpoint not yet implemented"
-    )
+
+    logger.info(
+        f"Getting audit trail for artifact type={artifact_type}, id={id}")
+
+    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
 
 
 @router.delete("/reset", status_code=200)
-async def reset_registry(
-    x_authorization: str = Header(None, alias="X-Authorization")
-):
+async def reset_registry(x_authorization: str = Header(None, alias="X-Authorization")):
     """
     Reset registry to default state (BASELINE)
     Clears all artifacts, database, and storage (S3 or local)
     """
     # TODO: Validate authentication (must be admin)
-    
-    from database import reset_db
-    from services import storage_adapter
+
     import os
     import shutil
-    
+
+    from ..database import reset_db
+    from ..services import storage_adapter
+
     logger.info("Resetting registry (database + storage)")
-    
+
     # Step 1: Clear database
     reset_db()
     logger.info("✅ Database reset complete")
-    
+
     # Step 2: Clear storage (S3 or local)
     try:
         if storage_adapter.USE_LOCAL_STORAGE:
             # Local storage mode - delete contents
-            local_storage_dir = os.environ.get("LOCAL_STORAGE_DIR", "./local_storage")
-            
+            local_storage_dir = os.environ.get(
+                "LOCAL_STORAGE_DIR", "./local_storage")
+
             if os.path.exists(local_storage_dir):
                 # Delete all subdirectories and files in local storage
                 for item in os.listdir(local_storage_dir):
@@ -979,43 +1011,46 @@ async def reset_registry(
                             shutil.rmtree(item_path)
                     except Exception as e:
                         logger.warning(f"Failed to delete {item_path}: {e}")
-                
+
                 logger.info(f"✅ Local storage cleared: {local_storage_dir}")
             else:
-                logger.info(f"Local storage directory does not exist: {local_storage_dir}")
+                logger.info(
+                    f"Local storage directory does not exist: {local_storage_dir}"
+                )
         else:
             # S3 mode - delete all objects
             import boto3
             from botocore.exceptions import ClientError
-            
+
             bucket_name = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
-            s3_client = boto3.client('s3')
-            
+            s3_client = boto3.client("s3")
+
             try:
                 # List and delete all objects
-                paginator = s3_client.get_paginator('list_objects_v2')
+                paginator = s3_client.get_paginator("list_objects_v2")
                 pages = paginator.paginate(Bucket=bucket_name)
-                
+
                 delete_count = 0
                 for page in pages:
-                    if 'Contents' in page:
-                        objects = [{'Key': obj['Key']} for obj in page['Contents']]
+                    if "Contents" in page:
+                        objects = [{"Key": obj["Key"]}
+                                   for obj in page["Contents"]]
                         if objects:
                             s3_client.delete_objects(
-                                Bucket=bucket_name,
-                                Delete={'Objects': objects}
+                                Bucket=bucket_name, Delete={"Objects": objects}
                             )
                             delete_count += len(objects)
-                
-                logger.info(f"✅ S3 storage cleared: {delete_count} objects deleted from {bucket_name}")
+
+                logger.info(
+                    f"✅ S3 storage cleared: {delete_count} objects deleted from {bucket_name}"
+                )
             except ClientError as e:
                 logger.error(f"Failed to clear S3 bucket: {e}")
                 # Don't fail the reset if S3 cleanup fails
-    
+
     except Exception as e:
         logger.error(f"Error during storage cleanup: {e}", exc_info=True)
         # Don't fail the reset if storage cleanup fails
-    
+
     logger.info("✅ Registry reset complete")
     return {"message": "Registry reset to default state"}
-

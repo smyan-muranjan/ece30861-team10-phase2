@@ -17,7 +17,6 @@ def make_ctx(hf_id=None, card_data=None, name=None):
 
 
 class TestTreescoreMetric:
-
     def test_treescore_bad_input(self):
         """Test that bad inputs return 0.5 (placeholder default)."""
         metric = TreescoreMetric()

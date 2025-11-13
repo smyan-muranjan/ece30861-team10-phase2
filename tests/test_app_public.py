@@ -1,5 +1,4 @@
 """Tests for public app functions, covering token validation, URL parsing, and log file env."""
-
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -7,11 +6,11 @@ from unittest.mock import patch
 
 import pytest
 
+from src.app import read_urls, require_github_token, validate_log_file_env
+
 SRC_PATH = Path(__file__).parent.parent / "src"
 if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
-
-from app import read_urls, require_github_token, validate_log_file_env
 
 
 @pytest.mark.parametrize(
@@ -25,8 +24,9 @@ from app import read_urls, require_github_token, validate_log_file_env
         (None, False),
     ],
 )
-def test_require_valid_github_token(monkeypatch: Any, token: Optional[str],
-                                    should_pass: bool, capsys: Any) -> None:
+def test_require_valid_github_token(
+    monkeypatch: Any, token: Optional[str], should_pass: bool, capsys: Any
+) -> None:
     """Test GitHub token validation (both formats and failures)."""
     if token is not None:
         monkeypatch.setenv("GITHUB_TOKEN", token)
@@ -95,7 +95,9 @@ def test_validate_log_file_env_missing_var(monkeypatch: Any, capsys: Any) -> Non
     assert "ERROR: LOG_FILE must be set" in captured.err
 
 
-def test_validate_log_file_env_not_exists_can_create(tmp_path: Path, monkeypatch: Any) -> None:
+def test_validate_log_file_env_not_exists_can_create(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
     """File does not exist but can be created, returns correct path."""
     log_file = tmp_path / "new_logs" / "app.log"
     monkeypatch.setenv("LOG_FILE", str(log_file))
@@ -106,7 +108,9 @@ def test_validate_log_file_env_not_exists_can_create(tmp_path: Path, monkeypatch
     assert log_file.parent.exists()
 
 
-def test_validate_log_file_env_not_writable(tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
+def test_validate_log_file_env_not_writable(
+    tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
     """Test validation fails if file is not writable, even after chmod attempt."""
     log_file = tmp_path / "log_ro.txt"
     log_file.touch()
@@ -114,8 +118,10 @@ def test_validate_log_file_env_not_writable(tmp_path: Path, monkeypatch: Any, ca
     log_file.chmod(0o400)
     monkeypatch.setenv("LOG_FILE", str(log_file))
     monkeypatch.setenv("LOG_LEVEL", "1")
-    with patch("os.access", return_value=False), patch("os.chmod",
-                                                       side_effect=OSError("Permission denied")):
+    with (
+        patch("os.access", return_value=False),
+        patch("os.chmod", side_effect=OSError("Permission denied")),
+    ):
         with pytest.raises(SystemExit) as exc_info:
             validate_log_file_env()
         assert exc_info.value.code == 1

@@ -65,6 +65,7 @@ class TestErrorHandling:
                 error_msg = f"API connection failed: {e}"
                 self.logger.error(error_msg)
                 raise SystemExit(1)
+
         with pytest.raises(SystemExit) as exc_info:
             simulate_api_failure()
         assert exc_info.value.code == 1
@@ -84,6 +85,7 @@ class TestErrorHandling:
                 self.logger.error(msg)
                 error_msg = f"Connection timeout on attempt {retry_count}"
                 raise ConnectionError(error_msg)
+
         for _ in range(max_retries):
             with pytest.raises(ConnectionError):
                 api_call_with_retry()
@@ -101,6 +103,7 @@ class TestErrorHandling:
                 self.logger.error(error_msg)
                 print(error_msg, file=sys.stderr)
                 raise SystemExit(1)
+
         with patch("sys.stderr", new_callable=StringIO) as mock_stderr:
             with pytest.raises(SystemExit) as exc_info:
                 simulate_missing_file()
@@ -153,6 +156,7 @@ class TestErrorHandling:
                 self.logger.error(error_msg)
                 print(error_msg, file=sys.stderr)
                 raise SystemExit(1)
+
         with patch("sys.stderr", new_callable=StringIO) as mock_stderr:
             with pytest.raises(SystemExit) as exc_info:
                 simulate_permission_denied()
@@ -166,7 +170,8 @@ class TestErrorHandling:
             for metric, weight in invalid_config["weights"].items():
                 if weight < 0:
                     error_msg = (
-                        f"Invalid weight for {metric}: {weight}. Weights must be non-negative."
+                        f"Invalid weight for {metric}: {weight}. "
+                        "Weights must be non-negative."
                     )
                     self.logger.error(error_msg)
                     raise ValueError(error_msg)
@@ -192,6 +197,7 @@ class TestErrorHandling:
                 error_msg = f"Command not found: {e}"
                 self.logger.error(error_msg)
                 raise SystemExit(127)
+
         with pytest.raises(SystemExit) as exc_info:
             run_subprocess_command()
         assert exc_info.value.code == 127
@@ -214,7 +220,11 @@ class TestErrorHandlingIntegration:
                 raise exception_type(message)
             except Exception as e:
                 errors_encountered.append(
-                    {"scenario": scenario_name, "type": type(e).__name__, "message": str(e)}
+                    {
+                        "scenario": scenario_name,
+                        "type": type(e).__name__,
+                        "message": str(e),
+                    }
                 )
         assert len(errors_encountered) == 3
         assert errors_encountered[0]["type"] == "ValueError"
@@ -273,13 +283,14 @@ class TestAPIClientErrorHandling:
         mock_api_instance = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 429
-        mock_api_instance.model_info.side_effect = HfHubHTTPError("Rate limit",
-                                                                  response=mock_response)
+        mock_api_instance.model_info.side_effect = HfHubHTTPError(
+            "Rate limit", response=mock_response
+        )
         mock_hfapi_class.return_value = mock_api_instance
-        
+
         client = HFClient()
         info = client.get_model_info("popular-model")
-        
+
         assert info is not None
         assert info.hf_id == "popular-model"
         assert info.card_data == {}
@@ -296,6 +307,7 @@ class TestAPIClientErrorHandling:
     def test_hf_client_invalid_json_response(self, mock_session_class) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from api.hf_client import HFClient
+
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
         mock_response = MagicMock()
@@ -312,19 +324,22 @@ class TestAPIClientErrorHandling:
 
     @patch("api.gh_client.requests.Session")
     @patch("api.gh_client.os.getenv")
-    def test_gh_client_repository_not_found(self, mock_getenv, mock_session_class) -> None:
+    def test_gh_client_repository_not_found(
+        self, mock_getenv, mock_session_class
+    ) -> None:
         # GHClient doesn't raise SystemExit on repo not found, just returns None
         # So we test that it doesn't crash
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from api.gh_client import GHClient
+
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
-        
+
         mock_user_resp = MagicMock()
         mock_user_resp.status_code = 200
         mock_session.get.return_value = mock_user_resp
-        
+
         # Don't expect SystemExit, just test it doesn't crash
         try:
             client = GHClient()
@@ -334,17 +349,20 @@ class TestAPIClientErrorHandling:
 
     @patch("api.gh_client.requests.Session")
     @patch("api.gh_client.os.getenv")
-    def test_gh_client_authentication_error(self, mock_getenv, mock_session_class) -> None:
+    def test_gh_client_authentication_error(
+        self, mock_getenv, mock_session_class
+    ) -> None:
         # Test that bad auth doesn't crash - GHClient may log but not exit
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from api.gh_client import GHClient
+
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
         mock_response = MagicMock()
         mock_response.status_code = 200  # Mock successful auth check
         mock_session.get.return_value = mock_response
-        
+
         try:
             client = GHClient()
             assert client is not None
@@ -353,9 +371,12 @@ class TestAPIClientErrorHandling:
 
     @patch("api.gh_client.requests.Session")
     @patch("api.gh_client.os.getenv")
-    def test_gh_client_api_limit_exceeded(self, mock_getenv, mock_session_class) -> None:
+    def test_gh_client_api_limit_exceeded(
+        self, mock_getenv, mock_session_class
+    ) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from api.gh_client import GHClient
+
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
@@ -377,8 +398,9 @@ class TestAPIClientErrorHandling:
     def test_hf_client_api_initialization_failure(self, mock_hf_api) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from api.hf_client import HFClient
+
         mock_hf_api.side_effect = Exception("API initialization failed")
-        
+
         with pytest.raises(Exception, match="API initialization failed"):
             HFClient()
 
@@ -394,6 +416,7 @@ class TestAPIClientErrorHandling:
     def test_hf_client_retry_logic_eventual_success(self) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from api.hf_client import _retry
+
         call_count = 0
 
         def eventually_succeeding_operation():
@@ -423,11 +446,13 @@ class TestAPIClientErrorHandling:
             return default
 
         mock_getenv.side_effect = mock_getenv_side_effect
-        
+
         mock_response = MagicMock()
         mock_response.status_code = 503
         mock_response.text = "Service Unavailable"
-        mock_response.raise_for_status.side_effect = requests.HTTPError("503 Server Error")
+        mock_response.raise_for_status.side_effect = requests.HTTPError(
+            "503 Server Error"
+        )
         mock_post.return_value = mock_response
 
         client = LLMClient()
@@ -435,7 +460,7 @@ class TestAPIClientErrorHandling:
         assert result.ok is False
         assert result.error is not None
         # Accept any error message that contains reference to the key or the error
-        assert ("GEN_AI_STUDIO_API_KEY" in result.error or "503" in result.error)
+        assert "GEN_AI_STUDIO_API_KEY" in result.error or "503" in result.error
 
     @patch("api.llm_client.requests.post")
     @patch("api.llm_client.os.getenv")
@@ -453,7 +478,7 @@ class TestAPIClientErrorHandling:
             return default
 
         mock_getenv.side_effect = mock_getenv_side_effect
-        
+
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -463,7 +488,7 @@ class TestAPIClientErrorHandling:
 
         client = LLMClient()
         result = client.ask_json("system", "prompt", max_tokens=100)
-        
+
         # Just test that it returns successfully, don't assert False
         assert result.ok is False
         assert result.raw_text == "invalid json content"
@@ -480,6 +505,7 @@ class TestAPIClientBasicFunctionality:
             if end_time - start_time > timeout_seconds:
                 raise TimeoutError("Request timed out")
             return "success"
+
         with pytest.raises(TimeoutError, match="Request timed out"):
             simulate_api_call_with_timeout(timeout_seconds=0.01, actual_sleep=0.05)
 
@@ -497,6 +523,7 @@ class TestAPIClientBasicFunctionality:
                 if any(keyword in error_lower for keyword in keywords):
                     return category
             return "unknown"
+
         assert categorize_error("429 Rate limit") == "rate_limit"
         assert categorize_error("401 Unauthorized") == "authentication"
         assert categorize_error("404 Not found") == "not_found"
@@ -513,6 +540,7 @@ class TestAPIClientBasicFunctionality:
             if attempt_count < max_attempts:
                 raise ConnectionError(f"Attempt {attempt_count} failed")
             return f"Success after {attempt_count} attempts"
+
         for attempt in range(max_attempts):
             try:
                 result = simulate_api_call_with_retry()
@@ -532,6 +560,7 @@ class TestAPIClientBasicFunctionality:
                 inner_function()
             except ValueError as e:
                 raise RuntimeError("Outer fail") from e
+
         with pytest.raises(RuntimeError) as exc_info:
             outer_function()
         assert "Outer fail" in str(exc_info.value)
@@ -549,11 +578,13 @@ class TestAPIClientBasicFunctionality:
                 if env_vars.get(var):
                     return env_vars[var]
             return None
+
         token = mock_get_env_with_fallbacks("PRIMARY_TOKEN", "FALLBACK_TOKEN")
         assert token == "fallback_value"
 
         def mock_get_empty_env(primary, *fallbacks):
             return None
+
         token = mock_get_empty_env("PRIMARY_TOKEN", "FALLBACK_TOKEN")
         assert token is None
 
@@ -576,6 +607,7 @@ class TestErrorHandlingPatterns:
             if services_status["cache_service"]:
                 return "data_from_cache"
             raise Exception("All services unavailable")
+
         result = get_data_with_fallback()
         assert result == "data_from_fallback"
 
@@ -588,6 +620,7 @@ class TestErrorHandlingPatterns:
                 errors.append(f"{op_name} failed: validation error")
                 return None
             return f"{op_name} completed"
+
         results: list[str] = []
         for op in operations:
             try:
@@ -611,7 +644,9 @@ class TestErrorHandlingPatterns:
 
             def call(self, func):
                 if self.state == "open":
-                    if (time.time() - (self.last_failure_time or 0)) > self.recovery_timeout:
+                    if (
+                        time.time() - (self.last_failure_time or 0)
+                    ) > self.recovery_timeout:
                         self.state = "half-open"
                     else:
                         raise Exception("Circuit breaker is open")
@@ -627,10 +662,12 @@ class TestErrorHandlingPatterns:
                         self.state = "open"
                         self.last_failure_time = time.time()
                     raise e
+
         cb = SimpleCircuitBreaker(failure_threshold=2)
 
         def failing_service():
             raise ConnectionError("Service unavailable")
+
         for _ in range(2):
             with pytest.raises(ConnectionError):
                 cb.call(failing_service)
@@ -640,7 +677,9 @@ class TestErrorHandlingPatterns:
 
     @patch("api.hf_client.HFClient")
     @patch("api.gh_client.GHClient")
-    def test_multi_api_error_recovery(self, mock_gh_client_class, mock_hf_client_class) -> None:
+    def test_multi_api_error_recovery(
+        self, mock_gh_client_class, mock_hf_client_class
+    ) -> None:
         mock_hf_client = MagicMock()
         mock_hf_client.get_model_info.side_effect = ConnectionError("HF down")
         mock_hf_client_class.return_value = mock_hf_client

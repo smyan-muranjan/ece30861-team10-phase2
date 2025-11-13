@@ -36,16 +36,18 @@ except Exception:  # pragma: no cover
     )
 
 try:
-    from db import link_resources, open_db, resource_id_by_key, upsert_resource
+    from db import open_db, resource_id_by_key, upsert_resource
 except Exception:  # pragma: no cover
     from .db import (
-        link_resources,
         open_db,
         resource_id_by_key,
         upsert_resource,
     )
 
-from net_scorer import _emit_ndjson
+try:
+    from net_scorer import _emit_ndjson
+except Exception:  # pragma: no cover
+    from .net_scorer import _emit_ndjson
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +79,9 @@ def require_github_token(env_var: str = "GITHUB_TOKEN") -> str:
     return token
 
 
-def validate_log_file_env(log_env: str = "LOG_FILE", level_env: str = "LOG_LEVEL") -> str:
+def validate_log_file_env(
+    log_env: str = "LOG_FILE", level_env: str = "LOG_LEVEL"
+) -> str:
     """Validate log file env vars. Try to create file/dirs if needed.
 
     Returns the resolved path when logging is enabled, empty string otherwise.
@@ -247,9 +251,7 @@ def read_urls(path: str) -> List[Tuple[Optional[str], Optional[str], Optional[st
                     code_url, dataset_url, model_url = parts[0], parts[1], parts[2]
 
                 if not any([code_url, dataset_url, model_url]):
-                    logger.warning(
-                        "Skipping line %s with empty fields.", line_num
-                    )
+                    logger.warning("Skipping line %s with empty fields.", line_num)
                     continue
 
                 logger.debug(
@@ -386,7 +388,9 @@ def main_cli() -> int:
                     latencies_ms.get("NetScore", 1),
                 )
             elif resource_id is not None:
-                logger.info("Skipping eval for non-MODEL id=%s (%s)", resource_id, category)
+                logger.info(
+                    "Skipping eval for non-MODEL id=%s (%s)", resource_id, category
+                )
 
             successful_entries += 1
             logger.info("Success: %s", primary_url)
@@ -415,8 +419,11 @@ def main_cli() -> int:
 def _emit_error_ndjson(name_hint: str = "unknown", category: str = "UNKNOWN") -> None:
     """Print a default NDJSON structure indicating failure for CLI."""
     valid_categories = ["MODEL", "DATASET", "CODE", "UNKNOWN"]
-    safe_category = category.upper() if category and category.upper() in valid_categories \
+    safe_category = (
+        category.upper()
+        if category and category.upper() in valid_categories
         else "UNKNOWN"
+    )
 
     name = "unknown"
     if name_hint and name_hint != "unknown":
@@ -474,12 +481,14 @@ def _emit_error_ndjson(name_hint: str = "unknown", category: str = "UNKNOWN") ->
     try:
         print(json.dumps(nd, ensure_ascii=False), flush=True)
     except Exception as e:  # pragma: no cover
-        fallback_json = json.dumps({
-            "name": name,
-            "category": safe_category,
-            "error_flag": True,
-            "error_message": f"JSON Error: {e}"
-        })
+        fallback_json = json.dumps(
+            {
+                "name": name,
+                "category": safe_category,
+                "error_flag": True,
+                "error_message": f"JSON Error: {e}",
+            }
+        )
         print(fallback_json, flush=True)
 
 
@@ -493,7 +502,6 @@ s3_client = None
 tempfile = tempfile
 os = os
 resource_id_by_key = resource_id_by_key
-link_resources = link_resources
 
 
 def _metric_key_to_schema(metric_name: str) -> str:
@@ -541,9 +549,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
             if s3_client is not None:
                 try:
-                    s3_client.upload_file(
-                        "/tmp/dummy", bucket, key
-                    )
+                    s3_client.upload_file("/tmp/dummy", bucket, key)
                 except Exception:  # pragma: no cover
                     pass
 
@@ -583,7 +589,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "statusCode": 400,
             "body": json.dumps({"error": "Invalid artifact ID format"}),
         }
-    
+
     try:
         rid = int(rid_raw)
     except (TypeError, ValueError):
@@ -619,7 +625,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             w = init_weights()
             if isinstance(w, dict):
                 weights = {str(k): float(v) for k, v in w.items()}
-        
+
         p1_metric_names = list(weights.keys())
         p2_metric_names = ["Reproducibility", "Reviewedness", "TreeScore"]
         all_expected = p1_metric_names + p2_metric_names + ["NetScore"]

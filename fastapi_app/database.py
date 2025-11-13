@@ -2,11 +2,11 @@
 Database initialization and models
 Using SQLite for simplicity (can be easily migrated to PostgreSQL/MySQL if needed)
 """
-import sqlite3
-import os
+
 import logging
+import os
+import sqlite3
 from contextlib import contextmanager
-from typing import Optional
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -43,10 +43,10 @@ def get_db():
 def init_db():
     """Initialize database schema"""
     logger.info(f"Initializing database at {get_db_path()}")
-    
+
     with get_db() as conn:
         cursor = conn.cursor()
-        
+
         # Artifacts table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS artifacts (
@@ -63,7 +63,7 @@ def init_db():
                 UNIQUE(name, version, type, url)
             )
         """)
-        
+
         # Ratings table (for model artifacts)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS ratings (
@@ -98,7 +98,7 @@ def init_db():
                 FOREIGN KEY (artifact_id) REFERENCES artifacts(id) ON DELETE CASCADE
             )
         """)
-        
+
         # Users table (for authentication track)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -109,7 +109,7 @@ def init_db():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        
+
         # Auth tokens table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS auth_tokens (
@@ -121,20 +121,22 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """)
-        
+
         # Audit log table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS audit_log (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER,
-                artifact_id INTEGER NOT NULL,
-                action TEXT NOT NULL CHECK(action IN ('CREATE', 'UPDATE', 'DOWNLOAD', 'RATE', 'DELETE')),
-                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
-                FOREIGN KEY (artifact_id) REFERENCES artifacts(id) ON DELETE CASCADE
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            artifact_id INTEGER NOT NULL,
+            action TEXT NOT NULL CHECK(
+                action IN ('CREATE', 'UPDATE', 'DOWNLOAD', 'RATE', 'DELETE')
+            ),
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+            FOREIGN KEY (artifact_id) REFERENCES artifacts(id) ON DELETE CASCADE
             )
         """)
-        
+
         # Lineage table (parent-child relationships)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS lineage (
@@ -148,42 +150,55 @@ def init_db():
                 UNIQUE(from_artifact_id, to_artifact_id, relationship)
             )
         """)
-        
+
         # Create indexes for common queries
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_artifacts_name ON artifacts(name)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_artifacts_type ON artifacts(type)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_artifact ON audit_log(artifact_id)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_tokens_expiry ON auth_tokens(expires_at)")
-        
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_artifacts_name ON artifacts(name)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_artifacts_type ON artifacts(type)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_audit_artifact ON audit_log(artifact_id)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tokens_expiry ON auth_tokens(expires_at)"
+        )
+
         conn.commit()
-        
+
         # Insert default admin user if not exists
-        cursor.execute("SELECT COUNT(*) FROM users WHERE username = ?", 
-                      ("ece30861defaultadminuser",))
+        cursor.execute(
+            "SELECT COUNT(*) FROM users WHERE username = ?",
+            ("ece30861defaultadminuser",),
+        )
         if cursor.fetchone()[0] == 0:
             # Hash the default password (in production, use proper password hashing)
             import hashlib
+
             password = "correcthorsebatterystaple123(!__+@**(A;DROP TABLE packages"
             password_hash = hashlib.sha256(password.encode()).hexdigest()
-            
+
             cursor.execute(
                 "INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?)",
-                ("ece30861defaultadminuser", password_hash, 1)
+                ("ece30861defaultadminuser", password_hash, 1),
             )
             conn.commit()
             logger.info("Created default admin user")
-        
+
     logger.info("Database initialization complete")
 
 
 def reset_db():
     """Reset database to default state (for /reset endpoint)"""
     logger.info("Resetting database to default state")
-    
+
     with get_db() as conn:
         cursor = conn.cursor()
-        
+
         # Clear all tables
         cursor.execute("DELETE FROM audit_log")
         cursor.execute("DELETE FROM lineage")
@@ -191,21 +206,22 @@ def reset_db():
         cursor.execute("DELETE FROM artifacts")
         cursor.execute("DELETE FROM auth_tokens")
         cursor.execute("DELETE FROM users")
-        
+
         # Reset autoincrement counters
         cursor.execute("DELETE FROM sqlite_sequence")
-        
+
         conn.commit()
-        
+
         # Re-insert default admin user
         import hashlib
+
         password = "correcthorsebatterystaple123(!__+@**(A;DROP TABLE packages"
         password_hash = hashlib.sha256(password.encode()).hexdigest()
-        
+
         cursor.execute(
             "INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?)",
-            ("ece30861defaultadminuser", password_hash, 1)
+            ("ece30861defaultadminuser", password_hash, 1),
         )
         conn.commit()
-    
+
     logger.info("Database reset complete")

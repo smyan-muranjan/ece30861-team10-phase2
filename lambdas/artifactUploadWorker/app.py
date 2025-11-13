@@ -4,29 +4,47 @@ This Lambda is invoked asynchronously by the main Upload Lambda after rating com
 """
 
 import json
+import logging
 import os
 import sys
-import logging
 import traceback
+
 import boto3
+from download_helper import (  # type: ignore[import-not-found]  # noqa: F401
+    download_to_s3_streaming,
+)
+
+from db import get_resource_by_id, upsert_resource  # noqa: E402
 
 # Add src directory to path for database imports
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'src'))
-from db import upsert_resource, get_resource_by_id
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__)))),
+        "src",
+    ),
+)
 
 # Import download function from shared helper in artifactUpload directory
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'artifactUpload'))
-from download_helper import download_to_s3_streaming
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "artifactUpload"
+    ),
+)
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-lambda_client = boto3.client('lambda')
+lambda_client = boto3.client("lambda")
+
 
 def cleanup_s3_artifact(s3_bucket, s3_prefix, uploaded_keys):
     """Clean up S3 artifacts on failure"""
     try:
-        s3_client = boto3.client('s3')
+        s3_client = boto3.client("s3")
         for key in uploaded_keys:
             try:
                 s3_client.delete_object(Bucket=s3_bucket, Key=key)
@@ -40,7 +58,7 @@ def cleanup_s3_artifact(s3_bucket, s3_prefix, uploaded_keys):
 def lambda_handler(event, context):
     """
     Async worker to upload artifact to S3 and trigger ZIP creation.
-    
+
     Event payload from main Upload Lambda:
     {
         "resource_id": "123e4567-e89b-12d3-a456-426614174000",
@@ -57,29 +75,38 @@ def lambda_handler(event, context):
     """
     try:
         # Extract parameters from event
-        resource_id = event.get('resource_id')
-        url = event.get('url')
-        s3_bucket = event.get('s3_bucket')
-        s3_prefix = event.get('s3_prefix')
-        zip_key = event.get('zip_key')
-        canonical_key = event.get('canonical_key')
-        category = event.get('category')
-        name = event.get('name')
-        version = event.get('version')
-        request_id = event.get('request_id', 'unknown')
-        
-        logger.info(f"[{request_id}] Upload worker started for resource {resource_id}")
-        logger.info(f"[{request_id}] URL: {url}, S3: s3://{s3_bucket}/{s3_prefix}")
-        
+        resource_id = event.get("resource_id")
+        url = event.get("url")
+        s3_bucket = event.get("s3_bucket")
+        s3_prefix = event.get("s3_prefix")
+        zip_key = event.get("zip_key")
+        canonical_key = event.get("canonical_key")
+        category = event.get("category")
+        name = event.get("name")
+        version = event.get("version")
+        request_id = event.get("request_id", "unknown")
+
+        logger.info(
+            f"[{request_id}] Upload worker started for resource {resource_id}")
+        logger.info(
+            f"[{request_id}] URL: {url}, S3: s3://{s3_bucket}/{s3_prefix}")
+
         # Step 1: Download and upload to S3
         try:
             logger.info(f"[{request_id}] Starting S3 upload from {url}...")
-            download_metadata = download_to_s3_streaming(url, s3_bucket, s3_prefix)
-            logger.info(f"[{request_id}] Successfully uploaded artifact to s3://{s3_bucket}/{s3_prefix}")
-            logger.info(f"[{request_id}] Upload stats: {download_metadata.get('file_count', 0)} files, "
-                       f"{download_metadata.get('content_size_bytes', 0)} bytes")
+            download_metadata = download_to_s3_streaming(
+                url, s3_bucket, s3_prefix)
+            logger.info(
+                f"[{request_id}] Successfully uploaded artifact to s3://{s3_bucket}/{s3_prefix}"
+            )
+            logger.info(
+                f"[{request_id}] Upload stats: {download_metadata.get('file_count', 0)} files, "
+                f"{download_metadata.get('content_size_bytes', 0)} bytes"
+            )
         except Exception as e:
-            logger.error(f"[{request_id}] Failed to download artifact: {e}", exc_info=True)
+            logger.error(
+                f"[{request_id}] Failed to download artifact: {e}", exc_info=True
+            )
             # Update DB to mark upload failed
             try:
                 upsert_resource(
@@ -96,19 +123,21 @@ def lambda_handler(event, context):
                         "pending_upload": False,
                         "upload_failed": True,
                         "upload_error": str(e),
-                        "zip_status": "failed"
+                        "zip_status": "failed",
                     },
-                    files=[]
+                    files=[],
                 )
                 logger.info(f"[{request_id}] Updated DB to mark upload failed")
             except Exception as db_err:
-                logger.error(f"[{request_id}] Failed to update DB with error status: {db_err}")
-            
+                logger.error(
+                    f"[{request_id}] Failed to update DB with error status: {db_err}"
+                )
+
             return {
                 "statusCode": 500,
-                "body": json.dumps({"error": f"S3 upload failed: {str(e)}"})
+                "body": json.dumps({"error": f"S3 upload failed: {str(e)}"}),
             }
-        
+
         # Step 2: Update database with S3 information
         try:
             # Extract download metadata
@@ -117,7 +146,7 @@ def lambda_handler(event, context):
             is_github = download_metadata.get("is_github", False)
             is_huggingface = download_metadata.get("is_huggingface", False)
             uploaded_keys = download_metadata.get("uploaded_keys", [])
-            
+
             base_dict = {
                 "url": url,
                 "s3_bucket": s3_bucket,
@@ -132,61 +161,79 @@ def lambda_handler(event, context):
                 "uploaded_keys": uploaded_keys,
                 "pending_upload": False,  # Upload now complete
                 "zip_key": zip_key,
-                "zip_status": "pending"  # ZIP will be created next
+                "zip_status": "pending",  # ZIP will be created next
             }
-            
+
             # Get existing files metadata from DB (set during rating)
             existing_resource = get_resource_by_id(resource_id)
-            files_metadata = existing_resource.get('files', []) if existing_resource else []
-            
+            files_metadata = (
+                existing_resource.get("files", []) if existing_resource else []
+            )
+
             upsert_resource(
                 None,  # conn not used in DynamoDB version
                 category=category,
                 canonical_key=canonical_key,
                 base=base_dict,
-                files=files_metadata
+                files=files_metadata,
             )
-            logger.info(f"[{request_id}] Updated resource {resource_id} with S3 information")
+            logger.info(
+                f"[{request_id}] Updated resource {resource_id} with S3 information"
+            )
         except Exception as e:
-            logger.error(f"[{request_id}] Database error updating S3 info: {e}", exc_info=True)
+            logger.error(
+                f"[{request_id}] Database error updating S3 info: {e}", exc_info=True
+            )
             # Clean up S3 since we couldn't save the reference
             cleanup_s3_artifact(s3_bucket, s3_prefix, uploaded_keys)
             return {
                 "statusCode": 500,
-                "body": json.dumps({"error": "Database error saving S3 metadata."})
+                "body": json.dumps({"error": "Database error saving S3 metadata."}),
             }
-        
+
         # Step 3: Trigger ZIP creation Lambda asynchronously
         try:
-            zip_lambda_name = os.environ.get('ZIP_LAMBDA_NAME', 
-                                            f"{os.environ.get('AWS_STACK_NAME', 'ece461-pr-32')}-ArtifactZipFunction")
-            logger.info(f"[{request_id}] Triggering ZIP creation Lambda: {zip_lambda_name}")
-            
+            zip_lambda_name = os.environ.get(
+                "ZIP_LAMBDA_NAME",
+                f"{os.environ.get('AWS_STACK_NAME', 'ece461-pr-32')}-ArtifactZipFunction",
+            )
+            logger.info(
+                f"[{request_id}] Triggering ZIP creation Lambda: {zip_lambda_name}"
+            )
+
             lambda_client.invoke(
                 FunctionName=zip_lambda_name,
-                InvocationType='Event',  # Asynchronous invocation
-                Payload=json.dumps({
-                    'resource_id': resource_id,
-                    's3_bucket': s3_bucket,
-                    's3_prefix': s3_prefix,
-                    'zip_key': zip_key
-                })
+                InvocationType="Event",  # Asynchronous invocation
+                Payload=json.dumps(
+                    {
+                        "resource_id": resource_id,
+                        "s3_bucket": s3_bucket,
+                        "s3_prefix": s3_prefix,
+                        "zip_key": zip_key,
+                    }
+                ),
             )
             logger.info(f"[{request_id}] ZIP Lambda invoked successfully")
         except Exception as e:
-            logger.error(f"[{request_id}] Failed to invoke ZIP Lambda: {e}", exc_info=True)
+            logger.error(
+                f"[{request_id}] Failed to invoke ZIP Lambda: {e}", exc_info=True
+            )
             # Don't fail the entire operation if ZIP creation trigger fails
             # The ZIP can be created later via retry mechanism
-        
+
         logger.info(f"[{request_id}] Upload worker completed successfully")
         return {
             "statusCode": 200,
-            "body": json.dumps({"message": "Upload and ZIP creation triggered successfully"})
+            "body": json.dumps(
+                {"message": "Upload and ZIP creation triggered successfully"}
+            ),
         }
-        
+
     except Exception as e:
-        logger.error(f"Unexpected error in upload worker: {e}\n{traceback.format_exc()}")
+        logger.error(
+            f"Unexpected error in upload worker: {e}\n{traceback.format_exc()}"
+        )
         return {
             "statusCode": 500,
-            "body": json.dumps({"error": f"Upload worker failed: {str(e)}"})
+            "body": json.dumps({"error": f"Upload worker failed: {str(e)}"}),
         }
