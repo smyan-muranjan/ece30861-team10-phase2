@@ -27,6 +27,7 @@ if USE_LOCAL_STORAGE:
 else:
     # Production mode - download to S3
     import importlib.util
+    import sys
 
     S3_BUCKET = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
 
@@ -39,6 +40,12 @@ else:
         "artifactUpload",
         "download_helper.py",
     )
+    
+    # Add the lambda directory to sys.path so download_helper can import s3_streaming
+    lambda_dir = os.path.dirname(download_helper_path)
+    if lambda_dir not in sys.path:
+        sys.path.insert(0, lambda_dir)
+    
     spec = importlib.util.spec_from_file_location(
         "download_helper", download_helper_path
     )
