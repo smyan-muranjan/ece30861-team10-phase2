@@ -7,16 +7,21 @@ from src.metrics.dataset_availability_metric import DatasetAvailabilityMetric
 from src.repo_context import FileInfo, RepoContext
 
 
-def make_ctx(hf_id=None, gh_url=None, files=None, linked_dataset=None, linked_code=None):
+def make_ctx(
+    hf_id=None, gh_url=None, files=None, linked_dataset=None, linked_code=None
+):
     """Create a mock repository context for testing."""
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = hf_id
     ctx.gh_url = gh_url
     # Ensure files are FileInfo objects
     if files:
-        ctx.files = [f if isinstance(f, FileInfo)
-                     else FileInfo(path=str(f), size_bytes=100,
-                                   ext=str(f).split('.')[-1]) for f in files]
+        ctx.files = [
+            f
+            if isinstance(f, FileInfo)
+            else FileInfo(path=str(f), size_bytes=100, ext=str(f).split(".")[-1])
+            for f in files
+        ]
     else:
         ctx.files = []
     ctx.linked_dataset = linked_dataset if linked_dataset is not None else []
@@ -25,7 +30,6 @@ def make_ctx(hf_id=None, gh_url=None, files=None, linked_dataset=None, linked_co
 
 
 class TestDatasetAvailabilityMetric:
-
     def test_availability_bad_input(self):
         """Test that bad inputs return 0.0."""
         metric = DatasetAvailabilityMetric()
@@ -57,7 +61,7 @@ class TestDatasetAvailabilityMetric:
         metric = DatasetAvailabilityMetric()
         files = [
             FileInfo(path="dataset/data.jsonl", size_bytes=100, ext="jsonl"),
-            FileInfo(path="my_data.parquet", size_bytes=100, ext="parquet")
+            FileInfo(path="my_data.parquet", size_bytes=100, ext="parquet"),
         ]
         ctx = make_ctx(gh_url="github.com/org/repo", files=files)
         repo_context = {"_ctx_obj": ctx}

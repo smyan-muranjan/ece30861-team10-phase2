@@ -1,0 +1,523 @@
+"""
+Artifact Service
+Database operations for artifacts using SQLite
+"""
+import json
+import logging
+import os
+import sys
+from typing import Any, Dict, List, Optional, Tuple
+
+from ..database import get_db
+
+# Add parent directory to path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+logger = logging.getLogger(__name__)
+
+
+async def create_artifact(
+    url: str,
+    category: str,
+    name: str,
+    version: str,
+    s3_prefix: Optional[str] = None,
+    zip_key: Optional[str] = None,
+    content_size_bytes: Optional[int] = None,
+    file_count: Optional[int] = None,
+    uploaded_keys: Optional[List[str]] = None,
+) -> int:
+    """
+    Create a new artifact entry in the database
+
+    Args:
+        url: Original artifact URL
+        category: Artifact type (model, dataset, code)
+        name: Artifact name
+        version: Version identifier (e.g., 'hf', 'git', or version number)
+        s3_prefix: S3 prefix where files are stored
+        zip_key: S3 key for the ZIP file
+        content_size_bytes: Total size in bytes
+        file_count: Number of files uploaded
+        uploaded_keys: List of S3 keys uploaded
+
+    Returns:
+        Artifact ID (primary key)
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+
+            cursor.execute(
+                """
+                INSERT INTO artifacts (
+                    name, version, type, url, s3_prefix, zip_key,
+                    created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            """,
+                (name, version, category.lower(), url, s3_prefix, zip_key),
+            )
+
+            artifact_id = cursor.lastrowid
+            conn.commit()
+
+            logger.info(f"Created artifact {artifact_id}: {category}/{name}/{version}")
+            return artifact_id
+
+    except Exception as e:
+        logger.error(f"Failed to create artifact: {e}", exc_info=True)
+        raise
+
+
+async def get_artifact_by_id(artifact_id: int) -> Optional[Dict]:
+    """
+    Get artifact by ID
+
+    Args:
+        artifact_id: Artifact ID
+
+    Returns:
+        Dictionary with artifact data, or None if not found
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, name, version, type, url, s3_prefix, zip_key, js_program,
+                       created_at, updated_at
+                FROM artifacts
+                WHERE id = ?
+            """,
+                (artifact_id,),
+            )
+
+            row = cursor.fetchone()
+            if not row:
+                return None
+
+            return {
+                "id": row[0],
+                "name": row[1],
+                "version": row[2],
+                "type": row[3],
+                "url": row[4],
+                "s3_prefix": row[5],
+                "zip_key": row[6],
+                "js_program": row[7],
+                "created_at": row[8],
+                "updated_at": row[9],
+            }
+
+    except Exception as e:
+        logger.error(f"Failed to get artifact {artifact_id}: {e}", exc_info=True)
+        raise
+
+
+async def save_rating(
+    artifact_id: int,
+    scores: Dict[str, float],
+    net_score: float,
+    name: str = "Unknown",
+    category: str = "Unknown",
+):
+    """
+    Save rating scores for an artifact (updated for OpenAPI spec)
+
+    Args:
+        artifact_id: Artifact ID
+        scores: Dictionary of metric scores and latencies
+        net_score: Overall net score
+        name: Artifact name
+        category: Artifact category
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+
+            # Default size scores
+            size_score = scores.get(
+                "size_score",
+                {
+                    "raspberry_pi": 0.0,
+                    "jetson_nano": 0.0,
+                    "desktop_pc": 1.0,
+                    "aws_server": 1.0,
+                },
+            )
+
+            cursor.execute(
+                """
+                INSERT OR REPLACE INTO ratings (
+                    artifact_id, name, category,
+                    net_score, net_score_latency,
+                    ramp_up_time, ramp_up_time_latency,
+                    bus_factor, bus_factor_latency,
+                    performance_claims, performance_claims_latency,
+                    license, license_latency,
+                    dataset_and_code_score, dataset_and_code_score_latency,
+                    dataset_quality, dataset_quality_latency,
+                    code_quality, code_quality_latency,
+                    reproducibility, reproducibility_latency,
+                    reviewedness, reviewedness_latency,
+                    tree_score, tree_score_latency,
+                    size_score_json, size_score_latency,
+                    computed_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """,
+                (
+                    artifact_id, name, category, net_score,
+                    scores.get("net_score_latency", 0.0),
+                    scores.get("RampUp", 0.0),
+                    scores.get("ramp_up_time_latency", 0.0),
+                    scores.get("BusFactor", 0.0),
+                    scores.get("bus_factor_latency", 0.0),
+                    scores.get("performance_claims", 0.0),
+                    scores.get("performance_claims_latency", 0.0),
+                    scores.get("LicenseScore", 0.0),
+                    scores.get("license_latency", 0.0),
+                    scores.get("dataset_and_code_score", 0.5),
+                    scores.get("dataset_and_code_score_latency", 0.0),
+                    scores.get("dataset_quality", 0.5),
+                    scores.get("dataset_quality_latency", 0.0),
+                    scores.get("code_quality", 0.5),
+                    scores.get("code_quality_latency", 0.0),
+                    scores.get("Reproducibility", 0.0),
+                    scores.get("reproducibility_latency", 0.0),
+                    scores.get("Reviewedness", -1.0),
+                    scores.get("reviewedness_latency", 0.0),
+                    scores.get("TreeScore", 0.0),
+                    scores.get("tree_score_latency", 0.0),
+                    json.dumps(size_score),
+                    scores.get("size_score_latency", 0.0),
+                ),
+            )
+
+            conn.commit()
+            logger.info(
+                f"Saved rating for artifact {artifact_id}, net_score={net_score:.3f}"
+            )
+
+    except Exception as e:
+        logger.error(f"Failed to save rating: {e}", exc_info=True)
+        raise
+
+
+async def get_rating(artifact_id: int) -> Optional[Dict]:
+    """
+    Get rating for an artifact (updated for OpenAPI spec)
+
+    Args:
+        artifact_id: Artifact ID
+
+    Returns:
+        Dictionary with rating scores and latencies, or None if not rated
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT name, category,
+                       net_score, net_score_latency,
+                       ramp_up_time, ramp_up_time_latency,
+                       bus_factor, bus_factor_latency,
+                       performance_claims, performance_claims_latency,
+                       license, license_latency,
+                       dataset_and_code_score, dataset_and_code_score_latency,
+                       dataset_quality, dataset_quality_latency,
+                       code_quality, code_quality_latency,
+                       reproducibility, reproducibility_latency,
+                       reviewedness, reviewedness_latency,
+                       tree_score, tree_score_latency,
+                       size_score_json, size_score_latency,
+                       computed_at
+                FROM ratings
+                WHERE artifact_id = ?
+            """,
+                (artifact_id,),
+            )
+
+            row = cursor.fetchone()
+            if not row:
+                return None
+
+            # Parse size_score JSON
+            size_score = (
+                json.loads(row[24])
+                if row[24]
+                else {
+                    "raspberry_pi": 0.0,
+                    "jetson_nano": 0.0,
+                    "desktop_pc": 1.0,
+                    "aws_server": 1.0,
+                }
+            )
+
+            return {
+                "name": row[0],
+                "category": row[1],
+                "net_score": row[2],
+                "net_score_latency": row[3],
+                "ramp_up_time": row[4],
+                "ramp_up_time_latency": row[5],
+                "bus_factor": row[6],
+                "bus_factor_latency": row[7],
+                "performance_claims": row[8],
+                "performance_claims_latency": row[9],
+                "license": row[10],
+                "license_latency": row[11],
+                "dataset_and_code_score": row[12],
+                "dataset_and_code_score_latency": row[13],
+                "dataset_quality": row[14],
+                "dataset_quality_latency": row[15],
+                "code_quality": row[16],
+                "code_quality_latency": row[17],
+                "reproducibility": row[18],
+                "reproducibility_latency": row[19],
+                "reviewedness": row[20],
+                "reviewedness_latency": row[21],
+                "tree_score": row[22],
+                "tree_score_latency": row[23],
+                "size_score": size_score,
+                "size_score_latency": row[25],
+                "computed_at": row[26],
+            }
+
+    except Exception as e:
+        logger.error(f"Failed to get rating: {e}", exc_info=True)
+        raise
+
+
+async def update_artifact(
+    artifact_id: int,
+    url: str,
+    s3_prefix: Optional[str] = None,
+    zip_key: Optional[str] = None,
+) -> bool:
+    """
+    Update an artifact's URL and storage information
+
+    Args:
+        artifact_id: Artifact ID
+        url: New artifact URL
+        s3_prefix: New S3 prefix where files are stored
+        zip_key: New S3 key for the ZIP file
+
+    Returns:
+        True if updated successfully, False if not found
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE artifacts
+                SET url = ?, s3_prefix = ?, zip_key = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """,
+                (url, s3_prefix, zip_key, artifact_id),
+            )
+            conn.commit()
+
+            if cursor.rowcount > 0:
+                logger.info(f"Updated artifact {artifact_id}")
+                return True
+            return False
+
+    except Exception as e:
+        logger.error(f"Failed to update artifact: {e}", exc_info=True)
+        raise
+
+
+async def delete_artifact(artifact_id: int) -> bool:
+    """
+    Delete an artifact
+
+    Args:
+        artifact_id: Artifact ID
+
+    Returns:
+        True if deleted, False if not found
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
+            conn.commit()
+
+            if cursor.rowcount > 0:
+                logger.info(f"Deleted artifact {artifact_id}")
+                return True
+            return False
+
+    except Exception as e:
+        logger.error(f"Failed to delete artifact: {e}", exc_info=True)
+        raise
+
+
+async def check_artifact_exists(name: str, version: str, type_: str) -> Optional[int]:
+    """
+    Check if artifact with same name/version/type exists
+
+    Args:
+        name: Artifact name
+        version: Artifact version
+        type_: Artifact type
+
+    Returns:
+        Artifact ID if exists, None otherwise
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id FROM artifacts
+                WHERE name = ? AND version = ? AND type = ?
+            """,
+                (name, version, type_.lower()),
+            )
+
+            row = cursor.fetchone()
+            return row[0] if row else None
+
+    except Exception as e:
+        logger.error(f"Failed to check artifact existence: {e}", exc_info=True)
+        raise
+
+
+async def search_artifacts(
+    name: Optional[str] = None,
+    types: Optional[List[str]] = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> Tuple[List[Dict], int]:
+    """
+    Search for artifacts based on query criteria
+
+    Args:
+        name: Artifact name to search for, or "*" for all artifacts
+        types: List of artifact types to filter by (model, dataset, code)
+        limit: Maximum number of results to return
+        offset: Number of results to skip (for pagination)
+
+    Returns:
+        Tuple of (list of artifact dictionaries, total count)
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+
+            # Build query dynamically based on filters
+            query = "SELECT id, name, version, type FROM artifacts WHERE 1=1"
+            params: List[Any] = []
+
+            # Filter by name (support wildcard "*")
+            if name and name != "*":
+                query += " AND name = ?"
+                params.append(name)
+
+            # Filter by types
+            if types:
+                placeholders = ",".join(["?" for _ in types])
+                query += f" AND type IN ({placeholders})"
+                params.extend([t.lower() for t in types])
+
+            # Add ordering and pagination
+            query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+            params.extend([limit, offset])
+
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+
+            # Get total count for pagination
+            count_query = "SELECT COUNT(*) FROM artifacts WHERE 1=1"
+            count_params = []
+
+            if name and name != "*":
+                count_query += " AND name = ?"
+                count_params.append(name)
+
+            if types:
+                placeholders = ",".join(["?" for _ in types])
+                count_query += f" AND type IN ({placeholders})"
+                count_params.extend([t.lower() for t in types])
+
+            cursor.execute(count_query, count_params)
+            total_count = cursor.fetchone()[0]
+
+            results = [
+                {"id": row[0], "name": row[1], "version": row[2], "type": row[3]}
+                for row in rows
+            ]
+
+            logger.info(f"Found {len(results)} artifacts (total: {total_count})")
+            return results, total_count
+
+    except Exception as e:
+        logger.error(f"Failed to search artifacts: {e}", exc_info=True)
+        raise
+
+
+async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
+    """
+    Search for artifacts using regular expression over artifact names and READMEs
+
+    Note: SQLite supports REGEXP but requires a custom function to be registered.
+    For simplicity, we'll fetch all artifacts and filter in Python using re module.
+
+    Args:
+        regex_pattern: Regular expression pattern to match against artifact names
+
+    Returns:
+        List of artifact dictionaries matching the regex pattern
+    """
+    import re
+
+    try:
+        # Validate regex pattern
+        try:
+            compiled_regex = re.compile(regex_pattern, re.IGNORECASE)
+        except re.error as e:
+            logger.error("Invalid regex pattern: %s - %s", regex_pattern, e)
+            raise ValueError(f"Invalid regex pattern: {str(e)}") from e
+
+        with get_db() as conn:
+            cursor = conn.cursor()
+
+            # Fetch all artifacts (including name which might contain README-like info)
+            # In production, you might want to add a separate readme column
+            cursor.execute("""
+                SELECT id, name, type
+                FROM artifacts
+                ORDER BY created_at DESC
+            """)
+            rows = cursor.fetchall()
+
+            results = []
+            for row in rows:
+                artifact_id, name, artifact_type = row
+
+                # Search regex in artifact name
+                # In a full implementation, we'd also search README content
+                # which could be fetched from storage or stored in DB
+                if compiled_regex.search(name):
+                    results.append(
+                        {"id": artifact_id, "name": name, "type": artifact_type}
+                    )
+
+            logger.info(
+                "Regex search '%s' found %d artifacts", regex_pattern, len(results)
+            )
+            return results
+
+    except ValueError:
+        # Re-raise validation errors
+        raise
+    except Exception as e:
+        logger.error("Failed to search artifacts by regex: %s", e, exc_info=True)
+        raise

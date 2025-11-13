@@ -8,7 +8,7 @@ import sys
 import pytest
 
 # Add src to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
 class TestInstallFunctionality:
@@ -23,6 +23,7 @@ class TestInstallFunctionality:
     def test_python_version_check(self):
         """Test that we can check Python version."""
         import sys
+
         version = sys.version_info
 
         # Should be Python 3.7+ for this project
@@ -34,6 +35,7 @@ class TestInstallFunctionality:
         # Test that we can import required modules
         try:
             import pytest
+
             assert True
         except ImportError:
             pytest.fail("Required modules not available")
@@ -44,13 +46,13 @@ class TestInstallFunctionality:
         import tempfile
 
         # Test we can create and write files
-        with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("test")
             temp_path = f.name
 
         try:
             assert os.path.exists(temp_path)
-            with open(temp_path, 'r') as f:
+            with open(temp_path, "r") as f:
                 content = f.read()
             assert content == "test"
         finally:

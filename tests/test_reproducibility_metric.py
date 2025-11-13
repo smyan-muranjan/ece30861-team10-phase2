@@ -7,8 +7,14 @@ from src.metrics.reproducibility_metric import ReproducibilityMetric
 from src.repo_context import FileInfo, RepoContext
 
 
-def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None,
-             readme_content=None, linked_code=None):
+def make_ctx(
+    hf_id=None,
+    gh_url=None,
+    files=None,
+    card_data=None,
+    readme_content=None,
+    linked_code=None,
+):
     """Create a mock repository context for testing."""
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = hf_id
@@ -21,7 +27,6 @@ def make_ctx(hf_id=None, gh_url=None, files=None, card_data=None,
 
 
 class TestReproducibilityMetric:
-
     def test_reproducibility_bad_input(self):
         """Test that bad inputs return 0.0."""
         metric = ReproducibilityMetric()
@@ -34,8 +39,8 @@ class TestReproducibilityMetric:
         metric = ReproducibilityMetric()
         card_data = {
             "content": "Here is code ```python from transformers import pipeline``` "
-                       "And more code `AutoModel.from_pretrained(...)` "
-                       "And `import torch`"
+            "And more code `AutoModel.from_pretrained(...)` "
+            "And `import torch`"
         }
         ctx = make_ctx(hf_id="org/model", card_data=card_data)
         repo_context = {"_ctx_obj": ctx}
@@ -63,7 +68,7 @@ class TestReproducibilityMetric:
             FileInfo(path="examples/run.py", size_bytes=100, ext="py"),
             FileInfo(path="requirements.txt", size_bytes=100, ext="txt"),
             FileInfo(path="Dockerfile", size_bytes=100, ext=""),
-            FileInfo(path="train.sh", size_bytes=100, ext="sh")
+            FileInfo(path="train.sh", size_bytes=100, ext="sh"),
         ]
         readme = "run `pip install -r requirements.txt`"
         ctx = make_ctx(gh_url="github.com/org/repo", files=files, readme_content=readme)
@@ -93,7 +98,7 @@ class TestReproducibilityMetric:
         metric = ReproducibilityMetric()
         linked_ctx = make_ctx(
             gh_url="github.com/org/repo",
-            files=[FileInfo(path="requirements.txt", size_bytes=100, ext="txt")]
+            files=[FileInfo(path="requirements.txt", size_bytes=100, ext="txt")],
         )
         base_ctx = make_ctx(hf_id="org/model", linked_code=[linked_ctx])
         repo_context = {"_ctx_obj": base_ctx}

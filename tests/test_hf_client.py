@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 # Add src to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from src.api.hf_client import (  # noqa: E402
     GitHubMatcher,
@@ -26,7 +26,7 @@ from src.api.hf_client import (  # noqa: E402
 def test_hfclient_parse_tree_html_and_resolve_url():
     """Test HFClient _parse_tree_html and _resolve_url methods."""
     from src.api import hf_client as hfc
-    
+
     client = HFClient()
     # Patch _text_get to return HTML with two files
     html = '/id/blob/main/foo.py" /id/blob/main/bar.txt"'
@@ -34,22 +34,21 @@ def test_hfclient_parse_tree_html_and_resolve_url():
     out = client._parse_tree_html("id", revision="main")
     paths = [f.path for f in out]
     assert "foo.py" in paths and "bar.txt" in paths
-    
+
     # _resolve_url
-    url = client._resolve_url("id", "foo.py", revision="main",
-                              repo_type="model")
+    url = client._resolve_url("id", "foo.py", revision="main", repo_type="model")
     assert url.endswith("/main/foo.py")
 
 
 def test_hfclient_get_readme_and_model_index_json_fallbacks():
     """Test HFClient get_readme and get_model_index_json fallback behavior."""
     from src.api import hf_client as hfc
-    
+
     client = HFClient()
     # Patch _text_get to return None for all
     hfc._text_get = lambda session, url: None
     assert client.get_readme("id") is None
-    
+
     # Patch _json_get to return None for all
     hfc._json_get = lambda session, url: None
     assert client.get_model_index_json("id") is None
@@ -73,12 +72,8 @@ def test_hfclient_fill_missing_sizes_and_head_size():
     client = HFClient()
     # Patch _head_size to return a value for .bin, None for .txt
     client._head_size = lambda url: 123 if url.endswith(".bin") else None
-    files = [
-        HFFileInfo(path="a.bin", size=None),
-        HFFileInfo(path="b.txt", size=None)
-    ]
-    out = client._fill_missing_sizes("id", files, repo_type="model",
-                                     revision="main")
+    files = [HFFileInfo(path="a.bin", size=None), HFFileInfo(path="b.txt", size=None)]
+    out = client._fill_missing_sizes("id", files, repo_type="model", revision="main")
     assert out[0].size == 123
     assert out[1].size is None
 
@@ -86,15 +81,15 @@ def test_hfclient_fill_missing_sizes_and_head_size():
 def test_hfclient_head_size_error():
     """Test HFClient _head_size error handling."""
     client = HFClient()
-    
+
     # Patch _session.head to raise
     class Dummy:
         """Mock session class that raises exception."""
-        
+
         def head(self, *a, **k):
             """Mock head method that raises exception."""
             raise Exception("fail")
-    
+
     client._session = Dummy()
     assert client._head_size("url") is None
 
@@ -159,6 +154,7 @@ class TestHFClientHelpers:
 
     def test_normalize_card_data_fallback_str(self):
         """Test _normalize_card_data fallback for unknown objects."""
+
         class MockObj:
             def __str__(self):
                 return '{"license": "MIT"}'
@@ -171,7 +167,7 @@ class TestHFClientHelpers:
 
     def test_create_session_function(self):
         """Test _create_session function creates session with adapter."""
-        session_path = 'src.api.hf_client.requests.Session'
+        session_path = "src.api.hf_client.requests.Session"
         with patch(session_path) as mock_session_class:
             mock_session = Mock()
             mock_session_class.return_value = mock_session
@@ -192,7 +188,7 @@ class TestHFClientHelpers:
         adapter = _TimeoutHTTPAdapter(timeout=10)
 
         # Mock parent send method
-        with patch('requests.adapters.HTTPAdapter.send') as mock_send:
+        with patch("requests.adapters.HTTPAdapter.send") as mock_send:
             mock_response = Mock()
             mock_send.return_value = mock_response
 
@@ -201,12 +197,12 @@ class TestHFClientHelpers:
 
             # Should use adapter's timeout when none provided in kwargs
             mock_send.assert_called_once_with(
-                mock_request, 
-                stream=False, 
-                timeout=10, 
-                verify=True, 
-                cert=None, 
-                proxies=None
+                mock_request,
+                stream=False,
+                timeout=10,
+                verify=True,
+                cert=None,
+                proxies=None,
             )
             assert result == mock_response
 
@@ -253,6 +249,7 @@ class TestHFClientHelpers:
 
     def test_normalize_card_data_with_different_objects(self):
         """Test _normalize_card_data function with various input types."""
+
         # Test with dict-like object
         class DictLike:
             def __init__(self, data):
@@ -325,8 +322,8 @@ class TestHFClientInitialization:
 
     def test_hf_client_initializes_without_token(self):
         """HFClient should initialize a session and an HfApi instance."""
-        with patch('src.api.hf_client._create_session') as mock_create:
-            with patch('src.api.hf_client.HfApi') as mock_hfapi:
+        with patch("src.api.hf_client._create_session") as mock_create:
+            with patch("src.api.hf_client.HfApi") as mock_hfapi:
                 mock_session = Mock()
                 mock_create.return_value = mock_session
 
@@ -343,20 +340,18 @@ class TestHFClientMethods:
 
     def setup_method(self):
         """Setup HFClient for testing."""
-        with patch('src.api.hf_client._create_session'):
-            with patch('src.api.hf_client.HfApi'):
+        with patch("src.api.hf_client._create_session"):
+            with patch("src.api.hf_client.HfApi"):
                 self.client = HFClient()
 
     def test_list_files_with_attribute_error_handling(self):
         """Test HFClient.list_files with AttributeError handling."""
         # Mock api to raise AttributeError for get_paths_info
         mock_api = Mock()
-        mock_api.list_repo_files.return_value = ['file1.txt', 'file2.py']
-        mock_api.get_paths_info.side_effect = AttributeError(
-            "Missing attribute"
-        )
+        mock_api.list_repo_files.return_value = ["file1.txt", "file2.py"]
+        mock_api.get_paths_info.side_effect = AttributeError("Missing attribute")
 
-        with patch.object(self.client, 'api', mock_api):
+        with patch.object(self.client, "api", mock_api):
             result = self.client.list_files("test-model")
             assert len(result) == 2
             assert all(f.size is None for f in result)
@@ -387,42 +382,43 @@ class TestHFClientMethods:
         mock_api.dataset_info.return_value = mock_info
 
         # Patch _api_dataset_json to return None so the fallback path is used
-        with patch.object(self.client, 'api', mock_api):
-            dataset_patch = patch.object(self.client, '_api_dataset_json',
-                                         return_value=None)
+        with patch.object(self.client, "api", mock_api):
+            dataset_patch = patch.object(
+                self.client, "_api_dataset_json", return_value=None
+            )
             with dataset_patch:
                 result = self.client.get_dataset_info("test-dataset")
-                mock_api.dataset_info.assert_called_once_with(
-                    "test-dataset"
-                )
-                assert getattr(result, 'hf_id', None) == "test-dataset"
+                mock_api.dataset_info.assert_called_once_with("test-dataset")
+                assert getattr(result, "hf_id", None) == "test-dataset"
                 card_data = {"license": "apache-2.0"}
-                assert getattr(result, 'card_data', None) == card_data
-                assert getattr(result, 'tags', None) == ["dataset"]
-                assert getattr(result, 'likes', None) == 50
-                assert getattr(result, 'downloads_30d', None) == 1000
-                assert getattr(result, 'private', None) is False
+                assert getattr(result, "card_data", None) == card_data
+                assert getattr(result, "tags", None) == ["dataset"]
+                assert getattr(result, "likes", None) == 50
+                assert getattr(result, "downloads_30d", None) == 1000
+                assert getattr(result, "private", None) is False
 
     def test_get_model_readme_method(self):
         """Test get_model_readme convenience method."""
-        with patch.object(self.client, 'get_readme',
-                          return_value="Model README") as mock_get_readme:
+        with patch.object(
+            self.client, "get_readme", return_value="Model README"
+        ) as mock_get_readme:
             result = self.client.get_model_readme("test-model")
 
-            mock_get_readme.assert_called_once_with("test-model",
-                                                    revision="main",
-                                                    repo_type="model")
+            mock_get_readme.assert_called_once_with(
+                "test-model", revision="main", repo_type="model"
+            )
             assert result == "Model README"
 
     def test_get_dataset_readme_method(self):
         """Test get_dataset_readme convenience method."""
-        with patch.object(self.client, 'get_readme',
-                          return_value="Dataset README") as mock_get_readme:
+        with patch.object(
+            self.client, "get_readme", return_value="Dataset README"
+        ) as mock_get_readme:
             result = self.client.get_dataset_readme("test-dataset")
 
-            mock_get_readme.assert_called_once_with("test-dataset",
-                                                    revision="main",
-                                                    repo_type="dataset")
+            mock_get_readme.assert_called_once_with(
+                "test-dataset", revision="main", repo_type="dataset"
+            )
             assert result == "Dataset README"
 
     def test_get_github_urls_with_content(self):
@@ -433,8 +429,9 @@ class TestHFClientMethods:
         Also: https://github.com/another/project
         """
 
-        readme_patch = patch.object(self.client, 'get_readme',
-                                    return_value=readme_content)
+        readme_patch = patch.object(
+            self.client, "get_readme", return_value=readme_content
+        )
         with readme_patch:
             urls = self.client.get_github_urls("test-model")
 
@@ -447,8 +444,8 @@ class TestHFClientEdgeCases:
 
     def setup_method(self):
         """Setup HFClient for testing."""
-        with patch('src.api.hf_client._create_session'):
-            with patch('src.api.hf_client.HfApi'):
+        with patch("src.api.hf_client._create_session"):
+            with patch("src.api.hf_client.HfApi"):
                 self.client = HFClient()
 
     def test_normalize_card_data_with_exception(self):
@@ -461,9 +458,11 @@ class TestHFClientEdgeCases:
 
     def test_client_session_creation_error(self):
         """Test HFClient when session creation fails."""
-        with patch('src.api.hf_client._create_session',
-                   side_effect=Exception("Session creation failed")):
-            with patch('src.api.hf_client.HfApi'):
+        with patch(
+            "src.api.hf_client._create_session",
+            side_effect=Exception("Session creation failed"),
+        ):
+            with patch("src.api.hf_client.HfApi"):
                 with pytest.raises(Exception, match="Session creation failed"):
                     HFClient()
 

@@ -18,7 +18,6 @@ def make_ctx(hf_id=None, gh_url=None, contributors=None, linked_code=None):
 
 
 class TestBusFactorMetric:
-
     def test_busfactor_bad_input(self):
         """Test bad inputs return 0.0."""
         metric = BusFactorMetric()
@@ -36,7 +35,7 @@ class TestBusFactorMetric:
         ]
         ctx = make_ctx(gh_url="g", contributors=contribs)
         repo_context = {"_ctx_obj": ctx}
-        
+
         # n = 3, total = 200, max_share = 100/200 = 0.5
         # fairness = 1.0 - 0.5 = 0.5
         # size_norm = min(1.0, (3 - 1) / 9.0) = 2/9 = 0.222...
@@ -52,7 +51,7 @@ class TestBusFactorMetric:
         contribs = [{"contributions": 100}]
         ctx = make_ctx(gh_url="g", contributors=contribs)
         repo_context = {"_ctx_obj": ctx}
-        
+
         # n = 1, total = 100, max_share = 100/100 = 1.0
         # fairness = 1.0 - 1.0 = 0.0
         # size_norm = min(1.0, (1 - 1) / 9.0) = 0.0
@@ -75,19 +74,19 @@ class TestBusFactorMetric:
         metric = BusFactorMetric()
         contribs = [
             {"contributions": "one hundred"},  # Not an int
-            MagicMock(contributions=None),     # None value
-            {"contributions": 50}
+            MagicMock(contributions=None),  # None value
+            {"contributions": 50},
         ]
         ctx = make_ctx(gh_url="g", contributors=contribs)
         repo_context = {"_ctx_obj": ctx}
-        
+
         # Only the {"contributions": 50} is valid.
         # n = 1, total = 50, max_share = 1.0
         # fairness = 0.0, size_norm = 0.0, blended = 0.0
         # score = max(0.33, 0.0) = 0.33
         score = metric.evaluate(repo_context)
         assert abs(score - 0.33) < 0.001
-        
+
     def test_busfactor_github_zero_contributions(self):
         """Test a direct GitHub repo with zero total contributions."""
         metric = BusFactorMetric()
@@ -104,7 +103,7 @@ class TestBusFactorMetric:
         linked_ctx = make_ctx(gh_url="g", contributors=contribs)
         base_ctx = make_ctx(hf_id="m", linked_code=[linked_ctx])
         repo_context = {"_ctx_obj": base_ctx}
-        
+
         # n = 2, total = 200, max_share = 100/200 = 0.5
         # fairness = 0.5
         # size_norm = (2-1)/9 = 0.111...

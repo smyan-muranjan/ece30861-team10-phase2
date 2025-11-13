@@ -15,16 +15,15 @@ def make_ctx(files=None, readme=None, hf_id=None, gh_url=None, linked_code=None)
     ctx.hf_id = hf_id
     ctx.gh_url = gh_url
     ctx.linked_code = linked_code if linked_code is not None else []
-    
+
     # Mock files to have a 'path' attribute that is a string
     if files:
         ctx.files = [MagicMock(path=str(f)) for f in files]
-    
+
     return ctx
 
 
 class TestCodeQualityMetric:
-
     def test_code_quality_score_bad_input(self):
         """Empty, missing, or wrong context shape returns 0.0."""
         metric = CodeQualityMetric()
@@ -57,7 +56,7 @@ class TestCodeQualityMetric:
             ".github/workflows/ci.yml",
             ".flake8",
             "docs/index.md",
-            "py.typed"
+            "py.typed",
         ]
         ctx = make_ctx(gh_url="github.com/org/repo", files=files)
         repo_context = {"_ctx_obj": ctx}
@@ -68,29 +67,28 @@ class TestCodeQualityMetric:
     def test_code_quality_hf_with_linked_code(self):
         """HF model with a linked code repo should use the repo's signals."""
         metric = CodeQualityMetric()
-        
+
         linked_ctx = make_ctx(
-            gh_url="github.com/org/repo",
-            files=["tests/test_main.py", ".flake8"]
+            gh_url="github.com/org/repo", files=["tests/test_main.py", ".flake8"]
         )
-        
+
         # Base HF model
         base_ctx = make_ctx(hf_id="org/model", linked_code=[linked_ctx])
-        
+
         repo_context = {"_ctx_obj": base_ctx}
         score = metric.evaluate(repo_context)
-        
+
         # Should be base (0.3) + 2 signals (tests, lint) * 0.14 = 0.28. Total = 0.58
         assert abs(score - 0.58) < 0.001
 
     def test_code_quality_signals_various(self):
         """Test signals are picked up correctly."""
         metric = CodeQualityMetric()
-        
+
         # 1 signal (tests)
         ctx = make_ctx(gh_url="g", files=["test_foo.py"])
         assert abs(metric.evaluate({"_ctx_obj": ctx}) - (0.3 + 1 * 0.14)) < 0.001
-        
+
         # 3 signals (tests, ci, lint)
         ctx = make_ctx(gh_url="g", files=["test.py", ".travis.yml", ".pylintrc"])
         assert abs(metric.evaluate({"_ctx_obj": ctx}) - (0.3 + 3 * 0.14)) < 0.001

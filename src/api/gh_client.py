@@ -38,21 +38,27 @@ class _TimeoutHTTPAdapter(HTTPAdapter):
         self._timeout = timeout
         super().__init__(*args, **kwargs)
 
-    def send(self, request: requests.PreparedRequest, stream: bool = False, 
-             timeout: Optional[Union[float, Tuple[float, float], Tuple[float, None]]] = None,
-             verify: Union[bool, str] = True, 
-             cert: Optional[Union[bytes, str, Tuple[Union[bytes, str], Union[bytes, str]]]] = None,
-             proxies: Optional[Mapping[str, str]] = None) -> requests.Response:
+    def send(
+        self,
+        request: requests.PreparedRequest,
+        stream: bool = False,
+        timeout: Optional[Union[float, Tuple[float, float], Tuple[float, None]]] = None,
+        verify: Union[bool, str] = True,
+        cert: Optional[
+            Union[bytes, str, Tuple[Union[bytes, str], Union[bytes, str]]]
+        ] = None,
+        proxies: Optional[Mapping[str, str]] = None,
+    ) -> requests.Response:
         # Set default timeout if not provided
         if timeout is None:
             timeout = self._timeout
         return super().send(
-            request, 
-            stream=stream, 
-            timeout=timeout, 
-            verify=verify, 
-            cert=cert, 
-            proxies=proxies
+            request,
+            stream=stream,
+            timeout=timeout,
+            verify=verify,
+            cert=cert,
+            proxies=proxies,
         )
 
 
@@ -177,9 +183,8 @@ class GHClient:
     @staticmethod
     def _is_token_valid(token: str) -> bool:
         # Accept common formats: legacy 'ghp_' (classic) or modern 'github_pat_'
-        return (
-            (token.startswith("ghp_") and len(token) >= 40)
-            or token.startswith("github_pat_")
+        return (token.startswith("ghp_") and len(token) >= 40) or token.startswith(
+            "github_pat_"
         )
 
     # -------- public --------
@@ -291,7 +296,7 @@ class GHClient:
         except ValueError as e:
             logging.warning("Failed to parse JSON from %s: %s", url, e)
             return None
-    
+
     def _get_branch_sha(self, owner: str, repo: str, branch: str) -> Optional[str]:
         """Resolve a branch name to a commit SHA."""
         data = self._get_json(f"/repos/{owner}/{repo}/branches/{branch}")
@@ -323,7 +328,11 @@ class GHClient:
         sha = self._get_branch_sha(owner, repo, br)
         if not sha:
             logging.warning(
-                "get_repo_tree: could not resolve branch sha for %s/%s@%s", owner, repo, br)
+                "get_repo_tree: could not resolve branch sha for %s/%s@%s",
+                owner,
+                repo,
+                br,
+            )
             return []
 
         path = f"/repos/{owner}/{repo}/git/trees/{sha}"

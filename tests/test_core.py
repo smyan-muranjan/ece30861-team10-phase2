@@ -23,6 +23,7 @@ def test_resolve_db_path_env_var(mock_mkdir, mock_getenv, caplog):
         if key == "ACME_DB":
             return None
         return default
+
     mock_getenv.side_effect = getenv_side_effect
     path = core.resolve_db_path()
     assert path == Path("/test/db/from/db_path.sqlite").resolve()
@@ -47,7 +48,7 @@ def test_resolve_db_path_env_var(mock_mkdir, mock_getenv, caplog):
     print("Second scenario call_args_list:", mock_getenv.call_args_list)
     assert mock_getenv.call_args_list == [
         unittest.mock.call("DB_PATH"),
-        unittest.mock.call("ACME_DB")
+        unittest.mock.call("ACME_DB"),
     ]
 
 
@@ -149,15 +150,22 @@ def test_attach_explicit_links_success(mock_build_ctx):
     assert not model_ctx.fetch_logs
 
 
-@patch("src.core.build_context_for_url", side_effect=ValueError("Simulated build failure"))
+@patch(
+    "src.core.build_context_for_url", side_effect=ValueError("Simulated build failure")
+)
 def test_attach_explicit_links_build_fails(mock_build_ctx, caplog):
     caplog.set_level(logging.WARNING)
     model_ctx = repo_context.RepoContext(hf_id="model/main", fetch_logs=[])
     core.attach_explicit_links(model_ctx, "http://bad.code", "http://bad.dataset")
     assert len(model_ctx.linked_code) == 0
     assert len(model_ctx.linked_datasets) == 0
-    assert "explicit code attach failed: Simulated build failure" in model_ctx.fetch_logs
-    assert "explicit dataset attach failed: Simulated build failure" in model_ctx.fetch_logs
+    assert (
+        "explicit code attach failed: Simulated build failure" in model_ctx.fetch_logs
+    )
+    assert (
+        "explicit dataset attach failed: Simulated build failure"
+        in model_ctx.fetch_logs
+    )
 
 
 @patch("src.core.resolve_db_path", return_value=Path("/tmp/test_eval.db"))
@@ -166,8 +174,12 @@ def test_attach_explicit_links_build_fails(mock_build_ctx, caplog):
 @patch("src.core.init_weights")
 @patch("src.core.init_metrics")
 def test_evaluate_metrics_success(
-    mock_init_metrics, mock_init_weights, mock_metric_eval_class,
-    mock_db_module, mock_resolve, caplog
+    mock_init_metrics,
+    mock_init_weights,
+    mock_metric_eval_class,
+    mock_db_module,
+    mock_resolve,
+    caplog,
 ):
     caplog.set_level(logging.INFO)
     mock_metric1 = MagicMock(spec=metric_eval.BaseMetric)
@@ -209,8 +221,11 @@ def test_evaluate_metrics_non_model_skip(caplog):
 def test_check_ingest_threshold_net_score_logic():
     """Logic changed: net score threshold > 0.5 passes, not individual."""
     mock_weights = {
-        "BusFactor": 0.2, "CodeQuality": 0.2, "License": 0.2,
-        "CommunityRating": 0.2, "DatasetQuality": 0.2
+        "BusFactor": 0.2,
+        "CodeQuality": 0.2,
+        "License": 0.2,
+        "CommunityRating": 0.2,
+        "DatasetQuality": 0.2,
     }
     # Net score is 0.6 with one metric below 0.5 but high weights for others
     scores = {

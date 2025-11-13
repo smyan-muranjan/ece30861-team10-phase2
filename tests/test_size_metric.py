@@ -13,17 +13,18 @@ def make_ctx(hf_id=None, files=None):
     ctx.hf_id = hf_id
     if files:
         # Helper to create FileInfo from tuples for easier test writing
-        ctx.files = [f if isinstance(f, FileInfo)
-                     else FileInfo(path=str(f[0]),
-                                   size_bytes=f[1],
-                                   ext=str(f[0]).split('.')[-1]) for f in files]
+        ctx.files = [
+            f
+            if isinstance(f, FileInfo)
+            else FileInfo(path=str(f[0]), size_bytes=f[1], ext=str(f[0]).split(".")[-1])
+            for f in files
+        ]
     else:
         ctx.files = []
     return ctx
 
 
 class TestSizeMetric:
-
     def test_size_bad_input(self):
         """Test bad inputs return 0.0."""
         metric = SizeMetric()
@@ -82,7 +83,7 @@ class TestSizeMetric:
         ctx = make_ctx(files=[("file.bin", 2 * 1024 * 1024 * 1024)])  # 2GB
         repo_context = {"_ctx_obj": ctx}
         assert metric.evaluate(repo_context) == 0.6
-    
+
     def test_size_handles_bad_file_data(self):
         """Test that non-integer sizes are handled."""
         metric = SizeMetric()

@@ -10,6 +10,7 @@ from src.url_router import UrlRouter, UrlType
 @dataclass(frozen=True)
 class FileInfo:
     """Lightweight descriptor for a file in the local checkout."""
+
     path: Path
     size_bytes: int
     ext: str
@@ -85,7 +86,11 @@ class RepoContext:
         if ctx.hf_id:
             # avoid .removeprefix (3.9+); do manual equivalent
             s = ctx.hf_id
-            return s[len("datasets/"):].lower() if s.lower().startswith("datasets/") else s.lower()
+            return (
+                s[len("datasets/"):].lower()
+                if s.lower().startswith("datasets/")
+                else s.lower()
+            )
         if ctx.url:
             parsed = UrlRouter().parse(ctx.url)
             if parsed.type is UrlType.DATASET and parsed.hf_id:
@@ -126,7 +131,7 @@ class RepoContext:
 
     def total_weight_gb(self) -> float:
         """Total weight size in GiB."""
-        return self.total_weight_bytes() / (1000.0 ** 3)
+        return self.total_weight_bytes() / (1000.0**3)
 
     def add_files(self, paths: Iterable[Path]) -> None:
         """
@@ -141,7 +146,7 @@ class RepoContext:
             sfx = p.suffix
             ext = sfx[1:].lower() if sfx.startswith(".") else sfx.lower()
             self.files.append(FileInfo(path=p, size_bytes=0, ext=ext))
-    
+
     @staticmethod
     def _source_rank(src: str) -> int:
         return {"explicit": 3, "readme": 2, "card": 1}.get((src or "").lower(), 0)
@@ -154,15 +159,19 @@ class RepoContext:
         for i, cur in enumerate(self.linked_code):
             if self._canon_code_key(cur) == key:
                 old_src = getattr(cur, "_link_source", None) or ""
-                if self._source_rank(new_src) > self._source_rank(old_src):  # Fixed here
+                if self._source_rank(new_src) > self._source_rank(
+                    old_src
+                ):  # Fixed here
                     self.linked_code[i] = code_ctx  # upgrade
                 else:
                     # merge minimal useful fields if old was a stub
-                    if not getattr(
-                            cur, "readme_text", None) and getattr(
-                                code_ctx, "readme_text", None):
+                    if not getattr(cur, "readme_text", None) and getattr(
+                        code_ctx, "readme_text", None
+                    ):
                         cur.readme_text = code_ctx.readme_text
-                    if not getattr(cur, "files", None) and getattr(code_ctx, "files", None):
+                    if not getattr(cur, "files", None) and getattr(
+                        code_ctx, "files", None
+                    ):
                         cur.files = code_ctx.files
                     if new_src and not old_src:
                         cur.__dict__["_link_source"] = new_src
@@ -177,13 +186,18 @@ class RepoContext:
         for i, cur in enumerate(self.linked_datasets):
             if self._canon_dataset_key(cur) == key:
                 old_src = getattr(cur, "_link_source", None) or ""
-                if self._source_rank(new_src) > self._source_rank(old_src):  # Fixed here
+                if self._source_rank(new_src) > self._source_rank(
+                    old_src
+                ):  # Fixed here
                     self.linked_datasets[i] = ds_ctx
                 else:
-                    if not getattr(
-                            cur, "readme_text", None) and getattr(ds_ctx, "readme_text", None):
+                    if not getattr(cur, "readme_text", None) and getattr(
+                        ds_ctx, "readme_text", None
+                    ):
                         cur.readme_text = ds_ctx.readme_text
-                    if not getattr(cur, "files", None) and getattr(ds_ctx, "files", None):
+                    if not getattr(cur, "files", None) and getattr(
+                        ds_ctx, "files", None
+                    ):
                         cur.files = ds_ctx.files
                     if new_src and not old_src:
                         cur.__dict__["_link_source"] = new_src

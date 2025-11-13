@@ -31,7 +31,9 @@ class TestUserCacheBase:
 
     @patch("pathlib.Path.home", return_value=Path("C:/Users/testuser"))
     @patch("platform.system", return_value="Windows")
-    @patch.dict(os.environ, {"APPDATA": "C:\\Users\\Test\\AppData\\Roaming"}, clear=True)
+    @patch.dict(
+        os.environ, {"APPDATA": "C:\\Users\\Test\\AppData\\Roaming"}, clear=True
+    )
     def test_user_cache_base_windows_appdata(self, mock_system, mock_home):
         result = core._user_cache_base()
         assert "acme-cli" in str(result)
@@ -80,7 +82,7 @@ class TestFindProjectRoot:
         git_dir.mkdir()
         subdir = tmp_path / "subdir" / "nested"
         subdir.mkdir(parents=True)
-        
+
         result = core._find_project_root(subdir)
         assert result == tmp_path
         assert "Found project root at" in caplog.text
@@ -127,12 +129,14 @@ class TestResolveDbPath:
     @patch("src.core._find_project_root")
     @patch("src.core.Path.cwd")
     @patch("src.core.Path.mkdir")
-    def test_resolve_db_path_project_root(self, mock_mkdir, mock_cwd, mock_find_root, caplog):
+    def test_resolve_db_path_project_root(
+        self, mock_mkdir, mock_cwd, mock_find_root, caplog
+    ):
         """Test using project root .acme directory."""
         caplog.set_level(logging.INFO)
         mock_cwd.return_value = Path("/project")
         mock_find_root.return_value = Path("/project")
-        
+
         result = core.resolve_db_path()
         assert ".acme" in str(result) or "packages.db" in str(result)
         # May log either project root or user cache depending on mkdir success
@@ -142,11 +146,13 @@ class TestResolveDbPath:
     @patch("src.core._user_cache_base", return_value=Path("/home/user/.cache/acme"))
     @patch("src.core.Path.cwd")
     @patch("src.core.Path.mkdir")
-    def test_resolve_db_path_user_cache(self, mock_mkdir, mock_cwd, mock_cache, mock_find, caplog):
+    def test_resolve_db_path_user_cache(
+        self, mock_mkdir, mock_cwd, mock_cache, mock_find, caplog
+    ):
         """Test fallback to user cache directory."""
         caplog.set_level(logging.INFO)
         mock_cwd.return_value = Path("/somewhere")
-        
+
         result = core.resolve_db_path()
         assert "cache" in str(result).lower() or "state.sqlite" in str(result)
 
@@ -178,7 +184,7 @@ class TestExtractGithubUrl:
         caplog.set_level(logging.INFO)
         ctx = RepoContext(hf_id="model/test")
         ctx.gh_url = "https://github.com/owner/repo"
-        
+
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/owner/repo"
         assert "GitHub URL already set" in caplog.text
@@ -190,24 +196,26 @@ class TestExtractGithubUrl:
         ctx.card_data = {
             "description": "Check out https://github.com/owner/repo for code"
         }
-        
+
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/owner/repo"
-        assert ("Found GitHub URL in field" in caplog.text or
-                "Found GitHub URL in card text" in caplog.text)
+        assert (
+            "Found GitHub URL in field" in caplog.text
+            or "Found GitHub URL in card text" in caplog.text
+        )
 
     def test_extract_github_url_from_field(self, caplog):
         """Test extracting from specific fields."""
         caplog.set_level(logging.INFO)
         ctx = RepoContext(hf_id="model/test")
-        ctx.card_data = {
-            "code_repository": "https://github.com/owner/repo"
-        }
-        
+        ctx.card_data = {"code_repository": "https://github.com/owner/repo"}
+
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/owner/repo"
-        assert ("Found GitHub URL in field" in caplog.text or
-                "Found GitHub URL in card text" in caplog.text)
+        assert (
+            "Found GitHub URL in field" in caplog.text
+            or "Found GitHub URL in card text" in caplog.text
+        )
 
     def test_extract_github_url_from_tags(self, caplog):
         """Test extracting from tags."""
@@ -215,7 +223,7 @@ class TestExtractGithubUrl:
         ctx = RepoContext(hf_id="model/test")
         ctx.card_data = {}
         ctx.tags = ["pytorch", "https://github.com/owner/repo", "nlp"]
-        
+
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/owner/repo"
         assert (
@@ -229,7 +237,7 @@ class TestExtractGithubUrl:
         caplog.set_level(logging.INFO)
         ctx = RepoContext(hf_id="google/bert-base-uncased")
         ctx.card_data = {}
-        
+
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/google-research/bert"
         assert "Using known GitHub repo for Google BERT" in caplog.text
@@ -239,7 +247,7 @@ class TestExtractGithubUrl:
         caplog.set_level(logging.DEBUG)
         ctx = RepoContext(hf_id="model/test")
         ctx.card_data = {"description": "No GitHub here"}
-        
+
         result = core.extract_github_url_from_model_card(ctx)
         assert result is None
         assert "No GitHub URL found" in caplog.text
@@ -247,17 +255,17 @@ class TestExtractGithubUrl:
     def test_extract_github_url_exception(self, caplog):
         """Test exception handling."""
         caplog.set_level(logging.WARNING)
-        
+
         # Create a minimal context that might cause issues
         ctx = MagicMock()
         ctx.gh_url = None
         ctx.card_data = None  # This might cause issues in str(card_data)
-        ctx.hf_id = ''
+        ctx.hf_id = ""
         ctx.tags = None
-        
+
         # The main test is that this doesn't raise an exception
         result = core.extract_github_url_from_model_card(ctx)
-        
+
         # Just verify it returns None gracefully (the function handles errors internally)
         assert result is None
 
@@ -268,70 +276,78 @@ class TestBuildContextForUrl:
     @patch("src.core.UrlRouter")
     @patch("src.core.build_model_context")
     @patch("src.core.extract_github_url_from_model_card", return_value=None)
-    def test_build_context_model_no_github(self, mock_extract, mock_build_model,
-                                           mock_router_cls, caplog):
+    def test_build_context_model_no_github(
+        self, mock_extract, mock_build_model, mock_router_cls, caplog
+    ):
         """Test building model context without GitHub link."""
         caplog.set_level(logging.INFO)
         mock_router = MagicMock()
         mock_router_cls.return_value = mock_router
-        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL,
-                                                   hf_id="model/test")
-        
+        mock_router.parse.return_value = ParsedUrl(
+            raw="url", type=UrlType.MODEL, hf_id="model/test"
+        )
+
         mock_ctx = RepoContext(hf_id="model/test", card_data={})
         mock_build_model.return_value = mock_ctx
-        
+
         category, ctx = core.build_context_for_url("https://huggingface.co/model/test")
-        
+
         assert category == "MODEL"
         assert ctx == mock_ctx
         assert "No GitHub repository link found" in caplog.text
 
     @patch("src.core.UrlRouter")
     @patch("src.core.build_model_context")
-    @patch("src.core.extract_github_url_from_model_card",
-           return_value="https://github.com/owner/repo")
+    @patch(
+        "src.core.extract_github_url_from_model_card",
+        return_value="https://github.com/owner/repo",
+    )
     @patch("src.core.build_code_context")
-    def test_build_context_model_with_github_link_success(self, mock_build_code,
-                                                          mock_extract, mock_build_model,
-                                                          mock_router_cls, caplog):
+    def test_build_context_model_with_github_link_success(
+        self, mock_build_code, mock_extract, mock_build_model, mock_router_cls, caplog
+    ):
         """Test building model context with successful GitHub link."""
         caplog.set_level(logging.INFO)
         mock_router = MagicMock()
         mock_router_cls.return_value = mock_router
-        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL,
-                                                   hf_id="model/test")
-        
+        mock_router.parse.return_value = ParsedUrl(
+            raw="url", type=UrlType.MODEL, hf_id="model/test"
+        )
+
         mock_model_ctx = RepoContext(hf_id="model/test", card_data={})
         mock_code_ctx = RepoContext(gh_url="https://github.com/owner/repo")
         mock_build_model.return_value = mock_model_ctx
         mock_build_code.return_value = mock_code_ctx
-        
+
         category, ctx = core.build_context_for_url("https://huggingface.co/model/test")
-        
+
         assert category == "MODEL"
         assert "Successfully linked GitHub repo" in caplog.text
         mock_build_code.assert_called_once_with("https://github.com/owner/repo")
 
     @patch("src.core.UrlRouter")
     @patch("src.core.build_model_context")
-    @patch("src.core.extract_github_url_from_model_card",
-           return_value="https://github.com/owner/repo")
+    @patch(
+        "src.core.extract_github_url_from_model_card",
+        return_value="https://github.com/owner/repo",
+    )
     @patch("src.core.build_code_context", side_effect=Exception("GitHub API error"))
-    def test_build_context_model_with_github_link_failure(self, mock_build_code,
-                                                          mock_extract, mock_build_model,
-                                                          mock_router_cls, caplog):
+    def test_build_context_model_with_github_link_failure(
+        self, mock_build_code, mock_extract, mock_build_model, mock_router_cls, caplog
+    ):
         """Test building model context when GitHub link fails."""
         caplog.set_level(logging.WARNING)
         mock_router = MagicMock()
         mock_router_cls.return_value = mock_router
-        mock_router.parse.return_value = ParsedUrl(raw="url", type=UrlType.MODEL,
-                                                   hf_id="model/test")
-        
+        mock_router.parse.return_value = ParsedUrl(
+            raw="url", type=UrlType.MODEL, hf_id="model/test"
+        )
+
         mock_model_ctx = RepoContext(hf_id="model/test", card_data={})
         mock_build_model.return_value = mock_model_ctx
-        
+
         category, ctx = core.build_context_for_url("https://huggingface.co/model/test")
-        
+
         assert category == "MODEL"
         assert "Failed to link GitHub repo" in caplog.text
 
@@ -346,9 +362,9 @@ class TestAttachExplicitLinks:
         model_ctx = RepoContext(hf_id="model/test", fetch_logs=[])
         mock_ctx = RepoContext(url="https://wrong.com")
         mock_build_ctx.return_value = ("DATASET", mock_ctx)  # Wrong category
-        
+
         core.attach_explicit_links(model_ctx, "https://wrong.com", None)
-        
+
         assert "was not classified as CODE" in caplog.text
         assert len(model_ctx.linked_code) == 0
 
@@ -359,9 +375,9 @@ class TestAttachExplicitLinks:
         model_ctx = RepoContext(hf_id="model/test", fetch_logs=[])
         mock_ctx = RepoContext(url="https://wrong.com")
         mock_build_ctx.return_value = ("CODE", mock_ctx)  # Wrong category
-        
+
         core.attach_explicit_links(model_ctx, None, "https://wrong.com")
-        
+
         assert "was not DATASET" in caplog.text
         assert len(model_ctx.linked_datasets) == 0
 
@@ -374,29 +390,39 @@ class TestEvaluateMetrics:
     @patch("src.core.init_weights", return_value={"MetricA": 1.0})
     @patch("src.core.init_metrics")
     @patch("src.core.MetricEval")
-    def test_evaluate_metrics_db_error(self, mock_eval_class, mock_init_metrics,
-                                       mock_init_weights, mock_db, mock_resolve, caplog):
+    def test_evaluate_metrics_db_error(
+        self,
+        mock_eval_class,
+        mock_init_metrics,
+        mock_init_weights,
+        mock_db,
+        mock_resolve,
+        caplog,
+    ):
         """Test database error during metric persistence."""
         caplog.set_level(logging.ERROR)
-        
+
         mock_metric = MagicMock()
         mock_metric.name = "MetricA"
         mock_init_metrics.return_value = [mock_metric]
-        
+
         mock_evaluator = MagicMock()
-        mock_evaluator.evaluate_all_timed.return_value = ({"MetricA": 0.8}, {"MetricA": 10})
+        mock_evaluator.evaluate_all_timed.return_value = (
+            {"MetricA": 0.8},
+            {"MetricA": 10},
+        )
         mock_evaluator.aggregateScores.return_value = 0.8
         mock_eval_class.return_value = mock_evaluator
-        
+
         mock_conn = MagicMock()
         mock_db.open_db.return_value = mock_conn
         mock_db.upsert_metric.side_effect = Exception("DB Error")
-        
+
         ctx = RepoContext(hf_id="model/test")
-        
+
         with pytest.raises(Exception, match="DB Error"):
             core.evaluate_metrics(123, "MODEL", ctx)
-        
+
         mock_conn.rollback.assert_called()
 
     @patch("src.core.resolve_db_path", return_value=Path("/tmp/test.db"))
@@ -404,27 +430,37 @@ class TestEvaluateMetrics:
     @patch("src.core.init_weights", return_value={"MetricA": 1.0})
     @patch("src.core.init_metrics")
     @patch("src.core.MetricEval")
-    def test_evaluate_metrics_commit_fails(self, mock_eval_class, mock_init_metrics,
-                                           mock_init_weights, mock_db, mock_resolve, caplog):
+    def test_evaluate_metrics_commit_fails(
+        self,
+        mock_eval_class,
+        mock_init_metrics,
+        mock_init_weights,
+        mock_db,
+        mock_resolve,
+        caplog,
+    ):
         """Test when commit fails after metric persistence."""
         caplog.set_level(logging.ERROR)
-        
+
         mock_metric = MagicMock()
         mock_metric.name = "MetricA"
         mock_init_metrics.return_value = [mock_metric]
-        
+
         mock_evaluator = MagicMock()
-        mock_evaluator.evaluate_all_timed.return_value = ({"MetricA": 0.8}, {"MetricA": 10})
+        mock_evaluator.evaluate_all_timed.return_value = (
+            {"MetricA": 0.8},
+            {"MetricA": 10},
+        )
         mock_evaluator.aggregateScores.return_value = 0.8
         mock_eval_class.return_value = mock_evaluator
-        
+
         mock_conn = MagicMock()
         mock_conn.commit.side_effect = Exception("Commit failed")
         mock_db.open_db.return_value = mock_conn
         mock_db.upsert_metric.return_value = None
-        
+
         ctx = RepoContext(hf_id="model/test")
-        
+
         with pytest.raises(Exception, match="Commit failed"):
             core.evaluate_metrics(123, "MODEL", ctx)
 
@@ -446,7 +482,7 @@ class TestCheckIngestThreshold:
         """Test that datasets bypass threshold checks."""
         caplog.set_level(logging.INFO)
         ctx = RepoContext(url="https://huggingface.co/datasets/test/dataset")
-        
+
         result = core.check_ingest_threshold({"A": 0.1}, ctx)
         assert result is True
         assert "Dataset detected, bypassing threshold checks" in caplog.text
@@ -464,4 +500,6 @@ class TestCheckIngestThreshold:
         caplog.set_level(logging.WARNING)
         result = core.check_ingest_threshold({"A": 0.49})
         assert result is False
-        assert ("FAILED" in caplog.text or "Total weight is zero or negative" in caplog.text)
+        assert (
+            "FAILED" in caplog.text or "Total weight is zero or negative" in caplog.text
+        )
