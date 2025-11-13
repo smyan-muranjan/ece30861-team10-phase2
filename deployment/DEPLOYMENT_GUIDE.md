@@ -441,6 +441,29 @@ Preview deployments run on the **same EC2 instance** as production, but on diffe
 
 ### Method 1: GitHub Actions (Automated - Recommended)
 
+**✨ Automatic EC2 Management**: The CD pipeline automatically starts/stops your EC2 instance to save costs!
+
+#### How It Works:
+
+**Production Deployment (merge to main):**
+1. 🟢 **Starts EC2** if stopped
+2. Deploys code via SSM
+3. Runs health check
+4. 🔴 **Stops EC2** to save costs (~$40/month savings!)
+
+**Preview Deployment (open/update PR):**
+1. 🟢 **Starts EC2** if stopped
+2. Deploys preview environment on unique port
+3. Comments PR with preview URL
+4. ⏸️ **Leaves EC2 running** for testing
+
+**Preview Cleanup (close PR):**
+1. 🟢 **Starts EC2** if stopped (to run cleanup)
+2. Removes preview service and files
+3. 🔴 **Stops EC2** to save costs
+
+> **Note**: Production API will be offline after each deployment. If you need 24/7 availability, remove the "Stop EC2 instance" step from `.github/workflows/cd.yml` in the `deploy-production` job.
+
 #### Test Production Deployment:
 ```bash
 # Commit and push to main
@@ -452,10 +475,26 @@ git push origin main
 # https://github.com/YOUR_USERNAME/YOUR_REPO/actions
 ```
 
-After ~3-5 minutes, your API will be live at:
-```
-http://YOUR_EC2_DNS/health
-http://YOUR_EC2_DNS/docs  (interactive API docs)
+The workflow will:
+- Check if EC2 is stopped → start it automatically
+- Deploy your code (~3-5 minutes)
+- Stop EC2 to save money
+
+After deployment completes, your API will be **offline** (EC2 stopped). To test:
+```bash
+# Manually start EC2 to test
+aws ec2 start-instances --instance-ids $PRODUCTION_EC2_INSTANCE_ID
+
+# Wait for it to start (~1 minute)
+aws ec2 wait instance-running --instance-ids $PRODUCTION_EC2_INSTANCE_ID
+
+# Get new public DNS
+aws ec2 describe-instances --instance-ids $PRODUCTION_EC2_INSTANCE_ID \
+  --query 'Reservations[0].Instances[0].PublicDnsName' --output text
+
+# Test endpoints
+curl http://YOUR_NEW_DNS/health
+curl http://YOUR_NEW_DNS/docs  # Interactive API docs
 ```
 
 #### Test Preview Deployment:
@@ -473,6 +512,8 @@ Preview URLs follow the pattern:
 - PR #1: `http://YOUR_EC2_DNS:8001`
 - PR #2: `http://YOUR_EC2_DNS:8002`
 - etc.
+
+The EC2 instance will remain **running** after preview deployment so you can test it. It will be stopped when you close the PR.
 
 ### Method 2: Manual Deployment
 
