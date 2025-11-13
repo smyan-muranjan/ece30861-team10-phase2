@@ -42,14 +42,14 @@ After=network.target
 [Service]
 Type=simple
 User=ec2-user
-WorkingDirectory=/opt/ece461-api/fastapi_app
+WorkingDirectory=/opt/ece461-api
 Environment="PATH=/opt/ece461-api/venv/bin:/usr/local/bin:/usr/bin:/bin"
 Environment="PYTHONPATH=/opt/ece461-api"
 Environment="USE_LOCAL_STORAGE=false"
 Environment="AWS_REGION=us-east-1"
 Environment="DB_DIR=/opt/ece461-api/fastapi_app/data"
 # Optimized for t3.large (8GB RAM): 2 workers, limit concurrency
-ExecStart=/opt/ece461-api/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000 --workers 2 --limit-concurrency 10
+ExecStart=/opt/ece461-api/venv/bin/uvicorn fastapi_app.main:app --host 0.0.0.0 --port 8000 --workers 2 --limit-concurrency 10
 Restart=always
 RestartSec=10
 
