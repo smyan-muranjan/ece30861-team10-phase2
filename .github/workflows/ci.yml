@@ -26,10 +26,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install -r fastapi_app/requirements.txt
 
       # Step 4: Run Linter
       - name: Run flake8
-        run: flake8 src tests
+        run: flake8 .
 
       # Step 5: Run isort (check mode)
       - name: Run isort
@@ -37,7 +38,7 @@ jobs:
 
       # Step 6: Run mypy
       - name: Run mypy
-        run: mypy src --check-untyped-defs
+        run: mypy src lambdas fastapi_app --check-untyped-defs
 
       # Step 7: Run tests with coverage
       - name: Run pytest

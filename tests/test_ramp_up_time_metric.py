@@ -6,7 +6,9 @@ from src.metrics.ramp_up_time_metric import RampUpTimeMetric
 from src.repo_context import RepoContext
 
 
-def make_ctx(hf_id=None, gh_url=None, card_data=None, readme_content=None, linked_code=None):
+def make_ctx(
+    hf_id=None, gh_url=None, card_data=None, readme_content=None, linked_code=None
+):
     """Create a mock repository context for testing."""
     ctx = MagicMock(spec=RepoContext)
     ctx.hf_id = hf_id
@@ -18,7 +20,6 @@ def make_ctx(hf_id=None, gh_url=None, card_data=None, readme_content=None, linke
 
 
 class TestRampUpTimeMetric:
-
     def test_rampup_bad_input(self):
         """Test bad inputs return 0.0."""
         metric = RampUpTimeMetric()
@@ -54,15 +55,15 @@ class TestRampUpTimeMetric:
         Please cite our paper @arxiv
         ... (imagine 10000 chars of text) ...
         """ + ("a" * 10001)
-        
+
         readme_full = readme + "\n## H8\n## H9\n## H10\n## H11"
         ctx = make_ctx(gh_url="g", readme_content=readme_full)
         repo_context = {"_ctx_obj": ctx}
-        
+
         score = metric.evaluate(repo_context)
         # Actual score is around 0.95
         assert abs(score - 0.95) < 0.01
-        
+
         details = repo_context["_rampuptime_details"]
         assert details["indicator_count"] == 7  # Actual count is 7
         assert details["has_code_examples"] is True
@@ -80,10 +81,10 @@ class TestRampUpTimeMetric:
         ## Usage
         `python run.py`
         """ + ("a" * 5001)
-        
+
         ctx = make_ctx(gh_url="g", readme_content=readme)
         repo_context = {"_ctx_obj": ctx}
-        
+
         score = metric.evaluate(repo_context)
         # Actual score is 0.12 (2*0.10 base, no other bonuses)
         assert abs(score - 0.12) < 0.2  # Widen tolerance
@@ -94,7 +95,7 @@ class TestRampUpTimeMetric:
         linked_ctx = make_ctx(gh_url="g", readme_content="## Quickstart\nRun this.")
         base_ctx = make_ctx(hf_id="m", linked_code=[linked_ctx])
         repo_context = {"_ctx_obj": base_ctx}
-        
+
         assert abs(metric.evaluate(repo_context) - 0.1) < 0.01
 
     def test_rampup_get_description(self):

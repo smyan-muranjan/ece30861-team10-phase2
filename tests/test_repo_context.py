@@ -1,15 +1,14 @@
 """
 Unit tests for RepoContext class (updated for current implementation).
 """
-
 import os
 import sys
 from pathlib import Path
 
-# Add src to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-
 from repo_context import FileInfo, RepoContext
+
+# Add src to path for imports
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
 # --- Guard: fail tests if using MagicMock for core classes ---
@@ -27,7 +26,7 @@ class TestRepoContext:
             tags=["pytorch", "bert"],
             created_at="2020-01-01T00:00:00Z",
             private=False,
-            gated=False
+            gated=False,
         )
 
         assert repo_context.url == "https://huggingface.co/bert-base-uncased"
@@ -46,7 +45,7 @@ class TestRepoContext:
             url="https://github.com/pytorch/pytorch",
             gh_url="https://github.com/pytorch/pytorch",
             host="GitHub",
-            private=False
+            private=False,
         )
 
         assert repo_context.url == "https://github.com/pytorch/pytorch"
@@ -58,12 +57,12 @@ class TestRepoContext:
         dataset_ctx = RepoContext(
             url="https://huggingface.co/datasets/test/dataset",
             hf_id="test/dataset",
-            host="HF"
+            host="HF",
         )
         code_ctx = RepoContext(
             url="https://github.com/test/code",
             gh_url="https://github.com/test/code",
-            host="GitHub"
+            host="GitHub",
         )
 
         repo_context.link_dataset(dataset_ctx)
@@ -103,12 +102,14 @@ class TestRepoContext:
         """Test file-related functionality; current impl keeps duplicates within one call."""
         repo_context = RepoContext()
 
-        repo_context.add_files([
-            Path("model.safetensors"),
-            Path("config.JSON"),
-            Path("tokenizer.json"),
-            Path("model.safetensors"),  # duplicate in same call is not filtered
-        ])
+        repo_context.add_files(
+            [
+                Path("model.safetensors"),
+                Path("config.JSON"),
+                Path("tokenizer.json"),
+                Path("model.safetensors"),  # duplicate in same call is not filtered
+            ]
+        )
 
         assert len(repo_context.files) == 4
 
@@ -125,8 +126,8 @@ class TestRepoContext:
         # Add some weight files with sizes (1.5 decimal GB total)
         repo_context.files = [
             FileInfo(Path("model.safetensors"), 1_000_000_000, "safetensors"),  # 1.0 GB
-            FileInfo(Path("model.bin"),         500_000_000, "bin"),           # 0.5 GB
-            FileInfo(Path("config.json"),                1024, "json"),         # not a weight
+            FileInfo(Path("model.bin"), 500_000_000, "bin"),  # 0.5 GB
+            FileInfo(Path("config.json"), 1024, "json"),  # not a weight
         ]
 
         total_bytes = repo_context.total_weight_bytes()

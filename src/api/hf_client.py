@@ -20,7 +20,16 @@ def _removeprefix(s: str, prefix: str) -> str:
 
 
 _WEIGHT_EXTS = {
-    "safetensors", "bin", "pt", "pth", "h5", "onnx", "tflite", "gguf", "ggml", "ckpt"
+    "safetensors",
+    "bin",
+    "pt",
+    "pth",
+    "h5",
+    "onnx",
+    "tflite",
+    "gguf",
+    "ggml",
+    "ckpt",
 }
 
 
@@ -29,6 +38,8 @@ def _ext_of(path: str) -> str:
     if "." in p:
         return p.rsplit(".", 1)[-1].lower()
     return ""
+
+
 # ---------------- HTTP plumbing ----------------
 
 
@@ -37,21 +48,27 @@ class _TimeoutHTTPAdapter(HTTPAdapter):
         self._timeout = timeout
         super().__init__(*args, **kwargs)
 
-    def send(self, request: requests.PreparedRequest, stream: bool = False, 
-             timeout: Optional[Union[float, Tuple[float, float], Tuple[float, None]]] = None,
-             verify: Union[bool, str] = True, 
-             cert: Optional[Union[bytes, str, Tuple[Union[bytes, str], Union[bytes, str]]]] = None,
-             proxies: Optional[Mapping[str, str]] = None) -> requests.Response:
+    def send(
+        self,
+        request: requests.PreparedRequest,
+        stream: bool = False,
+        timeout: Optional[Union[float, Tuple[float, float], Tuple[float, None]]] = None,
+        verify: Union[bool, str] = True,
+        cert: Optional[
+            Union[bytes, str, Tuple[Union[bytes, str], Union[bytes, str]]]
+        ] = None,
+        proxies: Optional[Mapping[str, str]] = None,
+    ) -> requests.Response:
         # Set default timeout if not provided
         if timeout is None:
             timeout = self._timeout
         return super().send(
-            request, 
-            stream=stream, 
-            timeout=timeout, 
-            verify=verify, 
-            cert=cert, 
-            proxies=proxies
+            request,
+            stream=stream,
+            timeout=timeout,
+            verify=verify,
+            cert=cert,
+            proxies=proxies,
         )
 
 
@@ -85,7 +102,7 @@ def _retry(fn, attempts: int = 4):
         except Exception:
             if i == attempts - 1:
                 raise
-            time.sleep(0.4 * (2 ** i))
+            time.sleep(0.4 * (2**i))
 
 
 def _json_get(session: requests.Session, url: str) -> Optional[Dict[str, Any]]:
@@ -108,6 +125,7 @@ def _text_get(session: requests.Session, url: str) -> Optional[str]:
 
 # ---------------- Data models ----------------
 
+
 @dataclass
 class HFModelInfo:
     hf_id: str
@@ -129,6 +147,7 @@ class HFFileInfo:
 
 
 # ---------------- Helpers ----------------
+
 
 def _normalize_card_data(x: Any) -> Dict[str, Any]:
     if x is None:
@@ -158,6 +177,7 @@ def _safe_int(x: Any) -> Optional[int]:
 
 # ---------------- GitHub URL extraction ----------------
 
+
 class GitHubMatcher:
     GITHUB = re.compile(r"https?://github\.com/[^\s)\"'<>]+", re.I)
     ROOT = re.compile(r"^(https?://github\.com/[-\w.]+/[-\w.]+)", re.I)
@@ -182,7 +202,15 @@ class GitHubMatcher:
         for pre in ("hf-", "huggingface-", "the-"):
             if s.startswith(pre):
                 s = s[len(pre):]
-        for suf in ("-dev", "-devkit", "-main", "-release", "-project", "-repo", "-code"):
+        for suf in (
+            "-dev",
+            "-devkit",
+            "-main",
+            "-release",
+            "-project",
+            "-repo",
+            "-code",
+        ):
             if s.endswith(suf):
                 s = s[: -len(suf)]
         return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
@@ -193,7 +221,9 @@ class GitHubMatcher:
 
     @staticmethod
     def _tokens(s: str) -> Set[str]:
-        return {t for t in re.split(r"[^a-z0-9]+", GitHubMatcher._norm(s)) if len(t) >= 3}
+        return {
+            t for t in re.split(r"[^a-z0-9]+", GitHubMatcher._norm(s)) if len(t) >= 3
+        }
 
     @staticmethod
     def _jac(a: Set[str], b: Set[str]) -> float:
@@ -204,24 +234,33 @@ class GitHubMatcher:
 
     @staticmethod
     def _ver_bonus(hf_id: str, repo: str) -> float:
-        hv = [tuple(
-            map(int, m.group(1).split("."))) for m in GitHubMatcher.VER.finditer(hf_id or "")]
-        rv = [tuple(
-            map(int, m.group(1).split("."))) for m in GitHubMatcher.VER.finditer(repo or "")]
+        hv = [
+            tuple(map(int, m.group(1).split(".")))
+            for m in GitHubMatcher.VER.finditer(hf_id or "")
+        ]
+        rv = [
+            tuple(map(int, m.group(1).split(".")))
+            for m in GitHubMatcher.VER.finditer(repo or "")
+        ]
         if not hv or not rv:
             return 0.0
         return max(1.0 if x == y else 0.9 for x in hv for y in rv)
 
     @classmethod
     def extract_urls(
-            cls, hf_id: str, readme: str, card: Optional[Dict[str, Any]] = None) -> List[str]:
+        cls, hf_id: str, readme: str, card: Optional[Dict[str, Any]] = None
+    ) -> List[str]:
         if not readme:
             return []
         aliases: Set[str] = set([cls._normalize(hf_id)])
         if card and isinstance(card.get("name"), str):
             aliases = aliases.union({cls._normalize(card.get("name"))})  # type: ignore[arg-type]
 
-        hf_org = hf_id.replace("datasets/", "").split("/", 1)[0].lower() if "/" in hf_id else ""
+        hf_org = (
+            hf_id.replace("datasets/", "").split("/", 1)[0].lower()
+            if "/" in hf_id
+            else ""
+        )
         cands: List[Tuple[float, str, str]] = []
         seen: Set[str] = set()
 
@@ -257,6 +296,7 @@ class GitHubMatcher:
 
 # ---------------- HF client (public endpoints first) ----------------
 
+
 class HFClient:
     """
     Hugging Face client that uses public endpoints (no auth) for correctness,
@@ -275,7 +315,9 @@ class HFClient:
     def _api_dataset_json(self, hf_id: str) -> Optional[Dict[str, Any]]:
         return _json_get(self._session, f"https://huggingface.co/api/datasets/{hf_id}")
 
-    def _api_tree_json(self, base: str, revision: str = "main") -> Optional[List[Dict[str, Any]]]:
+    def _api_tree_json(
+        self, base: str, revision: str = "main"
+    ) -> Optional[List[Dict[str, Any]]]:
         url = f"https://huggingface.co/api/{base}/tree/{revision}?recursive=1"
         r = _retry(lambda: self._session.get(url))
         if r.status_code != 200:
@@ -311,7 +353,9 @@ class HFClient:
 
         files = self._extract_files_from_api_obj(obj or {})
         if files:
-            return self._fill_missing_sizes(hf_id, files, repo_type=repo_type, revision="main")
+            return self._fill_missing_sizes(
+                hf_id, files, repo_type=repo_type, revision="main"
+            )
 
         # 2) tree
         tree = self._api_tree_json(base_for_tree, revision="main")
@@ -319,9 +363,13 @@ class HFClient:
             out: List[HFFileInfo] = []
             for node in tree:
                 if node.get("type") == "file" and isinstance(node.get("path"), str):
-                    out.append(HFFileInfo(path=node["path"], size=_safe_int(node.get("size"))))
+                    out.append(
+                        HFFileInfo(path=node["path"], size=_safe_int(node.get("size")))
+                    )
             if out:
-                return self._fill_missing_sizes(hf_id, out, repo_type=repo_type, revision="main")
+                return self._fill_missing_sizes(
+                    hf_id, out, repo_type=repo_type, revision="main"
+                )
 
         # 3) huggingface_hub
         hub_files: List[HFFileInfo] = []
@@ -330,7 +378,9 @@ class HFClient:
                 names = self.api.list_repo_files(hf_id, repo_type=repo_type)
                 sizes: Dict[str, Optional[int]] = {}
                 try:
-                    infos = self.api.get_paths_info(hf_id, paths=names, repo_type=repo_type)
+                    infos = self.api.get_paths_info(
+                        hf_id, paths=names, repo_type=repo_type
+                    )
                     for info in infos or []:
                         p = getattr(info, "path", None)
                         sz = getattr(info, "size", None)
@@ -341,7 +391,8 @@ class HFClient:
                 hub_files = [HFFileInfo(path=f, size=sizes.get(f)) for f in names]
                 if hub_files:
                     return self._fill_missing_sizes(
-                        hf_id, hub_files, repo_type=repo_type, revision="main")
+                        hf_id, hub_files, repo_type=repo_type, revision="main"
+                    )
             except Exception:
                 pass
 
@@ -349,7 +400,8 @@ class HFClient:
         return self._parse_tree_html(html_base, revision="main")
 
     def _parse_tree_html(
-            self, base_path: str, revision: str = "main") -> List[HFFileInfo]:
+        self, base_path: str, revision: str = "main"
+    ) -> List[HFFileInfo]:
         url = f"https://huggingface.co/{base_path}/tree/{revision}"
         html = _text_get(self._session, url)
         if not html:
@@ -360,27 +412,37 @@ class HFClient:
         files = {m.group(1) for m in pat.finditer(html)}
         return [HFFileInfo(path=f, size=None) for f in sorted(files)]
 
-    def list_model_files(self, hf_id: str, *, revision: str = "main") -> List[HFFileInfo]:
+    def list_model_files(
+        self, hf_id: str, *, revision: str = "main"
+    ) -> List[HFFileInfo]:
         obj = self._api_model_json(hf_id)
         files = self._extract_files_from_api_obj(obj or {})
         if files:
-            return self._fill_missing_sizes(hf_id, files, repo_type="model", revision=revision)
+            return self._fill_missing_sizes(
+                hf_id, files, repo_type="model", revision=revision
+            )
 
         tree = self._api_tree_json(f"models/{hf_id}", revision=revision)
         if tree:
             out: List[HFFileInfo] = []
             for node in tree:
                 if node.get("type") == "file" and isinstance(node.get("path"), str):
-                    out.append(HFFileInfo(path=node["path"], size=_safe_int(node.get("size"))))
+                    out.append(
+                        HFFileInfo(path=node["path"], size=_safe_int(node.get("size")))
+                    )
             if out:
-                return self._fill_missing_sizes(hf_id, out, repo_type="model", revision=revision)
+                return self._fill_missing_sizes(
+                    hf_id, out, repo_type="model", revision=revision
+                )
 
         if self.api:
             try:
                 names = self.api.list_repo_files(hf_id, repo_type="model")
                 sizes: Dict[str, Optional[int]] = {}
                 try:
-                    infos = self.api.get_paths_info(hf_id, paths=names, repo_type="model")
+                    infos = self.api.get_paths_info(
+                        hf_id, paths=names, repo_type="model"
+                    )
                     for info in infos or []:
                         p = getattr(info, "path", None)
                         sz = getattr(info, "size", None)
@@ -391,15 +453,16 @@ class HFClient:
                 out = [HFFileInfo(path=f, size=sizes.get(f)) for f in names]
                 if out:
                     return self._fill_missing_sizes(
-                        hf_id, out, repo_type="model", revision=revision)
+                        hf_id, out, repo_type="model", revision=revision
+                    )
             except Exception:
                 pass
 
         return self._parse_tree_html(hf_id, revision=revision)
-    
+
     def _resolve_url(
-            self, hf_id: str, path: str, *,
-            revision: str = "main", repo_type: str = "model") -> str:
+        self, hf_id: str, path: str, *, revision: str = "main", repo_type: str = "model"
+    ) -> str:
         base = f"datasets/{hf_id}" if repo_type == "dataset" else hf_id
         return f"https://huggingface.co/{base}/resolve/{revision}/{path}"
 
@@ -448,7 +511,9 @@ class HFClient:
                 out.append(f)
                 continue
 
-            url = self._resolve_url(hf_id, f.path, revision=revision, repo_type=repo_type)
+            url = self._resolve_url(
+                hf_id, f.path, revision=revision, repo_type=repo_type
+            )
             sz = self._head_size(url)
             if sz is not None:
                 out.append(HFFileInfo(path=f.path, size=sz))
@@ -456,28 +521,38 @@ class HFClient:
             else:
                 out.append(f)
         return out
-    
-    def list_dataset_files(self, hf_id: str, *, revision: str = "main") -> List[HFFileInfo]:
+
+    def list_dataset_files(
+        self, hf_id: str, *, revision: str = "main"
+    ) -> List[HFFileInfo]:
         obj = self._api_dataset_json(hf_id)
         files = self._extract_files_from_api_obj(obj or {})
         if files:
-            return self._fill_missing_sizes(hf_id, files, repo_type="dataset", revision=revision)
+            return self._fill_missing_sizes(
+                hf_id, files, repo_type="dataset", revision=revision
+            )
 
         tree = self._api_tree_json(f"datasets/{hf_id}", revision=revision)
         if tree:
             out2: List[HFFileInfo] = []
             for node in tree:
                 if node.get("type") == "file" and isinstance(node.get("path"), str):
-                    out2.append(HFFileInfo(path=node["path"], size=_safe_int(node.get("size"))))
+                    out2.append(
+                        HFFileInfo(path=node["path"], size=_safe_int(node.get("size")))
+                    )
             if out2:
-                return self._fill_missing_sizes(hf_id, out2, repo_type="dataset", revision=revision)
+                return self._fill_missing_sizes(
+                    hf_id, out2, repo_type="dataset", revision=revision
+                )
 
         if self.api:
             try:
                 names = self.api.list_repo_files(hf_id, repo_type="dataset")
                 sizes: Dict[str, Optional[int]] = {}
                 try:
-                    infos = self.api.get_paths_info(hf_id, paths=names, repo_type="dataset")
+                    infos = self.api.get_paths_info(
+                        hf_id, paths=names, repo_type="dataset"
+                    )
                     for info in infos or []:
                         p = getattr(info, "path", None)
                         sz = getattr(info, "size", None)
@@ -488,7 +563,8 @@ class HFClient:
                 out = [HFFileInfo(path=f, size=sizes.get(f)) for f in names]
                 if out:
                     return self._fill_missing_sizes(
-                        hf_id, out, repo_type="dataset", revision=revision)
+                        hf_id, out, repo_type="dataset", revision=revision
+                    )
             except Exception:
                 pass
 
@@ -519,7 +595,9 @@ class HFClient:
                     return txt
         return None
 
-    def get_dataset_readme(self, hf_id: str, *, revision: str = "main") -> Optional[str]:
+    def get_dataset_readme(
+        self, hf_id: str, *, revision: str = "main"
+    ) -> Optional[str]:
         return self.get_readme(hf_id, revision=revision, repo_type="dataset")
 
     def get_model_readme(self, hf_id: str, *, revision: str = "main") -> Optional[str]:
@@ -528,7 +606,8 @@ class HFClient:
     # ---- model_index.json (raw) ----
 
     def get_model_index_json(
-            self, hf_id: str, *, revision: str = "main") -> Optional[Dict[str, Any]]:
+        self, hf_id: str, *, revision: str = "main"
+    ) -> Optional[Dict[str, Any]]:
         plain = _removeprefix(hf_id, "datasets/")
         urls = [
             f"https://huggingface.co/{plain}/raw/{revision}/model_index.json",
@@ -650,8 +729,9 @@ class HFClient:
         card_data: Optional[Dict[str, Any]] = None,
     ) -> List[str]:
         if readme is None:
-            readme = self.get_readme(
-                hf_id, repo_type="model") or self.get_readme(hf_id, repo_type="dataset")
+            readme = self.get_readme(hf_id, repo_type="model") or self.get_readme(
+                hf_id, repo_type="dataset"
+            )
         if not readme:
             return []
         if card_data is None:

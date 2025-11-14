@@ -1,4 +1,4 @@
-name: Deploy ECE 461 API
+name: Deploy ECE 461 FastAPI Server
 
 on:
   # Trigger for production deployment
@@ -12,75 +12,397 @@ on:
     branches:
       - main
 
+# Required permissions for commenting on PRs
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+env:
+  PYTHON_VERSION: '3.12'
+  APP_DIR: /opt/ece461-api
+  SERVICE_NAME: ece461-api
+
 jobs:
-  # JOB 1: Deploy to Production (only on merge to main)
+  # JOB 1: Build and Test
+  build-and-test:
+    # Run on push to main or when PR is opened/updated
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.action != 'closed')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r fastapi_app/requirements.txt
+          pip install -r requirements.txt
+
+      - name: Run linting
+        run: |
+          pip install flake8
+          flake8 fastapi_app --count --select=E9,F63,F7,F82 --show-source --statistics || true
+
+      - name: Run unit tests
+        run: |
+          pip install pytest pytest-cov
+          pytest tests/ -v || true
+
+      - name: Create deployment package
+        run: |
+          mkdir -p deployment
+          cp -r fastapi_app deployment/
+          cp -r src deployment/
+          cp -r lambdas deployment/
+          cp requirements.txt deployment/
+          tar -czf deployment-package.tar.gz -C deployment .
+
+      - name: Upload deployment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-package
+          path: deployment-package.tar.gz
+          retention-days: 7
+
+  # JOB 2: Deploy to Production EC2 (only on merge to main)
   deploy-production:
-    # Only run this job on a direct push to 'main'
+    needs: build-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: production
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Download deployment artifact
+        uses: actions/download-artifact@v4
         with:
-          python-version: '3.12'
-      - name: Set up AWS SAM CLI
-        uses: aws-actions/setup-sam@v2
+          name: deployment-package
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-      - name: SAM Build
-        run: sam build
-      - name: SAM Deploy to Production
-        run: |
-          sam deploy \
-            --no-confirm-changeset \
-            --no-fail-on-empty-changeset \
-            --stack-name ece461-project-api \
-            --s3-bucket ece461-sam-artifacts-smyan-muranjan \
-            --capabilities CAPABILITY_IAM \
-            --tags project=ece461-production
 
-  # JOB 2: Deploy a temporary stack when a PR is opened or updated
+      - name: Start EC2 instance
+        run: |
+          INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
+          
+          # Check instance state
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" \
+            --output text)
+          
+          echo "Instance state: $STATE"
+          
+          if [ "$STATE" = "stopped" ]; then
+            echo "Starting EC2 instance..."
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+            echo "Instance started successfully!"
+            
+            # Wait for SSM agent to be ready
+            echo "Waiting for SSM agent..."
+            sleep 30
+          else
+            echo "Instance already running"
+          fi
+
+      - name: Deploy to EC2 via SSM
+        run: |
+          INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
+          
+          # Upload deployment package to S3
+          aws s3 cp deployment-package.tar.gz s3://ece461-sam-artifacts-smyan-muranjan/deployments/production/deployment-$(date +%Y%m%d-%H%M%S).tar.gz
+          aws s3 cp deployment-package.tar.gz s3://ece461-sam-artifacts-smyan-muranjan/deployments/production/latest.tar.gz
+          
+          # Execute deployment commands via SSM
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters 'commands=[
+              "set -e",
+              "sudo mkdir -p ${{ env.APP_DIR }}",
+              "cd ${{ env.APP_DIR }}",
+              "aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/production/latest.tar.gz ${{ env.APP_DIR }}/deployment.tar.gz",
+              "sudo tar -xzf ${{ env.APP_DIR }}/deployment.tar.gz -C ${{ env.APP_DIR }}",
+              "sudo chown -R ec2-user:ec2-user ${{ env.APP_DIR }}",
+              "cd ${{ env.APP_DIR }}",
+              "if [ ! -d venv ]; then python3.12 -m venv venv; fi",
+              "${{ env.APP_DIR }}/venv/bin/pip install --no-cache-dir --upgrade pip",
+              "${{ env.APP_DIR }}/venv/bin/pip install --no-cache-dir -r ${{ env.APP_DIR }}/fastapi_app/requirements.txt",
+              "${{ env.APP_DIR }}/venv/bin/pip install --no-cache-dir -r ${{ env.APP_DIR }}/requirements.txt",
+              "sudo systemctl restart ${{ env.SERVICE_NAME }}",
+              "sleep 5",
+              "sudo systemctl status ${{ env.SERVICE_NAME }}",
+              "rm -f ${{ env.APP_DIR }}/deployment.tar.gz",
+              "rm -rf ${{ env.APP_DIR }}/tmp"
+            ]' \
+            --comment "Deploy FastAPI app to production" \
+            --output text \
+            --query "Command.CommandId")
+          
+          echo "Command ID: $COMMAND_ID"
+          
+          # Wait for command to complete
+          for i in {1..60}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query "Status" \
+              --output text)
+            
+            echo "Deployment status: $STATUS"
+            
+            if [ "$STATUS" = "Success" ]; then
+              echo "Deployment successful!"
+              exit 0
+            elif [ "$STATUS" = "Failed" ] || [ "$STATUS" = "Cancelled" ]; then
+              echo "Deployment failed!"
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$INSTANCE_ID"
+              exit 1
+            fi
+            
+            sleep 5
+          done
+          
+          echo "Deployment timed out!"
+          exit 1
+
+      - name: Health check
+        run: |
+          INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
+          
+          echo "Running health check on EC2 instance..."
+          
+          # Run health check via SSM (checks localhost:8000 on the instance)
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters 'commands=[
+              "for i in {1..10}; do",
+              "  if curl -f http://localhost:8000/health > /dev/null 2>&1; then",
+              "    echo \"Health check passed!\"",
+              "    curl http://localhost:8000/health",
+              "    exit 0",
+              "  fi",
+              "  echo \"Waiting for service... (attempt $i/10)\"",
+              "  sleep 5",
+              "done",
+              "echo \"Health check failed after 10 attempts\"",
+              "sudo systemctl status ece461-api",
+              "exit 1"
+            ]' \
+            --comment "Health check for production deployment" \
+            --output text \
+            --query "Command.CommandId")
+          
+          echo "Health check Command ID: $COMMAND_ID"
+          
+          # Wait for health check to complete
+          for i in {1..30}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query "Status" \
+              --output text)
+            
+            if [ "$STATUS" = "Success" ]; then
+              echo "✅ Health check passed!"
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$INSTANCE_ID" \
+                --query "StandardOutputContent" \
+                --output text
+              exit 0
+            elif [ "$STATUS" = "Failed" ]; then
+              echo "❌ Health check failed!"
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$INSTANCE_ID" \
+                --query '{Output:StandardOutputContent,Error:StandardErrorContent}' \
+                --output json
+              exit 1
+            fi
+            
+            echo "Health check status: $STATUS (waiting...)"
+            sleep 2
+          done
+          
+          echo "Health check timed out"
+          exit 1
+
+      - name: Stop EC2 instance
+        if: always()  # Run even if previous steps fail
+        run: |
+          INSTANCE_ID="${{ secrets.PRODUCTION_EC2_INSTANCE_ID }}"
+          
+          echo "Stopping EC2 instance to save costs..."
+          aws ec2 stop-instances --instance-ids "$INSTANCE_ID"
+          echo "Instance stop initiated. It will shut down in ~30 seconds."
+
+  # JOB 3: Deploy Preview Environment (on PR open/update)
   deploy-preview:
-    # Only run this job on a PR event that ISN'T a close event
+    needs: build-and-test
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
+    environment: preview
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Download deployment artifact
+        uses: actions/download-artifact@v4
         with:
-          python-version: '3.12'
-      - name: Set up AWS SAM CLI
-        uses: aws-actions/setup-sam@v2
+          name: deployment-package
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-      - name: SAM Build
-        run: sam build
-      - name: SAM Deploy Preview
-        run: |
-          STACK_NAME="ece461-pr-${{ github.event.number }}"
-          sam deploy \
-            --no-confirm-changeset \
-            --no-fail-on-empty-changeset \
-            --stack-name $STACK_NAME \
-            --s3-bucket ece461-sam-artifacts-smyan-muranjan \
-            --capabilities CAPABILITY_IAM \
-            --tags project=ece461-preview
 
-  # JOB 3: Destroy the temporary stack when a PR is closed or merged
-  destroy-preview:
-    # Only run this job on a PR event that IS a close event
+      - name: Start EC2 instance
+        run: |
+          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
+          
+          # Check instance state
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" \
+            --output text)
+          
+          echo "Instance state: $STATE"
+          
+          if [ "$STATE" = "stopped" ]; then
+            echo "Starting EC2 instance for preview..."
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+            echo "Instance started successfully!"
+            
+            # Wait for SSM agent to be ready
+            echo "Waiting for SSM agent..."
+            sleep 30
+          else
+            echo "Instance already running"
+          fi
+
+      - name: Deploy to Preview EC2
+        run: |
+          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
+          PR_NUMBER="${{ github.event.number }}"
+          PREVIEW_DIR="/opt/ece461-api-pr-${PR_NUMBER}"
+          PREVIEW_PORT=$((8000 + PR_NUMBER))
+          
+          # Upload to S3
+          aws s3 cp deployment-package.tar.gz s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz
+          
+          # Deploy to preview environment
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[
+              \"set -e\",
+              \"sudo mkdir -p ${PREVIEW_DIR}\",
+              \"cd ${PREVIEW_DIR}\",
+              \"aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
+              \"sudo tar -xzf ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz -C ${PREVIEW_DIR}\",
+              \"sudo chown -R ec2-user:ec2-user ${PREVIEW_DIR}\",
+              \"cd ${PREVIEW_DIR}/fastapi_app\",
+              \"python3 -m venv venv\",
+              \"source venv/bin/activate\",
+              \"export TMPDIR=${PREVIEW_DIR}/tmp\",
+              \"mkdir -p ${PREVIEW_DIR}/tmp\",
+              \"pip install --no-cache-dir -r requirements.txt\",
+              \"sudo systemctl stop ece461-api-pr-${PR_NUMBER} || true\",
+              \"echo '[Unit]' | sudo tee /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Description=ECE461 API Preview PR ${PR_NUMBER}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo '[Service]' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'User=ec2-user' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'WorkingDirectory=${PREVIEW_DIR}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=PYTHONPATH=${PREVIEW_DIR}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'ExecStart=${PREVIEW_DIR}/fastapi_app/venv/bin/uvicorn fastapi_app.main:app --host 0.0.0.0 --port ${PREVIEW_PORT}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Restart=always' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo '[Install]' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'WantedBy=multi-user.target' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"sudo systemctl daemon-reload\",
+              \"sudo systemctl enable ece461-api-pr-${PR_NUMBER}\",
+              \"sudo systemctl start ece461-api-pr-${PR_NUMBER}\",
+              \"sleep 5\",
+              \"sudo systemctl status ece461-api-pr-${PR_NUMBER}\",
+              \"rm -f ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
+              \"rm -rf ${PREVIEW_DIR}/tmp\"
+            ]" \
+            --comment "Deploy preview for PR ${PR_NUMBER}" \
+            --output text \
+            --query "Command.CommandId")
+          
+          echo "Preview Command ID: $COMMAND_ID"
+          
+          # Wait for deployment
+          for i in {1..60}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query "Status" \
+              --output text)
+            
+            if [ "$STATUS" = "Success" ]; then
+              echo "Preview deployment successful!"
+              echo "Preview URL: http://${{ secrets.PREVIEW_EC2_HOST }}:${PREVIEW_PORT}"
+              exit 0
+            elif [ "$STATUS" = "Failed" ]; then
+              echo "Preview deployment failed!"
+              echo "Fetching error details..."
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$INSTANCE_ID" \
+                --query '{Status:Status,StatusDetails:StatusDetails,StandardOutputContent:StandardOutputContent,StandardErrorContent:StandardErrorContent}' \
+                --output json
+              exit 1
+            fi
+            
+            sleep 5
+          done
+          
+          echo "Deployment timed out after 5 minutes"
+          echo "Fetching current status..."
+          aws ssm get-command-invocation \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$INSTANCE_ID" \
+            --query '{Status:Status,StatusDetails:StatusDetails,StandardOutputContent:StandardOutputContent,StandardErrorContent:StandardErrorContent}' \
+            --output json
+          exit 1
+
+      - name: Comment PR with preview URL
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            const previewPort = 8000 + prNumber;
+            const previewUrl = `http://${{ secrets.PREVIEW_EC2_HOST }}:${previewPort}`;
+            
+            github.rest.issues.createComment({
+              issue_number: prNumber,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `🚀 **Preview Deployment Ready!**\n\n` +
+                    `Preview URL: ${previewUrl}\n` +
+                    `API Docs: ${previewUrl}/docs\n` +
+                    `Health Check: ${previewUrl}/health\n\n` +
+                    `This preview environment will be automatically destroyed when the PR is closed.`
+            });
+
+  # JOB 4: Cleanup Preview Environment (on PR close)
+  cleanup-preview:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
     runs-on: ubuntu-latest
     steps:
@@ -90,7 +412,73 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-      - name: Delete Preview Stack
-        uses: aws-actions/aws-cloudformation-delete-stack@v1
+
+      - name: Start EC2 instance if stopped
+        run: |
+          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
+          
+          # Check instance state
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" \
+            --output text)
+          
+          echo "Instance state: $STATE"
+          
+          if [ "$STATE" = "stopped" ]; then
+            echo "Starting EC2 instance for cleanup..."
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+            echo "Instance started successfully!"
+            
+            # Wait for SSM agent to be ready
+            echo "Waiting for SSM agent..."
+            sleep 30
+          else
+            echo "Instance already running"
+          fi
+
+      - name: Cleanup Preview Environment
+        run: |
+          INSTANCE_ID="${{ secrets.PREVIEW_EC2_INSTANCE_ID }}"
+          PR_NUMBER="${{ github.event.number }}"
+          PREVIEW_DIR="/opt/ece461-api-pr-${PR_NUMBER}"
+          
+          # Stop and remove service
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[
+              \"sudo systemctl stop ece461-api-pr-${PR_NUMBER} || true\",
+              \"sudo systemctl disable ece461-api-pr-${PR_NUMBER} || true\",
+              \"sudo rm -f /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"sudo systemctl daemon-reload\",
+              \"sudo rm -rf ${PREVIEW_DIR}\"
+            ]" \
+            --comment "Cleanup preview for PR ${PR_NUMBER}" \
+            --output text \
+            --query "Command.CommandId")
+          
+          echo "Cleanup Command ID: $COMMAND_ID"
+          
+          # Delete S3 artifact
+          aws s3 rm s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz || true
+          
+          # Note: We don't stop the instance here because:
+          # 1. If PR was merged, production deployment needs the instance running
+          # 2. Production deployment will stop it after it's done
+          # 3. If PR was closed without merge, instance stays running (acceptable cost trade-off)
+          echo "Preview cleanup complete. Instance left running for potential production deployment."
+
+      - name: Comment PR with cleanup status
+        uses: actions/github-script@v7
         with:
-          stack-name: "ece461-pr-${{ github.event.number }}"
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            
+            github.rest.issues.createComment({
+              issue_number: prNumber,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `🧹 **Preview Environment Cleaned Up**\n\nThe preview deployment for this PR has been destroyed.`
+            });

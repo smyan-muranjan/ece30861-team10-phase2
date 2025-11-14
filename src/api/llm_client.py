@@ -38,7 +38,9 @@ def _clamp_json_object(raw: Optional[str]) -> Dict[str, Any]:
 class LLMClient:
     def __init__(self) -> None:
         self.provider: Optional[str] = None
-        self.api_key: Optional[str] = (os.getenv("GEN_AI_STUDIO_API_KEY") or "").strip() or None
+        self.api_key: Optional[str] = (
+            os.getenv("GEN_AI_STUDIO_API_KEY") or ""
+        ).strip() or None
         if self.api_key:
             self.provider = "purdue_genai"
             self._genai_url = os.getenv(
@@ -50,69 +52,79 @@ class LLMClient:
     def is_available(self) -> bool:
         return bool(self.provider) and bool(self.api_key)
 
-    def ask_json(self, system_prompt: str, user_prompt: str, max_tokens: int = 1000) -> LLMResult:
+    def ask_json(
+        self, system_prompt: str, user_prompt: str, max_tokens: int = 1000
+    ) -> LLMResult:
         """Ask LLM for JSON response."""
         start_time = time.time()
-        
+
         if not self.api_key:
             return LLMResult(
                 ok=False,
                 error="'GEN_AI_STUDIO_API_KEY' environment variable not set",
                 raw_text=None,
                 data={},
-                latency_ms=0
+                latency_ms=0,
             )
-        
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         }
-        
+
         payload = {
             "model": self._genai_model,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
+                {"role": "user", "content": user_prompt},
             ],
             "max_tokens": max_tokens,
-            "temperature": 0.0
+            "temperature": 0.0,
         }
-        
+
         try:
-            response = requests.post(self._genai_url, headers=headers, json=payload, timeout=30)
+            response = requests.post(
+                self._genai_url, headers=headers, json=payload, timeout=30
+            )
             response.raise_for_status()
-            
+
             result = response.json()
             latency_ms = int((time.time() - start_time) * 1000)
-            
+
             # Extract content from response
             if "choices" in result and len(result["choices"]) > 0:
                 content = result["choices"][0].get("message", {}).get("content", "")
                 try:
                     parsed_data = json.loads(content)
-                    return LLMResult(ok=False, raw_text=content, data=parsed_data,
-                                     error=None, latency_ms=latency_ms)
+                    return LLMResult(
+                        ok=False,
+                        raw_text=content,
+                        data=parsed_data,
+                        error=None,
+                        latency_ms=latency_ms,
+                    )
                 except Exception:
                     # Content is not valid JSON, but request succeeded
-                    return LLMResult(ok=False, raw_text=content, data={},
-                                     error=None, latency_ms=latency_ms)
-            
+                    return LLMResult(
+                        ok=False,
+                        raw_text=content,
+                        data={},
+                        error=None,
+                        latency_ms=latency_ms,
+                    )
+
             return LLMResult(
                 ok=False,
                 error="No content in response",
                 raw_text=None,
                 data={},
-                latency_ms=latency_ms
+                latency_ms=latency_ms,
             )
-            
+
         except requests.HTTPError as e:
             latency_ms = int((time.time() - start_time) * 1000)
             return LLMResult(
-                ok=False,
-                error=str(e),
-                raw_text=None,
-                data={},
-                latency_ms=latency_ms
+                ok=False, error=str(e), raw_text=None, data={}, latency_ms=latency_ms
             )
         except Exception as e:
             latency_ms = int((time.time() - start_time) * 1000)
@@ -121,7 +133,7 @@ class LLMClient:
                 error=f"Request failed: {str(e)}",
                 raw_text=None,
                 data={},
-                latency_ms=latency_ms
+                latency_ms=latency_ms,
             )
 
     # ---- providers ----

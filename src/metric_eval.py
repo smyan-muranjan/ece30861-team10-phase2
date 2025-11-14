@@ -34,23 +34,23 @@ class MetricEval:
                 logger.warning("Metric %s evaluation failed: %s", metric.name, e)
                 val = 0.0
             dur_ms = max(1, int((time.perf_counter_ns() - t0) // 1_000_000))
-            
+
             # Handle special -1.0 value (not applicable)
             try:
                 v = float(val)
             except Exception:
                 v = 0.0
-            
+
             if v == -1.0:
                 # -1.0 is special "not applicable" value - preserve it
                 return metric.name, -1.0, dur_ms
-            
+
             # Clamp other values to [0,1] and handle NaNs/inf/other negatives
             if not math.isfinite(v) or v < 0.0:
                 v = 0.0
             elif v > 1.0:
                 v = 1.0
-            
+
             return metric.name, v, dur_ms
 
         with ThreadPoolExecutor() as ex:
@@ -70,12 +70,14 @@ class MetricEval:
     def aggregateScores(self, scores: Dict[str, float]) -> float:
         # Filter out -1.0 scores from aggregation
         applicable_scores = {k: v for k, v in scores.items() if v != -1.0}
-        
+
         total_weight = sum(self.weights.get(name, 0.0) for name in applicable_scores)
         if total_weight <= 0.0:
             return 0.0
-        weighted_sum = sum(applicable_scores[name] * self.weights.get(name, 0.0)
-                           for name in applicable_scores)
+        weighted_sum = sum(
+            applicable_scores[name] * self.weights.get(name, 0.0)
+            for name in applicable_scores
+        )
         return max(0.0, min(1.0, weighted_sum / total_weight))
 
 
@@ -84,15 +86,34 @@ def init_metrics() -> List[BaseMetric]:
     specs = [
         ("BusFactor", "src.metrics.bus_factor_metric", "BusFactorMetric"),
         ("CodeQuality", "src.metrics.code_quality_metric", "CodeQualityMetric"),
-        ("CommunityRating", "src.metrics.community_rating_metric", "CommunityRatingMetric"),
-        ("DatasetAvailability", "src.metrics.dataset_availability_metric",
-         "DatasetAvailabilityMetric"),
-        ("DatasetQuality", "src.metrics.dataset_quality_metric", "DatasetQualityMetric"),
+        (
+            "CommunityRating",
+            "src.metrics.community_rating_metric",
+            "CommunityRatingMetric",
+        ),
+        (
+            "DatasetAvailability",
+            "src.metrics.dataset_availability_metric",
+            "DatasetAvailabilityMetric",
+        ),
+        (
+            "DatasetQuality",
+            "src.metrics.dataset_quality_metric",
+            "DatasetQualityMetric",
+        ),
         ("License", "src.metrics.license_metric", "LicenseMetric"),
-        ("PerformanceClaims", "src.metrics.performance_claims_metric", "PerformanceClaimsMetric"),
+        (
+            "PerformanceClaims",
+            "src.metrics.performance_claims_metric",
+            "PerformanceClaimsMetric",
+        ),
         ("RampUpTime", "src.metrics.ramp_up_time_metric", "RampUpTimeMetric"),
         ("Size", "src.metrics.size_metric", "SizeMetric"),
-        ("Reproducibility", "src.metrics.reproducibility_metric", "ReproducibilityMetric"),
+        (
+            "Reproducibility",
+            "src.metrics.reproducibility_metric",
+            "ReproducibilityMetric",
+        ),
         ("Reviewedness", "src.metrics.reviewedness_metric", "ReviewednessMetric"),
         ("Treescore", "src.metrics.treescore_metric", "TreescoreMetric"),
     ]

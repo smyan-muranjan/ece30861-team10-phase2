@@ -16,9 +16,15 @@ def ghclient(monkeypatch):
 
 
 def test_get_repo_success(ghclient):
-    with patch.object(ghclient, "_get_json", return_value={
-        "private": False, "default_branch": "main", "description": "desc"
-    }):
+    with patch.object(
+        ghclient,
+        "_get_json",
+        return_value={
+            "private": False,
+            "default_branch": "main",
+            "description": "desc",
+        },
+    ):
         repo = ghclient.get_repo("owner", "repo")
         assert repo is not None
         assert repo.owner == "owner"
@@ -35,7 +41,9 @@ def test_get_repo_none(ghclient):
 
 
 def test_get_readme_markdown_success(ghclient):
-    with patch.object(ghclient, "_get_json", return_value={"download_url": "http://foo"}):
+    with patch.object(
+        ghclient, "_get_json", return_value={"download_url": "http://foo"}
+    ):
         with patch.object(ghclient, "_get_text_absolute", return_value="# README"):
             readme = ghclient.get_readme_markdown("owner", "repo")
             assert readme == "# README"
@@ -55,6 +63,7 @@ def test_list_contributors(ghclient):
         elif "page=2" in path:
             return [{"login": "b"}]
         return []
+
     with patch.object(ghclient, "_get_json", side_effect=fake_get_json):
         contributors = ghclient.list_contributors("owner", "repo", max_pages=2)
         # Only the first page is returned because it has <100 items

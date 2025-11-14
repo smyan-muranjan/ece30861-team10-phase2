@@ -17,7 +17,6 @@ def make_ctx(hf_id=None, gh_url=None, linked_code=None):
 
 
 class TestCommunityRatingMetric:
-
     def test_community_rating_bad_input(self):
         """Test that bad inputs return 0.0."""
         metric = CommunityRatingMetric()
@@ -47,7 +46,7 @@ class TestCommunityRatingMetric:
         ctx = make_ctx(hf_id="google/bert")
         repo_context = {"_ctx_obj": ctx}
         assert metric.evaluate(repo_context) == 0.8
-        
+
         ctx_gpt = make_ctx(hf_id="openai/gpt-2")
         repo_context_gpt = {"_ctx_obj": ctx_gpt}
         assert metric.evaluate(repo_context_gpt) == 0.8

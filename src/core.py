@@ -12,7 +12,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
 
 if TYPE_CHECKING:
     from . import db
@@ -128,7 +128,9 @@ def resolve_db_path() -> Path:
             # Correct usage: mkdir on instance, not class
             path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            logger.warning("Could not create parent directory for DB_PATH %s: %s", path, e)
+            logger.warning(
+                "Could not create parent directory for DB_PATH %s: %s", path, e
+            )
         return path.resolve()
     try:
         start_path = Path.cwd()
@@ -160,58 +162,64 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
     """Extract GitHub repository URL from Hugging Face model card metadata."""
     try:
         # Check if gh_url is already set
-        if hasattr(model_ctx, 'gh_url') and model_ctx.gh_url:
+        if hasattr(model_ctx, "gh_url") and model_ctx.gh_url:
             logger.info("GitHub URL already set on context: %s", model_ctx.gh_url)
             return model_ctx.gh_url
-        
-        card_data = getattr(model_ctx, 'card_data', {}) or {}
-        
+
+        card_data = getattr(model_ctx, "card_data", {}) or {}
+
         # Convert entire card_data to string for pattern matching
         card_text = str(card_data)
-        
+
         # Look for GitHub URLs in the text
-        github_pattern = r'https?://github\.com/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)'
+        github_pattern = r"https?://github\.com/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)"
         matches = re.findall(github_pattern, card_text, re.IGNORECASE)
-        
+
         if matches:
             # Return first match, clean it up
             owner, repo = matches[0]
             url = f"https://github.com/{owner}/{repo}"
             # Remove common suffixes
-            url = url.rstrip('.git')
+            url = url.rstrip(".git")
             logger.info("Found GitHub URL in card text: %s", url)
             return url
-        
+
         # Check specific fields
         github_fields: List[str] = [
-            'github', 'code_repository', 'source', 'repository',
-            'original_repository', 'repo', 'code_url', 'source_code'
+            "github",
+            "code_repository",
+            "source",
+            "repository",
+            "original_repository",
+            "repo",
+            "code_url",
+            "source_code",
         ]
-        
+
         for field in github_fields:
             value = card_data.get(field)
-            if value and isinstance(value, str) and 'github.com' in value.lower():
+            if value and isinstance(value, str) and "github.com" in value.lower():
                 logger.info("Found GitHub URL in field '%s': %s", field, value)
                 return value
-        
+
         # Check tags
-        tags = getattr(model_ctx, 'tags', []) or []
+        tags = getattr(model_ctx, "tags", []) or []
         for tag in tags:
-            if isinstance(tag, str) and 'github.com' in tag.lower():
-                match = re.search(r'https?://github\.com/[^/\s]+/[^/\s]+', tag)
+            if isinstance(tag, str) and "github.com" in tag.lower():
+                match = re.search(r"https?://github\.com/[^/\s]+/[^/\s]+", tag)
                 if match:
                     logger.info("Found GitHub URL in tags: %s", match.group(0))
                     return match.group(0)
-        
+
         # For BERT specifically (known repository)
-        hf_id = getattr(model_ctx, 'hf_id', '')
-        if 'bert' in hf_id.lower() and 'google' in hf_id.lower():
+        hf_id = getattr(model_ctx, "hf_id", "")
+        if "bert" in hf_id.lower() and "google" in hf_id.lower():
             logger.info("Using known GitHub repo for Google BERT model")
             return "https://github.com/google-research/bert"
-        
+
         logger.debug("No GitHub URL found in model card metadata")
         return None
-        
+
     except Exception as e:
         logger.warning("Error extracting GitHub URL from model card: %s", e)
         return None
@@ -228,19 +236,19 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
             logger.debug("URL classified as MODEL: %s", url)
             model_ctx = build_model_context(url)
             logger.info("DEBUG: model_ctx attributes: %s", dir(model_ctx))
-            if hasattr(model_ctx, 'card_data'):
-                string = list(getattr(model_ctx, 'card_data', {}).keys())
+            if hasattr(model_ctx, "card_data"):
+                string = list(getattr(model_ctx, "card_data", {}).keys())
             else:
-                string = ['NO CARD_DATA']
+                string = ["NO CARD_DATA"]
             logger.info("DEBUG: card_data keys: %s", string)
-            
+
             # After building model context, NOW try to find GitHub link
             gh_url = extract_github_url_from_model_card(model_ctx)
-            
+
             # Also check if there's already a gh_url attribute set by build_model_context
-            if not gh_url and hasattr(model_ctx, 'gh_url') and model_ctx.gh_url:
+            if not gh_url and hasattr(model_ctx, "gh_url") and model_ctx.gh_url:
                 gh_url = model_ctx.gh_url
-            
+
             if gh_url:
                 try:
                     logger.info("Attempting to link GitHub repo for model: %s", gh_url)
@@ -253,17 +261,17 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
                     logger.warning("Failed to link GitHub repo %s: %s", gh_url, e)
             else:
                 logger.info("No GitHub repository link found for HuggingFace model")
-            
+
             return "MODEL", model_ctx
-            
+
         if parsed.type is UrlType.DATASET:
             logger.debug("URL classified as DATASET: %s", url)
             return "DATASET", build_dataset_context(url)
-            
+
         if parsed.type is UrlType.CODE:
             logger.debug("URL classified as CODE: %s", url)
             return "CODE", build_code_context(url)
-            
+
         logger.error("Unsupported URL type (%s) for: %s", parsed.type, url)
         raise ValueError("Unsupported URL type")
     except Exception as e:
@@ -316,7 +324,9 @@ def attach_explicit_links(
                 model_ctx.link_dataset(ds_ctx)
             else:
                 logger.warning(
-                    "Explicit dataset URL %s was not DATASET (got %s)", dataset_url, cat_d
+                    "Explicit dataset URL %s was not DATASET (got %s)",
+                    dataset_url,
+                    cat_d,
                 )
         except Exception as e:
             logger.warning("Explicit dataset attach failed for %s: %s", dataset_url, e)
@@ -343,7 +353,9 @@ def evaluate_metrics(
         return {}, 0.0, {}
 
     url_disp = ctx.hf_id or ctx.gh_url or ctx.url or f"id_{rid}"
-    logger.info("Evaluating metrics for: id=%s category=%s url=%s", rid, category, url_disp)
+    logger.info(
+        "Evaluating metrics for: id=%s category=%s url=%s", rid, category, url_disp
+    )
 
     weights = init_weights()
     metrics = init_metrics()
@@ -370,18 +382,25 @@ def evaluate_metrics(
     lats_ms: Dict[str, int] = {name: int(ms) for name, ms in durations_ms.items()}
 
     for name in sorted(scores.keys()):
-        logger.info("[METRIC] id=%s %s=%.3f (%s ms)", rid, name, scores[name], lats_ms.get(name, 0))
+        logger.info(
+            "[METRIC] id=%s %s=%.3f (%s ms)",
+            rid,
+            name,
+            scores[name],
+            lats_ms.get(name, 0),
+        )
 
     net = _to_01(evaluator.aggregateScores(scores))
     net_lat_ms = max(1, int((time.perf_counter_ns() - eval_t0) // 1_000_000))
     lats_ms["NetScore"] = net_lat_ms
-    logger.info("[SCORE] id=%s category=%s net=%.3f (%s ms)", rid, category, net, net_lat_ms)
+    logger.info(
+        "[SCORE] id=%s category=%s net=%.3f (%s ms)", rid, category, net, net_lat_ms
+    )
 
     db_path = resolve_db_path()
-    # Fix line 386: Type annotation for conn to match DynamoDBConnection
-    conn: Optional[Union[db.DynamoDBConnection, Any]] = None
+    conn: Any = None
     try:
-        conn = db.open_db(db_path)
+        conn = db.open_db(str(db_path))
         ver = "v1"
         fp_parts = [category, url_disp or "unknown", str(rid)]
 
@@ -397,7 +416,8 @@ def evaluate_metrics(
                     aux_data["llm_parts"] = repo_ctx_dict[llm_parts_key]
                 errors_key = "_metric_errors"
                 if (
-                    errors_key in repo_ctx_dict and metric_name in repo_ctx_dict[errors_key]
+                    errors_key in repo_ctx_dict
+                    and metric_name in repo_ctx_dict[errors_key]
                 ):
                     aux_data["error"] = repo_ctx_dict[errors_key][metric_name]
                 db.upsert_metric(
@@ -432,8 +452,12 @@ def evaluate_metrics(
             conn.commit()
         logger.info("Persisted %s metric results for id=%s", len(scores) + 1, rid)
     except Exception as e:
-        logger.error("Failed to persist metrics for rid=%s due to DB error: %s",
-                     rid, e, exc_info=True)
+        logger.error(
+            "Failed to persist metrics for rid=%s due to DB error: %s",
+            rid,
+            e,
+            exc_info=True,
+        )
         if conn:
             try:
                 conn.rollback()
@@ -442,7 +466,10 @@ def evaluate_metrics(
         raise
     except Exception as e:
         logger.error(
-            "Unexpected error during metric persistence for rid=%s: %s", rid, e, exc_info=True
+            "Unexpected error during metric persistence for rid=%s: %s",
+            rid,
+            e,
+            exc_info=True,
         )
         if conn:
             try:
@@ -458,44 +485,48 @@ def evaluate_metrics(
     return scores, net, lats_ms
 
 
-def check_ingest_threshold(scores: Dict[str, float], ctx: Optional["RepoContext"] = None) -> bool:
+def check_ingest_threshold(
+    scores: Dict[str, float], ctx: Optional["RepoContext"] = None
+) -> bool:
     """
     Check if the weighted net score meets the >= 0.5 threshold.
     Individual metrics are NOT required to be >= 0.5, only the final weighted score.
     """
-    
+
     # Determine if this should skip threshold checks (datasets always pass)
     if ctx:
         # Datasets always bypass threshold checks
-        url = getattr(ctx, 'url', '')
-        if 'huggingface.co/datasets/' in url:
+        url = getattr(ctx, "url", "")
+        if "huggingface.co/datasets/" in url:
             logger.info("Dataset detected, bypassing threshold checks")
             return True
-    
+
     # Calculate net score from individual scores
     from .metric_eval import init_weights
+
     weights = init_weights()
-    
+
     # Filter out -1.0 scores (not applicable)
     applicable_scores = {k: v for k, v in scores.items() if v != -1.0}
-    
+
     if not applicable_scores:
         logger.warning("No applicable metrics found")
         return False
-    
+
     # Calculate weighted net score
     total_weight = sum(weights.get(name, 0.0) for name in applicable_scores)
     if total_weight <= 0.0:
         logger.warning("Total weight is zero or negative")
         return False
-    
-    weighted_sum = sum(applicable_scores[name] * weights.get(name, 0.0)
-                       for name in applicable_scores)
+
+    weighted_sum = sum(
+        applicable_scores[name] * weights.get(name, 0.0) for name in applicable_scores
+    )
     net_score = weighted_sum / total_weight
-    
+
     logger.info("Ingest threshold check: net_score=%.3f (threshold=0.5)", net_score)
     logger.info("Individual scores: %s", {k: round(v, 3) for k, v in scores.items()})
-    
+
     # Only check if NET SCORE >= 0.5
     if net_score >= 0.5:
         logger.info("Ingest threshold PASSED: net_score=%.3f >= 0.5", net_score)

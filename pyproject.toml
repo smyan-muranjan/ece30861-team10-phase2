@@ -7,6 +7,13 @@ check_untyped_defs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 strict_optional = true
+explicit_package_bases = true
+namespace_packages = true
+exclude = [
+    "venv",
+    ".venv",
+    "fastapi_app/venv"
+]
 
 [[tool.mypy.overrides]]
 module = [
@@ -16,9 +23,18 @@ module = [
     "metric_eval",
     "repo_context",
     "url_router",
-    "net_scorer"
+    "net_scorer",
+    "boto3",
+    "botocore.*",
+    "jmespath"
 ]
 ignore_missing_imports = true
+
+# Allow implicit namespace packages for fastapi_app
+[[tool.mypy.overrides]]
+module = "fastapi_app.*"
+implicit_reexport = true
+follow_imports = "silent"
 
 [tool.isort]
 profile = "black"

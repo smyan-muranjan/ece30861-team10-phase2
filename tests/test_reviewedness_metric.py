@@ -31,7 +31,6 @@ def mock_gh_client():
 
 
 class TestReviewednessMetric:
-
     def test_reviewedness_bad_input(self):
         """Test that bad inputs return -1.0 (as per its logic)."""
         metric = ReviewednessMetric()
@@ -62,11 +61,11 @@ class TestReviewednessMetric:
             {"commit": {"message": "regular commit"}},
             {"commit": {"message": "regular commit"}},
         ]  # 10 commits, 5 reviewed
-        
+
         ctx = make_ctx(gh_url="https://github.com/org/repo")
         repo_context = {"_ctx_obj": ctx}
         score = metric.evaluate(repo_context)
-        
+
         mock_gh_client._get_json.assert_called()
         assert abs(score - 0.5) < 0.001
 
@@ -74,16 +73,18 @@ class TestReviewednessMetric:
         """Test an HF model with linked GitHub calls the client."""
         metric = ReviewednessMetric()
         # Mock client to return 20 total commits, 2 reviewed (0.1 score)
-        commits = [{"commit": {"message": "Merge pull request #1"}},
-                   {"commit": {"message": "(#2)"}}]
+        commits = [
+            {"commit": {"message": "Merge pull request #1"}},
+            {"commit": {"message": "(#2)"}},
+        ]
         commits.extend([{"commit": {"message": "regular commit"}}] * 18)
         mock_gh_client._get_json.return_value = commits
-        
+
         linked_ctx = make_ctx(gh_url="https://github.com/org/repo")
         base_ctx = make_ctx(hf_id="org/model", linked_code=[linked_ctx])
         repo_context = {"_ctx_obj": base_ctx}
         score = metric.evaluate(repo_context)
-        
+
         mock_gh_client._get_json.assert_called()
         assert abs(score - 0.1) < 0.001
 
@@ -91,7 +92,7 @@ class TestReviewednessMetric:
         """Test GitHub repo with no commits returns 0.5 default."""
         metric = ReviewednessMetric()
         mock_gh_client._get_json.return_value = []  # No commits
-        
+
         ctx = make_ctx(gh_url="https://github.com/org/repo")
         repo_context = {"_ctx_obj": ctx}
         score = metric.evaluate(repo_context)
@@ -99,8 +100,10 @@ class TestReviewednessMetric:
 
     def test_reviewedness_github_client_init_fails(self):
         """Test metric returns 0.5 if GHClient init fails."""
-        with patch("src.metrics.reviewedness_metric.GHClient",
-                   side_effect=Exception("init failed")):
+        with patch(
+            "src.metrics.reviewedness_metric.GHClient",
+            side_effect=Exception("init failed"),
+        ):
             metric = ReviewednessMetric()
             ctx = make_ctx(gh_url="https://github.com/org/repo")
             repo_context = {"_ctx_obj": ctx}
