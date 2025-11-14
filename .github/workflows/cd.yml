@@ -56,12 +56,25 @@ jobs:
           pip install pytest pytest-cov
           pytest tests/ -v || true
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Build React frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+          echo "Frontend build complete"
+
       - name: Create deployment package
         run: |
           mkdir -p deployment
           cp -r fastapi_app deployment/
           cp -r src deployment/
           cp -r lambdas deployment/
+          cp -r frontend deployment/
           cp requirements.txt deployment/
           tar -czf deployment-package.tar.gz -C deployment .
 
@@ -141,6 +154,7 @@ jobs:
               "${{ env.APP_DIR }}/venv/bin/pip install --no-cache-dir -r ${{ env.APP_DIR }}/fastapi_app/requirements.txt",
               "${{ env.APP_DIR }}/venv/bin/pip install --no-cache-dir -r ${{ env.APP_DIR }}/requirements.txt",
               "sudo systemctl restart ${{ env.SERVICE_NAME }}",
+              "sudo systemctl reload nginx",
               "sleep 5",
               "sudo systemctl status ${{ env.SERVICE_NAME }}",
               "rm -f ${{ env.APP_DIR }}/deployment.tar.gz",

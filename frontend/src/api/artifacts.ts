@@ -113,12 +113,16 @@ export async function rateArtifact(
   return response.data
 }
 
-// Get lineage graph
+// Get lineage graph (currently only supported for models)
 export async function getLineageGraph(
   artifactType: 'model' | 'dataset' | 'code',
   artifactId: number
 ): Promise<ArtifactLineageGraph> {
-  const response = await client.get(`/artifact/${artifactType}/${artifactId}/lineage`)
+  // Lineage is currently only supported for models per the API spec
+  if (artifactType !== 'model') {
+    throw new Error('Lineage is only supported for models')
+  }
+  const response = await client.get(`/artifact/model/${artifactId}/lineage`)
   return response.data
 }
 

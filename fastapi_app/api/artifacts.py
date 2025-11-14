@@ -796,14 +796,70 @@ async def get_lineage(
     """
     Get lineage graph for model (BASELINE)
     Parses config.json for parent models/datasets
+    
+    Returns a graph structure with nodes (artifacts) and edges (relationships).
+    The graph is built by parsing the artifact's config.json file to find parent
+    models and training datasets.
+    
+    Args:
+        id: Model artifact ID
+        x_authorization: Authentication token
+        
+    Returns:
+        ArtifactLineageGraph with nodes and edges
+        
+    Status codes:
+        200: Lineage graph returned successfully
+        404: Artifact not found or not a model
+        500: Error building lineage graph
     """
-    # TODO: Validate authentication
-    # TODO: Parse artifact's config.json from S3
-    # TODO: Build lineage graph
-
-    logger.info(f"Getting lineage for model id={id}")
-
-    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
+    from ..services.artifact_service import get_artifact_by_id
+    from ..services.lineage_service import build_lineage_graph
+    
+    # Validate authentication (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for lineage on artifact {id}")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
+    
+    try:
+        logger.info(f"Getting lineage for model id={id}")
+        
+        # Verify artifact exists and is a model
+        artifact = await get_artifact_by_id(id)
+        if not artifact:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Artifact with id {id} does not exist"
+            )
+        
+        if artifact['type'] != 'model':
+            raise HTTPException(
+                status_code=400,
+                detail=f"Lineage only supported for models, got {artifact['type']}"
+            )
+        
+        # Build lineage graph
+        lineage_graph = await build_lineage_graph(id)
+        
+        logger.info(
+            f"Lineage graph for artifact {id}: {len(lineage_graph.nodes)} nodes, "
+            f"{len(lineage_graph.edges)} edges"
+        )
+        
+        return lineage_graph
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to get lineage for artifact {id}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error building lineage graph: {str(e)}"
+        )
 
 
 @router.post("/artifact/model/{id}/license-check", response_model=bool)
