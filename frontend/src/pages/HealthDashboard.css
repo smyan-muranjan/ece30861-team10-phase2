@@ -1,0 +1,140 @@
+.health-dashboard {
+  min-height: 60vh;
+}
+
+.dashboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--spacing-xl);
+  flex-wrap: wrap;
+  gap: var(--spacing-md);
+}
+
+.health-controls {
+  margin-bottom: var(--spacing-xl);
+}
+
+.controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--spacing-md);
+}
+
+.control-label {
+  display: block;
+  margin-bottom: var(--spacing-xs);
+  font-weight: 500;
+}
+
+.control-select {
+  width: 100%;
+  padding: var(--spacing-sm);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background-color: var(--color-bg-primary);
+  min-height: 44px;
+}
+
+.health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  gap: var(--spacing-lg);
+  margin-bottom: var(--spacing-xl);
+}
+
+.status-card {
+  grid-column: 1 / -1;
+}
+
+.components-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.component-item {
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid;
+  border-radius: 4px;
+}
+
+.component-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--spacing-sm);
+}
+
+.component-name {
+  font-weight: 600;
+  font-size: 1.125rem;
+}
+
+.component-status {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.status-icon {
+  font-size: 1.25rem;
+}
+
+.component-issues,
+.component-logs {
+  margin-top: var(--spacing-sm);
+  font-size: 0.875rem;
+}
+
+.component-issues ul,
+.component-logs ul {
+  margin-top: var(--spacing-xs);
+  padding-left: var(--spacing-lg);
+}
+
+.component-logs code {
+  background-color: var(--color-bg-secondary);
+  padding: var(--spacing-xs);
+  border-radius: 4px;
+  font-family: var(--font-family-mono);
+}
+
+.metrics-card {
+  min-height: 400px;
+}
+
+.workload-card {
+  margin-top: var(--spacing-xl);
+}
+
+.workload-button {
+  margin-top: var(--spacing-md);
+}
+
+.workload-note {
+  margin-top: var(--spacing-md);
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.error-message {
+  padding: var(--spacing-md);
+  background-color: rgba(200, 90, 74, 0.1);
+  border: 1px solid var(--color-error);
+  border-radius: 4px;
+  color: var(--color-error);
+  margin-bottom: var(--spacing-md);
+}
+
+@media (max-width: 768px) {
+  .health-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

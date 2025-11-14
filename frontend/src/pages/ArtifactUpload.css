@@ -1,0 +1,64 @@
+.artifact-upload {
+  min-height: 60vh;
+}
+
+.upload-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.form-actions {
+  display: flex;
+  gap: var(--spacing-md);
+  margin-top: var(--spacing-lg);
+  flex-wrap: wrap;
+}
+
+.error-message {
+  padding: var(--spacing-md);
+  background-color: rgba(200, 90, 74, 0.1);
+  border: 1px solid var(--color-error);
+  border-radius: 4px;
+  color: var(--color-error);
+}
+
+.success-message {
+  padding: var(--spacing-md);
+  background-color: rgba(74, 124, 89, 0.1);
+  border: 1px solid var(--color-success);
+  border-radius: 4px;
+  color: var(--color-success);
+}
+
+.success-message p {
+  margin-bottom: var(--spacing-xs);
+}
+
+.success-message p:last-child {
+  margin-bottom: 0;
+}
+
+.instructions-card {
+  margin-top: var(--spacing-xl);
+}
+
+.instructions-list {
+  padding-left: var(--spacing-lg);
+  line-height: 1.8;
+}
+
+.instructions-list li {
+  margin-bottom: var(--spacing-sm);
+}
+
+@media (max-width: 768px) {
+  .form-actions {
+    flex-direction: column;
+  }
+
+  .form-actions button {
+    width: 100%;
+  }
+}
+

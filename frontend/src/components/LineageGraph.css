@@ -1,0 +1,124 @@
+.lineage-graph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xl);
+}
+
+.lineage-nodes,
+.lineage-edges {
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.lineage-nodes h3,
+.lineage-edges h3 {
+  margin-top: 0;
+  margin-bottom: var(--spacing-md);
+  font-size: 1.125rem;
+}
+
+.node-list,
+.edge-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.node-item,
+.edge-item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm);
+  background-color: var(--color-bg-secondary);
+  border-radius: 4px;
+}
+
+.node-id,
+.edge-from,
+.edge-to {
+  font-weight: 600;
+  color: var(--color-accent);
+  min-width: 60px;
+}
+
+.node-name {
+  flex: 1;
+  font-weight: 500;
+}
+
+.node-source {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.edge-relationship {
+  flex: 1;
+  text-align: center;
+  font-style: italic;
+  color: var(--color-text-secondary);
+}
+
+.lineage-visual {
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.lineage-visual h3 {
+  margin-top: 0;
+  margin-bottom: var(--spacing-md);
+  font-size: 1.125rem;
+}
+
+.graph-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
+}
+
+.graph-node {
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-tertiary);
+  border: 2px solid var(--color-accent);
+  border-radius: 8px;
+  min-width: 150px;
+  text-align: center;
+}
+
+.graph-node-label {
+  font-weight: 600;
+  margin-bottom: var(--spacing-xs);
+  color: var(--color-text-primary);
+}
+
+.graph-node-id {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.graph-relationships {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.graph-edge {
+  padding: var(--spacing-sm);
+  background-color: var(--color-bg-secondary);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 4px;
+}
+
+.graph-edge-label {
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+

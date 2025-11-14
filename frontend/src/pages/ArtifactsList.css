@@ -1,0 +1,114 @@
+.artifacts-list {
+  min-height: 60vh;
+}
+
+.search-card {
+  margin-bottom: var(--spacing-xl);
+}
+
+.search-form {
+  display: grid;
+  gap: var(--spacing-md);
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+}
+
+.search-button {
+  height: fit-content;
+}
+
+.results-card {
+  margin-top: var(--spacing-lg);
+}
+
+.artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--spacing-md);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.artifact-card {
+  display: block;
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--color-text-primary);
+  transition: all 0.2s;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.artifact-card:hover {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-md);
+  text-decoration: none;
+  transform: translateY(-2px);
+}
+
+.artifact-card:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.artifact-card-header {
+  margin-bottom: var(--spacing-md);
+}
+
+.artifact-card-name {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-bottom: var(--spacing-xs);
+  color: var(--color-text-primary);
+}
+
+.artifact-card-type {
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  background-color: var(--color-bg-secondary);
+  border-radius: 4px;
+  text-transform: capitalize;
+  color: var(--color-text-secondary);
+}
+
+.artifact-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  margin-top: auto;
+}
+
+.artifact-card-link-text {
+  color: var(--color-accent);
+  font-weight: 500;
+}
+
+.load-more-container {
+  margin-top: var(--spacing-xl);
+  text-align: center;
+}
+
+.error-message {
+  padding: var(--spacing-md);
+  background-color: rgba(200, 90, 74, 0.1);
+  border: 1px solid var(--color-error);
+  border-radius: 4px;
+  color: var(--color-error);
+  margin-bottom: var(--spacing-md);
+}
+
+@media (max-width: 768px) {
+  .search-form {
+    grid-template-columns: 1fr;
+  }
+}
+

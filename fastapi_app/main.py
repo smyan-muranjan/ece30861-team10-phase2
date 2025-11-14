@@ -5,11 +5,14 @@ ECE 461 - Trustworthy Model Registry
 
 import logging
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 if TYPE_CHECKING:
     from fastapi_app.api import artifacts, authentication, health, tracks
@@ -20,12 +23,24 @@ else:
         from fastapi_app.database import init_db
     except ImportError:
         try:
-            from database import init_db
-
-            from api import artifacts, authentication, health, tracks
-        except ImportError:
+            # Try relative imports (when running as module)
             from .api import artifacts, authentication, health, tracks
             from .database import init_db
+        except ImportError:
+            # Try direct imports (when running from fastapi_app directory)
+            import sys
+            from pathlib import Path
+            # Add parent directory to path if running directly
+            parent_dir = Path(__file__).parent.parent
+            if str(parent_dir) not in sys.path:
+                sys.path.insert(0, str(parent_dir))
+            try:
+                from fastapi_app.api import artifacts, authentication, health, tracks
+                from fastapi_app.database import init_db
+            except ImportError:
+                # Last resort: direct imports from current directory
+                from api import artifacts, authentication, health, tracks
+                from database import init_db
 
 # Load environment variables from .env file
 load_dotenv()
@@ -64,7 +79,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include API routers
+# Include API routers (must be before catch-all route)
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
@@ -79,9 +94,27 @@ async def startup_event():
     logger.info("Database initialized")
 
 
-# Root endpoint
+# Serve React frontend static files
+frontend_build = Path(__file__).parent.parent / "frontend" / "build"
+if frontend_build.exists():
+    static_dir = frontend_build / "static"
+    if static_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+        logger.info(f"📁 Serving static files from {static_dir}")
+    
+    logger.info(f"🌐 Frontend will be served from {frontend_build}")
+else:
+    logger.warning(f"⚠️  Frontend build not found at {frontend_build}. Run 'npm run build' in frontend directory.")
+
+
+# Root endpoint - serve frontend if built, otherwise return API info
 @app.get("/")
 async def root():
+    if frontend_build.exists():
+        index_file = frontend_build / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+    
     return {
         "message": "ECE 461 Trustworthy Model Registry API",
         "version": "3.4.3",
@@ -90,16 +123,24 @@ async def root():
     }
 
 
-# Serve React frontend (will be added later)
-# frontend_build = os.path.join(os.path.dirname(__file__), "frontend", "build")
-# if os.path.exists(frontend_build):
-#     static_dir = os.path.join(frontend_build, "static")
-#     app.mount("/static", StaticFiles(directory=static_dir), name="static")
-#     @app.get("/{full_path:path}")
-#     async def serve_frontend(full_path: str):
-#         if full_path.startswith(("artifact", "health", "reset", "authenticate", "tracks")):
-#             return {"error": "Not found"}
-#         return FileResponse(os.path.join(frontend_build, "index.html"))
+# Serve React app for all non-API routes (must be last route)
+# This catch-all route handles client-side routing
+if frontend_build.exists():
+    @app.get("/{full_path:path}")
+    async def serve_frontend(full_path: str):
+        # Don't serve frontend for API routes (these should be handled by routers above)
+        api_paths = (
+            "artifact", "artifacts", "health", "reset", "authenticate", 
+            "tracks", "docs", "redoc", "openapi.json", "api", "static"
+        )
+        if any(full_path.startswith(path) for path in api_paths):
+            return {"error": "Not found"}
+        
+        # Serve index.html for all other routes (React Router handles routing)
+        index_file = frontend_build / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return {"error": "Frontend not built. Run 'npm run build' in frontend directory."}
 
 if __name__ == "__main__":
     import uvicorn
