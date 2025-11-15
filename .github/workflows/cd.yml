@@ -324,22 +324,23 @@ jobs:
             --instance-ids "$INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
             --parameters "commands=[
-              \"set +e\",
-              \"sudo mkdir -p ${PREVIEW_DIR} || exit 1\",
-              \"cd ${PREVIEW_DIR} || exit 1\",
-              \"aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz || exit 1\",
-              \"sudo tar -xzf ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz -C ${PREVIEW_DIR} || exit 1\",
-              \"sudo chown -R ec2-user:ec2-user ${PREVIEW_DIR} || exit 1\",
-              \"cd ${PREVIEW_DIR}/fastapi_app || exit 1\",
-              \"if [ ! -d venv ]; then python3.12 -m venv venv || exit 1; fi\",
-              \"source venv/bin/activate\",
-              \"pip install --no-cache-dir --upgrade pip || exit 1\",
+              \"set -e\",
+              \"sudo mkdir -p ${PREVIEW_DIR}\",
+              \"cd ${PREVIEW_DIR}\",
+              \"aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
+              \"sudo tar -xzf ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz -C ${PREVIEW_DIR}\",
+              \"sudo chown -R ec2-user:ec2-user ${PREVIEW_DIR}\",
+              \"cd ${PREVIEW_DIR}\",
+              \"python3 -m venv fastapi_app/venv\",
+              \"source fastapi_app/venv/bin/activate\",
               \"export TMPDIR=${PREVIEW_DIR}/tmp\",
               \"mkdir -p ${PREVIEW_DIR}/tmp\",
-              \"pip install --no-cache-dir -r ${PREVIEW_DIR}/fastapi_app/requirements.txt || exit 1\",
-              \"pip install --no-cache-dir -r ${PREVIEW_DIR}/requirements.txt || exit 1\",
+              \"pip install --no-cache-dir --upgrade pip\",
+              \"pip install --no-cache-dir -r fastapi_app/requirements.txt\",
+              \"pip install --no-cache-dir -r requirements.txt\",
               \"echo 'Verifying frontend build...'\",
-              \"if [ -d ${PREVIEW_DIR}/frontend/build ]; then echo 'Frontend build found at ${PREVIEW_DIR}/frontend/build'; ls -la ${PREVIEW_DIR}/frontend/build/; else echo 'WARNING: Frontend build not found!'; fi\",
+              \"ls -la ${PREVIEW_DIR}/frontend/build/ || echo 'WARNING: Frontend build not found'\",
+              \"ls -la ${PREVIEW_DIR}/frontend/build/index.html || echo 'WARNING: index.html not found'\",
               \"sudo systemctl stop ece461-api-pr-${PR_NUMBER} || true\",
               \"echo '[Unit]' | sudo tee /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Description=ECE461 API Preview PR ${PR_NUMBER}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
@@ -347,35 +348,32 @@ jobs:
               \"echo 'User=ec2-user' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'WorkingDirectory=${PREVIEW_DIR}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Environment=PYTHONPATH=${PREVIEW_DIR}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
-              \"echo 'ExecStart=${PREVIEW_DIR}/fastapi_app/venv/bin/uvicorn fastapi_app.main:app --host 0.0.0.0 --port ${PREVIEW_PORT}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'ExecStart=${PREVIEW_DIR}/fastapi_app/venv/bin/uvicorn fastapi_app.main:app --host 0.0.0.0 --port ${PREVIEW_PORT} --workers 1' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=USE_LOCAL_STORAGE=false' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=AWS_REGION=us-east-1' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=DB_DIR=${PREVIEW_DIR}/fastapi_app/data' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Restart=always' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
-              \"echo 'RestartSec=10' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo '[Install]' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'WantedBy=multi-user.target' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"sudo systemctl daemon-reload\",
               \"sudo systemctl enable ece461-api-pr-${PR_NUMBER}\",
               \"sudo systemctl start ece461-api-pr-${PR_NUMBER}\",
-              \"sleep 5\",
+              \"sleep 10\",
+              \"echo 'Checking service status...'\",
               \"sudo systemctl status ece461-api-pr-${PR_NUMBER} || true\",
-              \"echo 'Testing service on port ${PREVIEW_PORT}...'\",
-              \"HEALTH_CHECK_PASSED=false\",
-              \"for i in {1..5}; do\",
-              \"  if timeout 5 curl -f http://localhost:${PREVIEW_PORT}/health > /dev/null 2>&1; then\",
-              \"    echo 'Health check passed!'\",
-              \"    HEALTH_CHECK_PASSED=true\",
+              \"echo 'Checking if service is listening on port ${PREVIEW_PORT}...'\",
+              \"for i in {1..10}; do\",
+              \"  if netstat -tuln | grep :${PREVIEW_PORT} || ss -tuln | grep :${PREVIEW_PORT}; then\",
+              \"    echo 'Service is listening on port ${PREVIEW_PORT}'\",
               \"    break\",
               \"  fi\",
-              \"  echo 'Waiting for service... (attempt $i/5)'\",
+              \"  echo 'Waiting for service to start... (attempt $i/10)'\",
               \"  sleep 2\",
               \"done\",
-              \"if [ \\\"$HEALTH_CHECK_PASSED\\\" = \\\"false\\\" ]; then\",
-              \"  echo 'WARNING: Health check did not pass, but continuing deployment...'\",
-              \"  echo 'Service status:'\",
-              \"  sudo systemctl status ece461-api-pr-${PR_NUMBER} --no-pager -l || true\",
-              \"fi\",
+              \"echo 'Testing health endpoint...'\",
+              \"curl -f http://localhost:${PREVIEW_PORT}/health || echo 'Health check failed'\",
               \"rm -f ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
-              \"rm -rf ${PREVIEW_DIR}/tmp\",
-              \"echo 'Deployment script completed'\"
+              \"rm -rf ${PREVIEW_DIR}/tmp\"
             ]" \
             --comment "Deploy preview for PR ${PR_NUMBER}" \
             --output text \
@@ -383,7 +381,7 @@ jobs:
           
           echo "Preview Command ID: $COMMAND_ID"
           
-          # Wait for deployment (up to 5 minutes)
+          # Wait for deployment
           for i in {1..60}; do
             STATUS=$(aws ssm get-command-invocation \
               --command-id "$COMMAND_ID" \
@@ -391,33 +389,9 @@ jobs:
               --query "Status" \
               --output text)
             
-            echo "Deployment status: $STATUS (attempt $i/60, ~$((i*5))s elapsed)"
-            
             if [ "$STATUS" = "Success" ]; then
               echo "Preview deployment successful!"
               echo "Preview URL: http://${{ secrets.PREVIEW_EC2_HOST }}:${PREVIEW_PORT}"
-              
-              # Verify service is running and port is listening
-              echo "Verifying service is running..."
-              VERIFY_CMD_ID=$(aws ssm send-command \
-                --instance-ids "$INSTANCE_ID" \
-                --document-name "AWS-RunShellScript" \
-                --parameters "commands=[
-                  \"sudo systemctl is-active ece461-api-pr-${PR_NUMBER} && echo 'Service is active' || echo 'Service is not active'\",
-                  \"sudo netstat -tlnp | grep :${PREVIEW_PORT} || echo 'Port ${PREVIEW_PORT} not listening'\",
-                  \"sudo journalctl -u ece461-api-pr-${PR_NUMBER} -n 20 --no-pager || echo 'No logs available'\"
-                ]" \
-                --comment "Verify preview service" \
-                --output text \
-                --query "Command.CommandId")
-              
-              sleep 5
-              aws ssm get-command-invocation \
-                --command-id "$VERIFY_CMD_ID" \
-                --instance-id "$INSTANCE_ID" \
-                --query "StandardOutputContent" \
-                --output text || true
-              
               exit 0
             elif [ "$STATUS" = "Failed" ]; then
               echo "Preview deployment failed!"
@@ -427,26 +401,6 @@ jobs:
                 --instance-id "$INSTANCE_ID" \
                 --query '{Status:Status,StatusDetails:StatusDetails,StandardOutputContent:StandardOutputContent,StandardErrorContent:StandardErrorContent}' \
                 --output json
-              
-              # Get service logs for debugging
-              echo "Fetching service logs..."
-              LOGS_CMD_ID=$(aws ssm send-command \
-                --instance-ids "$INSTANCE_ID" \
-                --document-name "AWS-RunShellScript" \
-                --parameters "commands=[
-                  \"sudo journalctl -u ece461-api-pr-${PR_NUMBER} -n 50 --no-pager || echo 'Service not found or no logs'\"
-                ]" \
-                --comment "Get preview service logs" \
-                --output text \
-                --query "Command.CommandId")
-              
-              sleep 3
-              aws ssm get-command-invocation \
-                --command-id "$LOGS_CMD_ID" \
-                --instance-id "$INSTANCE_ID" \
-                --query "StandardOutputContent" \
-                --output text || true
-              
               exit 1
             fi
             
@@ -478,6 +432,7 @@ jobs:
                     `Preview URL: ${previewUrl}\n` +
                     `API Docs: ${previewUrl}/docs\n` +
                     `Health Check: ${previewUrl}/health\n\n` +
+                    `**Note:** If you see a connection timeout, make sure your EC2 security group allows inbound traffic on port ${previewPort} (or ports 8000-8100 for all previews).\n\n` +
                     `This preview environment will be automatically destroyed when the PR is closed.`
             });
 
