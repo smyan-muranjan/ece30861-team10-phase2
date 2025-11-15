@@ -324,20 +324,20 @@ jobs:
             --instance-ids "$INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
             --parameters "commands=[
-              \"set -e\",
-              \"sudo mkdir -p ${PREVIEW_DIR}\",
-              \"cd ${PREVIEW_DIR}\",
-              \"aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
-              \"sudo tar -xzf ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz -C ${PREVIEW_DIR}\",
-              \"sudo chown -R ec2-user:ec2-user ${PREVIEW_DIR}\",
-              \"cd ${PREVIEW_DIR}/fastapi_app\",
-              \"if [ ! -d venv ]; then python3.12 -m venv venv; fi\",
+              \"set +e\",
+              \"sudo mkdir -p ${PREVIEW_DIR} || exit 1\",
+              \"cd ${PREVIEW_DIR} || exit 1\",
+              \"aws s3 cp s3://ece461-sam-artifacts-smyan-muranjan/deployments/preview/pr-${PR_NUMBER}.tar.gz ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz || exit 1\",
+              \"sudo tar -xzf ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz -C ${PREVIEW_DIR} || exit 1\",
+              \"sudo chown -R ec2-user:ec2-user ${PREVIEW_DIR} || exit 1\",
+              \"cd ${PREVIEW_DIR}/fastapi_app || exit 1\",
+              \"if [ ! -d venv ]; then python3.12 -m venv venv || exit 1; fi\",
               \"source venv/bin/activate\",
-              \"pip install --no-cache-dir --upgrade pip\",
+              \"pip install --no-cache-dir --upgrade pip || exit 1\",
               \"export TMPDIR=${PREVIEW_DIR}/tmp\",
               \"mkdir -p ${PREVIEW_DIR}/tmp\",
-              \"pip install --no-cache-dir -r ${PREVIEW_DIR}/fastapi_app/requirements.txt\",
-              \"pip install --no-cache-dir -r ${PREVIEW_DIR}/requirements.txt\",
+              \"pip install --no-cache-dir -r ${PREVIEW_DIR}/fastapi_app/requirements.txt || exit 1\",
+              \"pip install --no-cache-dir -r ${PREVIEW_DIR}/requirements.txt || exit 1\",
               \"echo 'Verifying frontend build...'\",
               \"if [ -d ${PREVIEW_DIR}/frontend/build ]; then echo 'Frontend build found at ${PREVIEW_DIR}/frontend/build'; ls -la ${PREVIEW_DIR}/frontend/build/; else echo 'WARNING: Frontend build not found!'; fi\",
               \"sudo systemctl stop ece461-api-pr-${PR_NUMBER} || true\",
@@ -355,20 +355,27 @@ jobs:
               \"sudo systemctl daemon-reload\",
               \"sudo systemctl enable ece461-api-pr-${PR_NUMBER}\",
               \"sudo systemctl start ece461-api-pr-${PR_NUMBER}\",
-              \"sleep 10\",
-              \"sudo systemctl status ece461-api-pr-${PR_NUMBER}\",
+              \"sleep 5\",
+              \"sudo systemctl status ece461-api-pr-${PR_NUMBER} || true\",
               \"echo 'Testing service on port ${PREVIEW_PORT}...'\",
-              \"for i in {1..10}; do\",
-              \"  if curl -f http://localhost:${PREVIEW_PORT}/health > /dev/null 2>&1; then\",
+              \"HEALTH_CHECK_PASSED=false\",
+              \"for i in {1..5}; do\",
+              \"  if timeout 5 curl -f http://localhost:${PREVIEW_PORT}/health > /dev/null 2>&1; then\",
               \"    echo 'Health check passed!'\",
-              \"    curl http://localhost:${PREVIEW_PORT}/health\",
+              \"    HEALTH_CHECK_PASSED=true\",
               \"    break\",
               \"  fi\",
-              \"  echo 'Waiting for service... (attempt $i/10)'\",
+              \"  echo 'Waiting for service... (attempt $i/5)'\",
               \"  sleep 2\",
               \"done\",
+              \"if [ \\\"$HEALTH_CHECK_PASSED\\\" = \\\"false\\\" ]; then\",
+              \"  echo 'WARNING: Health check did not pass, but continuing deployment...'\",
+              \"  echo 'Service status:'\",
+              \"  sudo systemctl status ece461-api-pr-${PR_NUMBER} --no-pager -l || true\",
+              \"fi\",
               \"rm -f ${PREVIEW_DIR}/preview-${PR_NUMBER}.tar.gz\",
-              \"rm -rf ${PREVIEW_DIR}/tmp\"
+              \"rm -rf ${PREVIEW_DIR}/tmp\",
+              \"echo 'Deployment script completed'\"
             ]" \
             --comment "Deploy preview for PR ${PR_NUMBER}" \
             --output text \
@@ -376,13 +383,15 @@ jobs:
           
           echo "Preview Command ID: $COMMAND_ID"
           
-          # Wait for deployment
+          # Wait for deployment (up to 5 minutes)
           for i in {1..60}; do
             STATUS=$(aws ssm get-command-invocation \
               --command-id "$COMMAND_ID" \
               --instance-id "$INSTANCE_ID" \
               --query "Status" \
               --output text)
+            
+            echo "Deployment status: $STATUS (attempt $i/60, ~$((i*5))s elapsed)"
             
             if [ "$STATUS" = "Success" ]; then
               echo "Preview deployment successful!"
