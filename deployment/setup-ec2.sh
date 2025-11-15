@@ -18,6 +18,17 @@ sudo yum install -y python3.12 python3.12-pip python3.12-devel
 echo "Installing system dependencies..."
 sudo yum install -y git gcc make nginx
 
+# Install Node.js 18 (LTS) for frontend builds
+echo "Installing Node.js 18..."
+if ! command -v node &> /dev/null; then
+    curl -fsSL https://rpm.nodesource.com/setup_18.x | sudo bash -
+    sudo yum install -y nodejs
+fi
+
+# Verify Node.js installation
+node --version
+npm --version
+
 # Install AWS CLI v2 (if not already installed)
 if ! command -v aws &> /dev/null; then
     echo "Installing AWS CLI v2..."
@@ -64,17 +75,41 @@ python3.12 -m venv venv
 source venv/bin/activate
 pip install --upgrade pip
 
-# Configure nginx as reverse proxy
+# Configure nginx as reverse proxy with frontend support
 echo "Configuring nginx..."
 sudo tee /etc/nginx/conf.d/ece461-api.conf > /dev/null <<EOF
-# Production API
+# Production API and Frontend
 server {
     listen 80;
     server_name _;
 
     client_max_body_size 1000M;
 
+    # Serve frontend static files
     location / {
+        root /opt/ece461-api/frontend/build;
+        try_files \$uri \$uri/ /index.html;
+        
+        # Cache static assets
+        location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+            expires 1y;
+            add_header Cache-Control "public, immutable";
+        }
+    }
+
+    # Proxy API requests to FastAPI
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000/;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 300s;
+        proxy_connect_timeout 75s;
+    }
+
+    # Proxy specific API routes (without /api prefix for backward compatibility)
+    location ~ ^/(artifact|artifacts|health|tracks|docs|redoc|openapi\.json) {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;

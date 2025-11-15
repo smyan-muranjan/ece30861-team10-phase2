@@ -29,7 +29,6 @@ else:
         except ImportError:
             # Try direct imports (when running from fastapi_app directory)
             import sys
-            from pathlib import Path
             # Add parent directory to path if running directly
             parent_dir = Path(__file__).parent.parent
             if str(parent_dir) not in sys.path:
@@ -100,11 +99,11 @@ if frontend_build.exists():
     static_dir = frontend_build / "static"
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
-        logger.info(f"📁 Serving static files from {static_dir}")
-    
-    logger.info(f"🌐 Frontend will be served from {frontend_build}")
+        logger.info(f"Serving static files from {static_dir}")
+
+    logger.info(f"Frontend will be served from {frontend_build}")
 else:
-    logger.warning(f"⚠️  Frontend build not found at {frontend_build}. Run 'npm run build' in frontend directory.")
+    logger.warning(f" Frontend build not found at {frontend_build}")
 
 
 # Root endpoint - serve frontend if built, otherwise return API info
@@ -114,7 +113,7 @@ async def root():
         index_file = frontend_build / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))
-    
+
     return {
         "message": "ECE 461 Trustworthy Model Registry API",
         "version": "3.4.3",
@@ -130,12 +129,12 @@ if frontend_build.exists():
     async def serve_frontend(full_path: str):
         # Don't serve frontend for API routes (these should be handled by routers above)
         api_paths = (
-            "artifact", "artifacts", "health", "reset", "authenticate", 
+            "artifact", "artifacts", "health", "reset", "authenticate",
             "tracks", "docs", "redoc", "openapi.json", "api", "static"
         )
         if any(full_path.startswith(path) for path in api_paths):
             return {"error": "Not found"}
-        
+
         # Serve index.html for all other routes (React Router handles routing)
         index_file = frontend_build / "index.html"
         if index_file.exists():
