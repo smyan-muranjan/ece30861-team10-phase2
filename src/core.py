@@ -16,11 +16,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
 
 if TYPE_CHECKING:
     from . import db
-    from .handlers import (
-        build_code_context,
-        build_dataset_context,
-        build_model_context,
-    )
+    from .handlers import build_code_context, build_dataset_context, build_model_context
     from .metric_eval import MetricEval, init_metrics, init_weights
     from .repo_context import RepoContext
     from .url_router import UrlRouter, UrlType

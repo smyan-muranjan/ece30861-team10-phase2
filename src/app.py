@@ -38,11 +38,7 @@ except Exception:  # pragma: no cover
 try:
     from db import open_db, resource_id_by_key, upsert_resource
 except Exception:  # pragma: no cover
-    from .db import (
-        open_db,
-        resource_id_by_key,
-        upsert_resource,
-    )
+    from .db import open_db, resource_id_by_key, upsert_resource
 
 try:
     from net_scorer import _emit_ndjson
