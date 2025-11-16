@@ -4,6 +4,40 @@
   gap: var(--spacing-xl);
 }
 
+.lineage-treescore {
+  padding: var(--spacing-lg);
+  background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-hover) 100%);
+  border-radius: 8px;
+  color: white;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.lineage-treescore h3 {
+  margin-top: 0;
+  margin-bottom: var(--spacing-md);
+  font-size: 1.25rem;
+  color: white;
+}
+
+.treescore-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.treescore-number {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
+  color: white;
+}
+
+.treescore-description {
+  font-size: 0.875rem;
+  opacity: 0.9;
+  color: white;
+}
+
 .lineage-nodes,
 .lineage-edges {
   padding: var(--spacing-md);

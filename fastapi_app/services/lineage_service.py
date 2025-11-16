@@ -340,11 +340,108 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
                         source="database"
                     ))
 
-            return ArtifactLineageGraph(nodes=nodes, edges=edges)
+            # Calculate Treescore from lineage edges
+            treescore = await calculate_treescore_from_lineage(
+                artifact_id, edges
+            )
+
+            return ArtifactLineageGraph(
+                nodes=nodes, edges=edges, treescore=treescore
+            )
 
     except Exception as e:
         logger.error(f"Failed to get lineage from database: {e}", exc_info=True)
         raise
+
+
+async def calculate_treescore_from_lineage(
+    artifact_id: int, edges: List[ArtifactLineageEdge]
+) -> float:
+    """
+    Calculate Treescore from lineage graph.
+
+    Treescore is the average NetScore of all parent models in the lineage.
+    For base models (no parents), returns 0.7.
+
+    Args:
+        artifact_id: Current artifact ID
+        edges: List of lineage edges
+
+    Returns:
+        Treescore value (0.0 to 1.0)
+    """
+    from .artifact_service import get_rating
+
+    # Find all parent model IDs (nodes that point TO this artifact)
+    parent_model_ids = []
+    for edge in edges:
+        if edge.to_node_artifact_id == artifact_id:
+            # This edge points to our artifact, so from_node is a parent
+            parent_model_ids.append(edge.from_node_artifact_id)
+
+    # Filter to only model parents (exclude datasets)
+    parent_models = []
+    for parent_id in parent_model_ids:
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT type FROM artifacts WHERE id = ?",
+                    (parent_id,)
+                )
+                row = cursor.fetchone()
+                if row and row[0].upper() == "MODEL":
+                    parent_models.append(parent_id)
+        except Exception as e:
+            logger.warning(
+                f"Failed to check parent artifact {parent_id} type: {e}"
+            )
+            continue
+
+    # If no parent models, this is a base model - return 0.7
+    if not parent_models:
+        logger.info(
+            f"Artifact {artifact_id} has no parent models, "
+            "returning base model Treescore 0.7"
+        )
+        return 0.7
+
+    # Get NetScores for all parent models
+    parent_scores = []
+    for parent_id in parent_models:
+        try:
+            rating = await get_rating(parent_id)
+            if rating and rating.get("net_score") is not None:
+                net_score = float(rating["net_score"])
+                if net_score >= 0.0:  # Valid score
+                    parent_scores.append(net_score)
+                    logger.debug(
+                        f"Parent model {parent_id} NetScore: {net_score:.3f}"
+                    )
+        except Exception as e:
+            logger.warning(
+                f"Failed to get rating for parent model {parent_id}: {e}"
+            )
+            continue
+
+    # If no valid parent scores found, return 0.7 (base model default)
+    if not parent_scores:
+        logger.info(
+            f"No valid parent model scores found for artifact {artifact_id}, "
+            "returning base model Treescore 0.7"
+        )
+        return 0.7
+
+    # Calculate average of parent NetScores
+    avg_score = sum(parent_scores) / len(parent_scores)
+    treescore = min(1.0, max(0.0, avg_score))  # Clamp to [0.0, 1.0]
+
+    logger.info(
+        f"Calculated Treescore for artifact {artifact_id}: {treescore:.3f} "
+        f"(from {len(parent_scores)} parent models)"
+    )
+
+    return treescore
 
 
 async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
@@ -377,28 +474,42 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
     # Try to get existing lineage from database first
     existing_lineage = await get_lineage_from_db(artifact_id)
     if existing_lineage.edges:
-        logger.info(f"Using existing lineage from database for artifact {artifact_id}")
+        logger.info(
+            f"Using existing lineage from database for artifact {artifact_id}"
+        )
         return existing_lineage
 
     # Extract config.json
     config = await extract_config_json(artifact)
     if not config:
-        logger.warning(f"No config.json found for artifact {artifact_id}, returning empty graph")
-        # Return graph with just the artifact itself
+        logger.warning(
+            f"No config.json found for artifact {artifact_id}, "
+            "returning empty graph"
+        )
+        # Return graph with just the artifact itself (base model)
+        treescore = 0.7  # Base model default
         return ArtifactLineageGraph(
             nodes=[ArtifactLineageNode(
                 artifact_id=artifact_id,
                 name=artifact['name'],
                 source="database"
             )],
-            edges=[]
+            edges=[],
+            treescore=treescore
         )
 
     # Parse lineage
-    nodes, edges = parse_lineage_from_config(config, artifact_id, artifact['name'])
+    nodes, edges = parse_lineage_from_config(
+        config, artifact_id, artifact['name']
+    )
 
     # Save to database
     if edges:
         await save_lineage_to_db(artifact_id, edges)
 
-    return ArtifactLineageGraph(nodes=nodes, edges=edges)
+    # Calculate Treescore from lineage
+    treescore = await calculate_treescore_from_lineage(artifact_id, edges)
+
+    return ArtifactLineageGraph(
+        nodes=nodes, edges=edges, treescore=treescore
+    )

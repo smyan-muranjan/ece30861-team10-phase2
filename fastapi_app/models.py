@@ -230,6 +230,11 @@ class ArtifactLineageGraph(BaseModel):
 
     nodes: List[ArtifactLineageNode]
     edges: List[ArtifactLineageEdge]
+    treescore: Optional[float] = Field(
+        None,
+        description="Treescore: average NetScore of all parent models. "
+        "0.7 for base models with no parents."
+    )
 
 
 class SimpleLicenseCheckRequest(BaseModel):

@@ -66,6 +66,7 @@ export interface ArtifactLineageEdge {
 export interface ArtifactLineageGraph {
   nodes: ArtifactLineageNode[]
   edges: ArtifactLineageEdge[]
+  treescore?: number | null
 }
 
 export interface EnumerateResponse {

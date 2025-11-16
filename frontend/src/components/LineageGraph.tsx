@@ -10,8 +10,24 @@ export default function LineageGraph({ graph }: LineageGraphProps) {
     return <p>No lineage data available.</p>
   }
 
+  const treescore = graph.treescore ?? null
+  const hasTreescore = treescore !== null && treescore !== undefined
+
   return (
     <div className="lineage-graph" role="img" aria-label="Lineage graph visualization">
+      {hasTreescore && (
+        <div className="lineage-treescore">
+          <h3>Treescore</h3>
+          <div className="treescore-value" aria-label={`Treescore: ${treescore.toFixed(3)}`}>
+            <span className="treescore-number">{treescore.toFixed(3)}</span>
+            <span className="treescore-description">
+              {graph.edges.length === 0
+                ? 'Base model (no parent models)'
+                : `Average NetScore of ${graph.edges.filter(e => e.relationship === 'parent_model').length} parent model(s)`}
+            </span>
+          </div>
+        </div>
+      )}
       <div className="lineage-nodes">
         <h3>Nodes ({graph.nodes.length})</h3>
         <ul className="node-list" role="list">
