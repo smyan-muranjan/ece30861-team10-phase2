@@ -49,7 +49,7 @@ export default function ArtifactUpload() {
 
       // Navigate to artifact detail after a delay
       setTimeout(() => {
-        navigate(`/artifacts/${artifact.metadata.id}`)
+        navigate(`/artifacts/${artifact.metadata.type}/${artifact.metadata.id}`)
       }, 2000)
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to upload artifact')
@@ -83,7 +83,7 @@ export default function ArtifactUpload() {
           name: result.name || modelId,
         })
         setTimeout(() => {
-          navigate(`/artifacts/${result.artifact_id}`)
+          navigate(`/artifacts/model/${result.artifact_id}`)
         }, 2000)
       } else {
         setError(result.reason || 'Ingest failed')

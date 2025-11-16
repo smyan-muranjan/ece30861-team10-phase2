@@ -106,17 +106,20 @@ export default function Dashboard() {
               <p>Loading artifacts...</p>
             ) : recentArtifacts.length > 0 ? (
               <ul className="artifact-list" role="list">
-                {recentArtifacts.map((artifact) => (
+                {recentArtifacts.map((artifact) => {
+                  const artifactType = artifact.type || 'model'
+                  return (
                   <li key={artifact.id} className="artifact-item">
                     <Link
-                      to={`/artifacts/${artifact.id}`}
+                      to={`/artifacts/${artifactType}/${artifact.id}`}
                       className="artifact-link"
                     >
                       <span className="artifact-name">{artifact.name}</span>
-                      <span className="artifact-type">{artifact.type}</span>
+                      <span className="artifact-type">{artifactType}</span>
                     </Link>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             ) : (
               <p>No artifacts yet. Upload your first artifact to get started.</p>

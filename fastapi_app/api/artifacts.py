@@ -107,7 +107,7 @@ async def search_by_regex(
             ArtifactMetadata(
                 name=r["name"],
                 id=r["id"],
-                type=ArtifactType(r["type"]),
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
                 version=r.get("version")
             )
             for r in results
@@ -659,7 +659,7 @@ async def list_artifacts(
             ArtifactMetadata(
                 name=r["name"],
                 id=r["id"],
-                type=ArtifactType(r["type"]),
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
                 version=r.get("version")
             )
             for r in all_results

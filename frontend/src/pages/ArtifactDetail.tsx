@@ -15,7 +15,7 @@ import LineageGraph from '../components/LineageGraph'
 import './ArtifactDetail.css'
 
 export default function ArtifactDetail() {
-  const { id } = useParams<{ id: string }>()
+  const { id, type } = useParams<{ id: string; type: string }>()
   const [artifact, setArtifact] = useState<Artifact | null>(null)
   const [rating, setRating] = useState<ModelRating | null>(null)
   const [lineage, setLineage] = useState<ArtifactLineageGraph | null>(null)
@@ -26,37 +26,29 @@ export default function ArtifactDetail() {
   const [activeTab, setActiveTab] = useState<'details' | 'rating' | 'lineage'>('details')
 
   useEffect(() => {
-    if (id) {
+    if (id && type) {
       loadArtifact()
     }
-  }, [id])
+  }, [id, type])
 
   const loadArtifact = async () => {
-    if (!id) return
+    if (!id || !type) return
     
     try {
       setIsLoading(true)
       setError(null)
-      // Try different artifact types if needed
-      const types: ('model' | 'dataset' | 'code')[] = ['model', 'dataset', 'code']
-      let artifactData: Artifact | null = null
-      let lastError: any = null
       
-      for (const type of types) {
-        try {
-          artifactData = await getArtifact(type, parseInt(id))
-          break
-        } catch (err: any) {
-          lastError = err
-          continue
-        }
+      // Validate type
+      if (!['model', 'dataset', 'code'].includes(type)) {
+        setError(`Invalid artifact type: ${type}`)
+        return
       }
       
-      if (artifactData) {
-        setArtifact(artifactData)
-      } else {
-        setError(lastError?.response?.data?.detail || 'Failed to load artifact')
-      }
+      const artifactData = await getArtifact(
+        type as 'model' | 'dataset' | 'code',
+        parseInt(id)
+      )
+      setArtifact(artifactData)
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to load artifact')
     } finally {

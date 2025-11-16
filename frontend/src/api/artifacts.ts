@@ -88,7 +88,7 @@ export async function getArtifact(
   artifactType: 'model' | 'dataset' | 'code',
   artifactId: number
 ): Promise<Artifact> {
-  const response = await client.get(`/artifact/${artifactType}/${artifactId}`)
+  const response = await client.get(`/artifacts/${artifactType}/${artifactId}`)
   return response.data
 }
 

@@ -75,23 +75,26 @@ export default function Search() {
             <p>No artifacts found matching your search pattern.</p>
           ) : (
             <ul className="search-results" role="list">
-              {results.map((artifact) => (
-                <li key={artifact.id} className="search-result-item">
-                  <Link
-                    to={`/artifacts/${artifact.id}`}
-                    className="search-result-link"
-                  >
-                    <div className="search-result-header">
-                      <span className="search-result-name">{artifact.name}</span>
-                      <span className="search-result-type">{artifact.type}</span>
-                    </div>
-                    <div className="search-result-footer">
-                      <span className="search-result-id">ID: {artifact.id}</span>
-                      <span className="search-result-link-text">View Details →</span>
-                    </div>
-                  </Link>
-                </li>
-              ))}
+              {results.map((artifact) => {
+                const artifactType = artifact.type || 'model'
+                return (
+                  <li key={artifact.id} className="search-result-item">
+                    <Link
+                      to={`/artifacts/${artifactType}/${artifact.id}`}
+                      className="search-result-link"
+                    >
+                      <div className="search-result-header">
+                        <span className="search-result-name">{artifact.name}</span>
+                        <span className="search-result-type">{artifactType}</span>
+                      </div>
+                      <div className="search-result-footer">
+                        <span className="search-result-id">ID: {artifact.id}</span>
+                        <span className="search-result-link-text">View Details →</span>
+                      </div>
+                    </Link>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </Card>
