@@ -71,7 +71,7 @@ class LLMAnalyzer:
         text_content: str,
         analysis_type: str,
         system_prompt: str,
-        user_prompt_template: str,
+        user_prompt: str,
         use_cache: bool = True,
     ) -> Optional[Dict[str, Any]]:
         """
@@ -81,7 +81,7 @@ class LLMAnalyzer:
             text_content: Text to analyze (README, docs, etc.)
             analysis_type: Type of analysis ('code_quality', 'license', etc.)
             system_prompt: System-level instructions for the AI
-            user_prompt_template: Template for user prompt with {{content}} placeholder
+            user_prompt: User prompt (already formatted, no template substitution)
             use_cache: Whether to use cached results
 
         Returns:
@@ -100,9 +100,6 @@ class LLMAnalyzer:
         if not self.client.is_available():
             logger.warning(f"LLM client unavailable for {analysis_type}")
             return None
-
-        # Format user prompt
-        user_prompt = user_prompt_template.format(content=content_truncated)
 
         # Make API call with retry logic
         max_retries = 2
@@ -165,6 +162,7 @@ class LLMAnalyzer:
         file_paths = [str(getattr(f, "path", "")) for f in files_list[:100]]
         files_summary = "\n".join(file_paths)
 
+        # Note: Double curly braces {{ }} are used to escape them in f-strings
         system_prompt = """You are a code quality analyzer. Analyze repository information and return ONLY a JSON object.
 
 Evaluate based on:
