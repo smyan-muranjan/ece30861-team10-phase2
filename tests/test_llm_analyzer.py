@@ -147,9 +147,10 @@ class TestLLMAnalyzer:
 
     def test_analyze_fallback_to_text_extraction(self, analyzer):
         """Test fallback to text extraction when JSON parsing fails."""
-        # Return empty dict instead of None, but with raw_text containing score
+        # The code checks: if result.data and isinstance(result.data, dict)
+        # Empty dict {} is falsy, so we need None to skip that check
         mock_response = MockLLMResponse(
-            data={},  # Changed from None to empty dict without 'score' key
+            data=None,  # None to trigger fallback to raw_text extraction
             raw_text="Score is 0.7",
             latency_ms=120
         )
