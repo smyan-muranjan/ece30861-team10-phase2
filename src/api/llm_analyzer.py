@@ -81,7 +81,7 @@ class LLMAnalyzer:
             text_content: Text to analyze (README, docs, etc.)
             analysis_type: Type of analysis ('code_quality', 'license', etc.)
             system_prompt: System-level instructions for the AI
-            user_prompt_template: Template for user prompt with {content} placeholder
+            user_prompt_template: Template for user prompt with {{content}} placeholder
             use_cache: Whether to use cached results
 
         Returns:
@@ -176,17 +176,17 @@ Evaluate based on:
 IMPORTANT: Return ONLY valid JSON, no markdown formatting, no explanations.
 
 Example response:
-{
+{{
   "score": 0.85,
-  "signals": {
+  "signals": {{
     "has_tests": true,
     "has_ci": true,
     "has_linting": true,
     "has_docs": true,
     "has_type_hints": false
-  },
+  }},
   "reasoning": "Strong testing and CI, missing type hints"
-}"""
+}}"""
 
         user_prompt = f"""Analyze this repository:
 
@@ -230,12 +230,12 @@ Incompatible (score 0.0):
 IMPORTANT: Return ONLY valid JSON, no markdown.
 
 Example:
-{
+{{
   "score": 1.0,
   "license_detected": "MIT",
   "compatible": true,
   "confidence": 0.95
-}"""
+}}"""
 
         user_prompt = f"""Analyze license compatibility:
 
@@ -288,12 +288,12 @@ Score scale:
 IMPORTANT: Return ONLY valid JSON.
 
 Example:
-{
+{{
   "score": 0.75,
   "claims_found": 3,
   "has_benchmarks": true,
   "has_metrics": true
-}"""
+}}"""
 
         combined = readme[:2500] + "\n" + docs[:1500]
         user_prompt = f"""Analyze performance claims:
@@ -338,13 +338,13 @@ Score scale:
 IMPORTANT: Return ONLY valid JSON.
 
 Example:
-{
+{{
   "score": 0.80,
   "has_installation": true,
   "has_quickstart": true,
   "has_examples": true,
   "has_code_blocks": true
-}"""
+}}"""
 
         combined = readme[:2500] + "\n" + docs[:1500]
         user_prompt = f"""Analyze onboarding documentation:
