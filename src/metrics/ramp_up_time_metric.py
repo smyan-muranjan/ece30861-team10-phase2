@@ -41,7 +41,13 @@ class RampUpTimeMetric(BaseMetric):
         """Evaluate documentation quality for ramp-up using AI + heuristics."""
         readme = getattr(ctx, "readme_text", "") or ""
         card_data = getattr(ctx, "card_data", {}) or {}
-        card_data_str = str(card_data)
+        
+        # Safely convert card_data to string
+        try:
+            card_data_str = str(card_data) if card_data else ""
+        except Exception as e:
+            logger.warning(f"RampUpTime: Failed to convert card_data to string: {e}")
+            card_data_str = ""
 
         combined_docs = readme + "\n" + card_data_str
 
@@ -50,9 +56,12 @@ class RampUpTimeMetric(BaseMetric):
 
         # Try AI-enhanced analysis first
         if self.use_ai:
-            ai_score = self._evaluate_with_ai(readme, card_data_str, repo_context)
-            if ai_score >= 0.0:
-                return ai_score
+            try:
+                ai_score = self._evaluate_with_ai(readme, card_data_str, repo_context)
+                if ai_score >= 0.0:
+                    return ai_score
+            except Exception as e:
+                logger.warning(f"RampUpTime: AI analysis exception: {e}")
 
         # Fallback to rule-based heuristics
         logger.info("RampUpTime: Using rule-based fallback")
