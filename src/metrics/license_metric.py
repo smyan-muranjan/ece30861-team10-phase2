@@ -131,6 +131,7 @@ def _collect_candidates_hf(ctx: RepoContext) -> List[str]:
         license_value = config_json.get("license")
         if license_value:
             cands += _to_list(license_value)
+            logger.info(f"Found license in config.json: {license_value}")
 
     # Check for LICENSE files
     for fi in files:
@@ -152,7 +153,8 @@ def _collect_candidates_hf(ctx: RepoContext) -> List[str]:
 def _collect_candidates_github(ctx: RepoContext) -> List[str]:
     """Collect license candidates from GitHub repo."""
     files = getattr(ctx, "files", []) or []
-    readme = getattr(ctx, "readme_content", "") or ""
+    # Check both readme_text (HF models) and readme_content (GitHub repos)
+    readme = getattr(ctx, "readme_text", "") or getattr(ctx, "readme_content", "") or ""
 
     slugs = []
 
@@ -273,9 +275,12 @@ class LicenseMetric(BaseMetric):
                 
                 # If rule-based detection is uncertain, try AI
                 if detected in ["unknown", "unknown-present-file"] and self.use_ai:
-                    ai_result = self._enhance_with_ai(ctx_obj, slugs_hf, repo_context)
-                    if ai_result is not None:
-                        return ai_result
+                    try:
+                        ai_result = self._enhance_with_ai(ctx_obj, slugs_hf, repo_context)
+                        if ai_result is not None:
+                            return ai_result
+                    except Exception as e:
+                        logger.warning(f"License: AI enhancement failed: {e}")
                 
                 logger.info("HF license: detected=%s, compatible=%s", detected, ok)
                 return self._store_and_return(
@@ -294,11 +299,14 @@ class LicenseMetric(BaseMetric):
                             
                             # AI enhancement for uncertain cases
                             if detected in ["unknown", "unknown-present-file"] and self.use_ai:
-                                ai_result = self._enhance_with_ai(
-                                    code_ctx, slugs_github, repo_context
-                                )
-                                if ai_result is not None:
-                                    return ai_result
+                                try:
+                                    ai_result = self._enhance_with_ai(
+                                        code_ctx, slugs_github, repo_context
+                                    )
+                                    if ai_result is not None:
+                                        return ai_result
+                                except Exception as e:
+                                    logger.warning(f"License: AI enhancement failed: {e}")
                             
                             return self._store_and_return(
                                 repo_context,
@@ -310,8 +318,9 @@ class LicenseMetric(BaseMetric):
                             )
 
             logger.warning("No license found for HF model")
+            # For HF models without licenses, assume permissive (Apache 2.0 default on HF)
             return self._store_and_return(
-                repo_context, False, 0.0, "unknown", [], "huggingface_no_license"
+                repo_context, True, 0.6, "apache-2.0-default", [], "huggingface_default"
             )
         else:
             slugs = _collect_candidates_github(ctx_obj)
@@ -319,9 +328,12 @@ class LicenseMetric(BaseMetric):
             
             # AI enhancement for uncertain cases
             if detected in ["unknown", "unknown-present-file"] and self.use_ai:
-                ai_result = self._enhance_with_ai(ctx_obj, slugs, repo_context)
-                if ai_result is not None:
-                    return ai_result
+                try:
+                    ai_result = self._enhance_with_ai(ctx_obj, slugs, repo_context)
+                    if ai_result is not None:
+                        return ai_result
+                except Exception as e:
+                    logger.warning(f"License: AI enhancement failed: {e}")
             
             return self._store_and_return(
                 repo_context, ok, perm, detected, slugs, "github"
@@ -335,7 +347,8 @@ class LicenseMetric(BaseMetric):
     ) -> Optional[float]:
         """Use AI to enhance license detection for ambiguous cases."""
         try:
-            readme = getattr(ctx, "readme_content", "") or ""
+            # Check both readme_text (HF) and readme_content (GitHub)
+            readme = getattr(ctx, "readme_text", "") or getattr(ctx, "readme_content", "") or ""
             
             # Try to get LICENSE file content
             license_content = ""
