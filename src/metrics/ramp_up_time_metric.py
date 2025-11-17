@@ -30,7 +30,7 @@ class RampUpTimeMetric(BaseMetric):
         linked_code = getattr(ctx_obj, "linked_code", [])
         if linked_code:
             for code_ctx in linked_code:
-                if hasattr(code_ctx, "readme_content"):
+                if hasattr(code_ctx, "readme_text"):
                     logger.info("RampUpTime: Using linked GitHub context")
                     return self._evaluate_documentation(code_ctx, repo_context)
 
@@ -39,7 +39,7 @@ class RampUpTimeMetric(BaseMetric):
 
     def _evaluate_documentation(self, ctx: RepoContext, repo_context: dict) -> float:
         """Evaluate documentation quality for ramp-up using AI + heuristics."""
-        readme = getattr(ctx, "readme_content", "") or ""
+        readme = getattr(ctx, "readme_text", "") or ""
         card_data = getattr(ctx, "card_data", {}) or {}
         card_data_str = str(card_data)
 
