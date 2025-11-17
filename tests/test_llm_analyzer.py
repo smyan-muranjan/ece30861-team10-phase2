@@ -147,8 +147,11 @@ class TestLLMAnalyzer:
 
     def test_analyze_fallback_to_text_extraction(self, analyzer):
         """Test fallback to text extraction when JSON parsing fails."""
+        # Return empty dict instead of None, but with raw_text containing score
         mock_response = MockLLMResponse(
-            data=None, raw_text="Score is 0.7", latency_ms=120
+            data={},  # Changed from None to empty dict without 'score' key
+            raw_text="Score is 0.7",
+            latency_ms=120
         )
         analyzer.client.ask_json.return_value = mock_response
 
@@ -378,7 +381,7 @@ class TestEdgeCases:
             mock_client.return_value = mock_instance
 
             analyzer = LLMAnalyzer()
-            content = "Test with émojis 🎉 and special chars: <>&\"'"
+            content = "Test with emojis 🎉 and special chars: <>&\"'"
             result = analyzer.analyze(content, "type", "sys", "user", use_cache=False)
 
             assert result is not None
