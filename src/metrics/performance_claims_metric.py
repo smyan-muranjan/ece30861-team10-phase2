@@ -30,7 +30,7 @@ class PerformanceClaimsMetric(BaseMetric):
         linked_code = getattr(ctx_obj, "linked_code", [])
         if linked_code:
             for code_ctx in linked_code:
-                if hasattr(code_ctx, "readme_content"):
+                if hasattr(code_ctx, "readme_text"):
                     logger.info("PerformanceClaims: Using linked GitHub context")
                     return self._evaluate_with_context(code_ctx, repo_context)
 
@@ -41,7 +41,7 @@ class PerformanceClaimsMetric(BaseMetric):
         self, ctx: RepoContext, repo_context: dict
     ) -> float:
         """Evaluate performance claims using AI + heuristics."""
-        readme = getattr(ctx, "readme_content", "") or ""
+        readme = getattr(ctx, "readme_text", "") or ""
         card_data_str = str(getattr(ctx, "card_data", {}) or {})
         is_hf = bool(getattr(ctx, "hf_id", None))
 
