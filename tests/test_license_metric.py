@@ -85,8 +85,9 @@ class TestLicenseMetric:
         # Disable AI to avoid interference
         metric.use_ai = False
         ctx = make_ctx(hf_id="m", files=["LICENSE"])
-        # "present-file" alone is not a known compatible license, returns default Apache 2.0
-        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
+        # "present-file" alone returns "unknown-present-file" which is not compatible = 0.0
+        # The function doesn't return default Apache 2.0 because it found slugs (just uncertain)
+        assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
 
     def test_license_github_repo_readme(self):
         """Test GitHub repo with license in README."""

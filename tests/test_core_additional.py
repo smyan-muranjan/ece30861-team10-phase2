@@ -235,8 +235,11 @@ class TestExtractGithubUrl:
     def test_extract_github_url_bert_special_case(self, caplog):
         """Test special case for BERT models."""
         caplog.set_level(logging.INFO)
+        # Create proper RepoContext with hf_id attribute
         ctx = RepoContext(hf_id="google/bert-base-uncased")
         ctx.card_data = {}
+        ctx.tags = []
+        ctx.readme_text = ""
 
         result = core.extract_github_url_from_model_card(ctx)
         assert result == "https://github.com/google-research/bert"
