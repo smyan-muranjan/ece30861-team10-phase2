@@ -317,8 +317,9 @@ class LicenseMetric(BaseMetric):
                                 "linked_github",
                             )
 
-            logger.warning("No license found for HF model")
             # For HF models without licenses, assume permissive (Apache 2.0 default on HF)
+            # This is INFO level, not WARNING, as it's expected behavior
+            logger.info("HF model without explicit license, using Apache 2.0 default")
             return self._store_and_return(
                 repo_context, True, 0.6, "apache-2.0-default", [], "huggingface_default"
             )
