@@ -362,10 +362,15 @@ class TestErrorHandling:
 
     def test_get_resource_by_id_error_returns_none(self, temp_db_dir):
         """Test that errors in get_resource_by_id return None."""
-        # Patch sqlite3.connect to raise an error
-        with patch("sqlite3.connect", side_effect=Exception("Connection Error")):
-            resource = db_sqlite.get_resource_by_id(1)
-            assert resource is None
+        # Need to patch before _init_db is called
+        original_init = db_sqlite._db_initialized
+        db_sqlite._db_initialized = True  # Prevent init
+        try:
+            with patch("src.db_sqlite.sqlite3.connect", side_effect=Exception("Connection Error")):
+                resource = db_sqlite.get_resource_by_id(1)
+                assert resource is None
+        finally:
+            db_sqlite._db_initialized = original_init
 
     def test_delete_resource_error_rollback(self, temp_db_dir):
         """Test delete_resource error handling."""
@@ -385,10 +390,15 @@ class TestErrorHandling:
 
     def test_query_resources_error_returns_empty(self, temp_db_dir):
         """Test that query_resources returns empty list on error."""
-        # Patch sqlite3.connect to raise an error
-        with patch("sqlite3.connect", side_effect=Exception("Query Error")):
-            resources = db_sqlite.query_resources()
-            assert resources == []
+        # Need to patch before _init_db is called
+        original_init = db_sqlite._db_initialized
+        db_sqlite._db_initialized = True  # Prevent init
+        try:
+            with patch("src.db_sqlite.sqlite3.connect", side_effect=Exception("Query Error")):
+                resources = db_sqlite.query_resources()
+                assert resources == []
+        finally:
+            db_sqlite._db_initialized = original_init
 
 
 class TestConnectionManagement:
