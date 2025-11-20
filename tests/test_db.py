@@ -1,12 +1,9 @@
 """Comprehensive tests for db.py module."""
 
-import json
 import os
 import pytest
 import tempfile
 import sqlite3
-from typing import Any, Dict
-from unittest.mock import patch, MagicMock
 
 # Import the module to test
 import src.db as db

@@ -232,7 +232,6 @@ class TestExtractGithubUrl:
             or "Found GitHub URL in card text" in caplog.text
         )
 
-
     def test_extract_github_url_not_found(self, caplog):
         """Test when no GitHub URL is found."""
         caplog.set_level(logging.DEBUG)

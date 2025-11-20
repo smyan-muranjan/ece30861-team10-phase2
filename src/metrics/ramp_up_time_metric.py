@@ -41,7 +41,7 @@ class RampUpTimeMetric(BaseMetric):
         """Evaluate documentation quality for ramp-up using AI + heuristics."""
         readme = getattr(ctx, "readme_text", "") or ""
         card_data = getattr(ctx, "card_data", {}) or {}
-        
+
         # Safely convert card_data to string
         try:
             card_data_str = str(card_data) if card_data else ""

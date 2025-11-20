@@ -133,7 +133,7 @@ class ReviewednessMetric(BaseMetric):
                     r"Merge branch .* into",
                     r"^Merge",  # Generic merge commits
                 ]
-                
+
                 for pattern in pr_patterns:
                     if re.search(pattern, commit_msg, re.IGNORECASE):
                         reviewed_commits += 1
@@ -147,9 +147,9 @@ class ReviewednessMetric(BaseMetric):
                 # Check for PR references in commit messages
                 pr_ref_count = sum(
                     1 for c in commits_data
-                    if re.search(r"#\d+|PR \d+|pull request", 
-                                c.get("commit", {}).get("message", ""),
-                                re.IGNORECASE)
+                    if re.search(r"#\d+|PR \d+|pull request",
+                                 c.get("commit", {}).get("message", ""),
+                                 re.IGNORECASE)
                 )
                 # If many commits reference PRs, likely using squash merge
                 if pr_ref_count > total_commits * 0.3:

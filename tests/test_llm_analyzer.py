@@ -6,7 +6,6 @@ from src.api.llm_analyzer import (
     LLMAnalyzer,
     get_llm_analyzer,
     clear_llm_cache,
-    _AI_CACHE,
 )
 
 
@@ -151,7 +150,7 @@ class TestLLMAnalyzer:
         # Empty dict {} is falsy, so we need None to skip that check
         mock_response = MockLLMResponse(
             data=None,  # None to trigger fallback to raw_text extraction
-            raw_text="Score is 0.7",
+            raw_text="Score: 0.7",
             latency_ms=120
         )
         analyzer.client.ask_json.return_value = mock_response

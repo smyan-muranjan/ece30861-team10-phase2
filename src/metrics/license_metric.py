@@ -272,7 +272,7 @@ class LicenseMetric(BaseMetric):
             slugs_hf = _collect_candidates_hf(ctx_obj)
             if slugs_hf:
                 ok, perm, detected = _classify(slugs_hf)
-                
+
                 # If rule-based detection is uncertain, try AI
                 if detected in ["unknown", "unknown-present-file"] and self.use_ai:
                     try:
@@ -281,7 +281,7 @@ class LicenseMetric(BaseMetric):
                             return ai_result
                     except Exception as e:
                         logger.warning(f"License: AI enhancement failed: {e}")
-                
+
                 logger.info("HF license: detected=%s, compatible=%s", detected, ok)
                 return self._store_and_return(
                     repo_context, ok, perm, detected, slugs_hf, "huggingface"
@@ -296,7 +296,7 @@ class LicenseMetric(BaseMetric):
                         slugs_github = _collect_candidates_github(code_ctx)
                         if slugs_github:
                             ok, perm, detected = _classify(slugs_github)
-                            
+
                             # AI enhancement for uncertain cases
                             if detected in ["unknown", "unknown-present-file"] and self.use_ai:
                                 try:
@@ -307,7 +307,7 @@ class LicenseMetric(BaseMetric):
                                         return ai_result
                                 except Exception as e:
                                     logger.warning(f"License: AI enhancement failed: {e}")
-                            
+
                             return self._store_and_return(
                                 repo_context,
                                 ok,
@@ -326,7 +326,7 @@ class LicenseMetric(BaseMetric):
         else:
             slugs = _collect_candidates_github(ctx_obj)
             ok, perm, detected = _classify(slugs)
-            
+
             # AI enhancement for uncertain cases
             if detected in ["unknown", "unknown-present-file"] and self.use_ai:
                 try:
@@ -335,7 +335,7 @@ class LicenseMetric(BaseMetric):
                         return ai_result
                 except Exception as e:
                     logger.warning(f"License: AI enhancement failed: {e}")
-            
+
             return self._store_and_return(
                 repo_context, ok, perm, detected, slugs, "github"
             )
@@ -350,7 +350,7 @@ class LicenseMetric(BaseMetric):
         try:
             # Check both readme_text (HF) and readme_content (GitHub)
             readme = getattr(ctx, "readme_text", "") or getattr(ctx, "readme_content", "") or ""
-            
+
             # Try to get LICENSE file content
             license_content = ""
             files = getattr(ctx, "files", []) or []
@@ -360,7 +360,7 @@ class LicenseMetric(BaseMetric):
                     # Note: We can't easily get file content here, so use what we have
                     license_content = f"File found: {path}"
                     break
-            
+
             if not readme and not license_content:
                 return None
 
@@ -371,16 +371,16 @@ class LicenseMetric(BaseMetric):
 
             if score >= 0.0:
                 logger.info(f"License: AI enhancement successful, score={score:.3f}")
-                
+
                 # Extract detected license from AI response
                 ai_license = details.get("license_detected", "unknown")
                 ai_compatible = details.get("compatible", False)
-                
+
                 # Validate AI result against our rules
                 validated_ok, validated_perm, validated_license = self._validate_ai_result(
                     ai_license, ai_compatible
                 )
-                
+
                 return self._store_and_return(
                     repo_context,
                     validated_ok,
@@ -400,15 +400,15 @@ class LicenseMetric(BaseMetric):
     ) -> Tuple[bool, float, str]:
         """Validate AI-detected license against our compatibility rules."""
         normalized = ai_license.replace("_", "-").strip().lower()
-        
+
         # Check against incompatible list first
         if normalized in INCOMP_KEYS:
             return False, 0.0, normalized
-        
+
         # Check against compatible map
         if normalized in COMPATIBLE_MAP:
             return True, COMPATIBLE_MAP[normalized], normalized
-        
+
         # Check partials
         if "apache-2" in normalized or "apache 2" in normalized:
             return True, COMPATIBLE_MAP["apache-2.0"], "apache-2.0"
@@ -420,12 +420,12 @@ class LicenseMetric(BaseMetric):
             return True, COMPATIBLE_MAP["bsd-2-clause"], "bsd-2-clause"
         elif "mpl-2" in normalized or "mozilla 2" in normalized:
             return True, COMPATIBLE_MAP["mpl-2.0"], "mpl-2.0"
-        
+
         # If AI says compatible but we can't verify, be conservative
         if ai_compatible:
             logger.warning(f"AI detected compatible license '{ai_license}' not in our map")
             return False, 0.0, f"unverified:{normalized}"
-        
+
         return False, 0.0, normalized
 
     def _store_and_return(

@@ -2,7 +2,6 @@
 
 import json
 import os
-import sys
 import tempfile
 import pytest
 import logging
@@ -155,7 +154,7 @@ class TestSetupLogging:
         """Test setup with file logging enabled."""
         with tempfile.NamedTemporaryFile(delete=False, mode="w", suffix=".log") as f:
             log_path = f.name
-        
+
         try:
             with patch.dict(
                 os.environ, {"LOG_LEVEL": "2", "LOG_FILE": log_path}, clear=True
@@ -183,7 +182,9 @@ class TestSetupLogging:
 
     def test_setup_handles_validation_failure_gracefully(self):
         """Test that setup handles log file validation failure."""
-        with patch.dict(os.environ, {"LOG_LEVEL": "1", "LOG_FILE": "/invalid/path/x.log"}, clear=True):
+        with patch.dict(os.environ,
+                        {"LOG_LEVEL": "1", "LOG_FILE": "/invalid/path/x.log"},
+                        clear=True):
             # Don't mock validate_log_file_env - let it fail naturally
             logging.root.handlers.clear()
             # Should fall back to stderr logging without raising
@@ -259,7 +260,8 @@ class TestReadUrls:
 
     def test_read_csv_format(self):
         """Test reading CSV format with all three URLs."""
-        content = "https://github.com/a,https://huggingface.co/datasets/d,https://huggingface.co/m\n"
+        content = "https://github.com/a,https://huggingface.co/" \
+            "datasets/d,https://huggingface.co/m\n"
         with patch("builtins.open", mock_open(read_data=content)):
             rows = app.read_urls("test.txt")
             assert len(rows) == 1

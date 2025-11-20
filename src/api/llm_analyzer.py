@@ -10,7 +10,6 @@ Provides low-latency, accurate, and consistent AI analysis through:
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import re
 from typing import Any, Dict, Optional, Tuple
@@ -163,7 +162,8 @@ class LLMAnalyzer:
         files_summary = "\n".join(file_paths)
 
         # Note: Double curly braces {{ }} are used to escape them in f-strings
-        system_prompt = """You are a code quality analyzer. Analyze repository information and return ONLY a JSON object.
+        system_prompt = """You are a code quality analyzer.
+Analyze repository information and return ONLY a JSON object.
 
 Evaluate based on:
 - Testing infrastructure (test files, CI/CD configs)
@@ -217,7 +217,8 @@ Files (sample):
         Returns:
             Tuple of (score, details_dict)
         """
-        system_prompt = """You are a software license analyzer. Determine if licenses are compatible with LGPL-2.1-only.
+        system_prompt = """You are a software license analyzer.
+Determine if licenses are compatible with LGPL-2.1-only.
 
 Compatible (score 1.0):
 - MIT, Apache-2.0, BSD (2/3 clause), MPL-2.0, Unlicense, Public Domain
@@ -267,7 +268,8 @@ License file content:
         Returns:
             Tuple of (score, details_dict)
         """
-        system_prompt = """You are a technical documentation analyzer. Evaluate performance claims quality.
+        system_prompt = """You are a technical documentation analyzer.
+Evaluate performance claims quality.
 
 Score based on:
 - Quantitative metrics (accuracy, speed, efficiency numbers)
@@ -316,7 +318,8 @@ Example:
         Returns:
             Tuple of (score, details_dict)
         """
-        system_prompt = """You are a developer onboarding analyzer. Evaluate documentation quality for new users.
+        system_prompt = """You are a developer onboarding analyzer.
+Evaluate documentation quality for new users.
 
 Score based on:
 - Clear installation instructions
