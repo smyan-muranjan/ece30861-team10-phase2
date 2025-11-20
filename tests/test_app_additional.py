@@ -1,12 +1,13 @@
 """Additional comprehensive tests for app.py to increase coverage."""
 
 import json
+import logging
 import os
 import tempfile
-import pytest
-import logging
 from pathlib import Path
-from unittest.mock import patch, MagicMock, mock_open
+from unittest.mock import MagicMock, mock_open, patch
+
+import pytest
 
 import src.app as app
 
@@ -96,7 +97,7 @@ class TestValidateLogFileEnv:
         finally:
             try:
                 os.unlink(log_path)
-            except:
+            except Exception:
                 pass
 
     def test_path_is_not_file_exits(self):
@@ -129,7 +130,7 @@ class TestValidateLogFileEnv:
             try:
                 os.chmod(log_path, 0o644)  # Restore permissions
                 os.unlink(log_path)
-            except:
+            except Exception:
                 pass
 
 
@@ -169,7 +170,7 @@ class TestSetupLogging:
                 logging.root.removeHandler(handler)
             try:
                 os.unlink(log_path)
-            except:
+            except Exception:
                 pass  # Ignore errors on Windows
 
     def test_setup_with_stderr_logging(self):
@@ -229,7 +230,7 @@ class TestEnsurePathSecure:
         finally:
             try:
                 test_path.unlink()
-            except:
+            except Exception:
                 pass
 
     def test_handles_chmod_error_gracefully(self):

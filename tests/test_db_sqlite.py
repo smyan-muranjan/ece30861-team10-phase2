@@ -1,10 +1,11 @@
 """Comprehensive tests for db_sqlite.py module."""
 
 import os
-import pytest
-import tempfile
 import sqlite3
-from unittest.mock import patch, MagicMock
+import tempfile
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 # Import the module to test
 import src.db_sqlite as db_sqlite

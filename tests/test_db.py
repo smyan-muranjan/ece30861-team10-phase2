@@ -1,9 +1,10 @@
 """Comprehensive tests for db.py module."""
 
 import os
-import pytest
-import tempfile
 import sqlite3
+import tempfile
+
+import pytest
 
 # Import the module to test
 import src.db as db

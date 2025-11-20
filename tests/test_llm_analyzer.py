@@ -1,11 +1,13 @@
 """Comprehensive tests for llm_analyzer.py module."""
 
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
+
 from src.api.llm_analyzer import (
     LLMAnalyzer,
-    get_llm_analyzer,
     clear_llm_cache,
+    get_llm_analyzer,
 )
 
 

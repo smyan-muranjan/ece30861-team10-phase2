@@ -378,6 +378,5 @@ def get_llm_analyzer() -> LLMAnalyzer:
 
 def clear_llm_cache() -> None:
     """Clear the LLM response cache."""
-    global _AI_CACHE
     _AI_CACHE.clear()
     logger.info("LLM cache cleared")
