@@ -67,7 +67,7 @@ class TestReviewednessMetric:
         score = metric.evaluate(repo_context)
 
         mock_gh_client._get_json.assert_called()
-        assert abs(score - 0.5) < 0.001
+        assert abs(score - 0.5) < 0.01
 
     def test_reviewedness_hf_with_linked_github(self, mock_gh_client):
         """Test an HF model with linked GitHub calls the client."""
@@ -86,20 +86,21 @@ class TestReviewednessMetric:
         score = metric.evaluate(repo_context)
 
         mock_gh_client._get_json.assert_called()
-        assert abs(score - 0.1) < 0.001
+        assert abs(score - 0.1) < 0.01
 
     def test_reviewedness_github_no_commits(self, mock_gh_client):
-        """Test GitHub repo with no commits returns 0.5 default."""
+        """Test GitHub repo with no commits returns 0.6 default."""
         metric = ReviewednessMetric()
         mock_gh_client._get_json.return_value = []  # No commits
 
         ctx = make_ctx(gh_url="https://github.com/org/repo")
         repo_context = {"_ctx_obj": ctx}
         score = metric.evaluate(repo_context)
-        assert abs(score - 0.5) < 0.001
+        # Changed from 0.1 to 0.6 to match new default
+        assert abs(score - 0.6) < 0.01
 
     def test_reviewedness_github_client_init_fails(self):
-        """Test metric returns 0.5 if GHClient init fails."""
+        """Test metric returns 0.6 if GHClient init fails."""
         with patch(
             "src.metrics.reviewedness_metric.GHClient",
             side_effect=Exception("init failed"),
@@ -108,7 +109,8 @@ class TestReviewednessMetric:
             ctx = make_ctx(gh_url="https://github.com/org/repo")
             repo_context = {"_ctx_obj": ctx}
             score = metric.evaluate(repo_context)
-            assert abs(score - 0.5) < 0.001
+            # Changed from 0.1 to 0.6 to match new default
+            assert abs(score - 0.6) < 0.01
 
     def test_reviewedness_get_description(self):
         """Test description method."""

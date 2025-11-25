@@ -97,7 +97,7 @@ class LLMClient:
                 try:
                     parsed_data = json.loads(content)
                     return LLMResult(
-                        ok=False,
+                        ok=True,  # Fixed: should be True on success
                         raw_text=content,
                         data=parsed_data,
                         error=None,
@@ -105,11 +105,13 @@ class LLMClient:
                     )
                 except Exception:
                     # Content is not valid JSON, but request succeeded
+                    # Try to extract using _clamp_json_object
+                    parsed_data = _clamp_json_object(content)
                     return LLMResult(
-                        ok=False,
+                        ok=True if parsed_data else False,
                         raw_text=content,
-                        data={},
-                        error=None,
+                        data=parsed_data,
+                        error=None if parsed_data else "Failed to parse JSON",
                         latency_ms=latency_ms,
                     )
 

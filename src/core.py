@@ -163,9 +163,12 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
             return model_ctx.gh_url
 
         card_data = getattr(model_ctx, "card_data", {}) or {}
+        logger.info(f"DEBUG: card_data keys: {list(card_data.keys())}")
 
         # Convert entire card_data to string for pattern matching
         card_text = str(card_data)
+        if hasattr(model_ctx, "readme_text") and model_ctx.readme_text:
+            card_text += "\n" + model_ctx.readme_text
 
         # Look for GitHub URLs in the text
         github_pattern = r"https?://github\.com/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)"
@@ -176,7 +179,8 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
             owner, repo = matches[0]
             url = f"https://github.com/{owner}/{repo}"
             # Remove common suffixes
-            url = url.rstrip(".git")
+            if url.endswith(".git"):
+                url = url[:-4]
             logger.info("Found GitHub URL in card text: %s", url)
             return url
 
@@ -206,12 +210,6 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
                 if match:
                     logger.info("Found GitHub URL in tags: %s", match.group(0))
                     return match.group(0)
-
-        # For BERT specifically (known repository)
-        hf_id = getattr(model_ctx, "hf_id", "")
-        if "bert" in hf_id.lower() and "google" in hf_id.lower():
-            logger.info("Using known GitHub repo for Google BERT model")
-            return "https://github.com/google-research/bert"
 
         logger.debug("No GitHub URL found in model card metadata")
         return None

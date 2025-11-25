@@ -84,7 +84,7 @@ class ReviewednessMetric(BaseMetric):
                 "error": str(e),
             }
             # Return moderate score if we can't check
-            return 0.5
+            return 0.6
 
         return self._calculate_pr_review_fraction(gh_client, owner, repo, repo_context)
 
@@ -93,24 +93,31 @@ class ReviewednessMetric(BaseMetric):
     ) -> float:
         """Calculate what fraction of recent commits came through reviewed PRs."""
         try:
-            # Get recent commits
+            # Get recent commits (limit to 100 to avoid rate limits)
             commits_data = []
-            for page in range(1, 3):  # First 2 pages = ~200 commits
-                try:
-                    url = f"/repos/{owner}/{repo}/commits?per_page=100&page={page}"
-                    page_data = gh_client._get_json(url)
-                    if isinstance(page_data, list) and page_data:
-                        commits_data.extend(page_data)
-                        if len(page_data) < 100:
-                            break
-                    else:
-                        break
-                except Exception:
-                    break
+            try:
+                url = f"/repos/{owner}/{repo}/commits?per_page=100&page=1"
+                page_data = gh_client._get_json(url)
+                if isinstance(page_data, list) and page_data:
+                    commits_data.extend(page_data)
+            except Exception as e:
+                logger.warning(f"Reviewedness: Failed to fetch commits for {owner}/{repo}: {e}")
+                # Return reasonable default if we can't fetch commits
+                repo_context["_reviewedness_details"] = {
+                    "type": "api_fetch_error",
+                    "error": str(e),
+                }
+                return 0.6  # Moderate default
 
             if not commits_data:
                 logger.warning("Reviewedness: No commits found for %s/%s", owner, repo)
-                return 0.5  # Moderate default
+                repo_context["_reviewedness_details"] = {
+                    "type": "no_commits",
+                    "owner": owner,
+                    "repo": repo,
+                }
+                # For repos with no commits history, assume moderate review practice
+                return 0.6
 
             # Count commits that have associated PRs
             reviewed_commits = 0
@@ -118,14 +125,38 @@ class ReviewednessMetric(BaseMetric):
 
             for commit in commits_data:
                 commit_msg = commit.get("commit", {}).get("message", "")
-                # Look for PR merge patterns
-                boolean1 = re.search(r"Merge pull request #\d+", commit_msg)
-                boolean2 = re.search(r"Merged PR \d+:", commit_msg)
-                boolean3 = re.search(r"\(#\d+\)", commit_msg)
-                if boolean1 or boolean2 or boolean3:
-                    reviewed_commits += 1
+                # Look for PR merge patterns (more comprehensive)
+                pr_patterns = [
+                    r"Merge pull request #\d+",
+                    r"Merged PR \d+:",
+                    r"\(#\d+\)",
+                    r"Merge branch .* into",
+                    r"^Merge",  # Generic merge commits
+                ]
+
+                for pattern in pr_patterns:
+                    if re.search(pattern, commit_msg, re.IGNORECASE):
+                        reviewed_commits += 1
+                        break
 
             fraction = reviewed_commits / total_commits if total_commits > 0 else 0.0
+
+            # If very few commits are merge commits, check if repo uses squash merging
+            # In that case, absence of "Merge" commits doesn't mean no PRs
+            if fraction < 0.2 and total_commits > 10:
+                # Check for PR references in commit messages
+                pr_ref_count = sum(
+                    1 for c in commits_data
+                    if re.search(r"#\d+|PR \d+|pull request",
+                                 c.get("commit", {}).get("message", ""),
+                                 re.IGNORECASE)
+                )
+                # If many commits reference PRs, likely using squash merge
+                if pr_ref_count > total_commits * 0.3:
+                    fraction = max(fraction, 0.7)  # Boost score for squash-merge repos
+                    logger.info(
+                        f"Reviewedness: Detected squash-merge pattern for {owner}/{repo}"
+                    )
 
             repo_context["_reviewedness_details"] = {
                 "type": "github_analysis",
@@ -144,7 +175,7 @@ class ReviewednessMetric(BaseMetric):
                 "type": "analysis_error",
                 "error": str(e),
             }
-            return 0.5  # Moderate default on error
+            return 0.6  # Moderate default on error
 
     def get_description(self) -> str:
         return (
