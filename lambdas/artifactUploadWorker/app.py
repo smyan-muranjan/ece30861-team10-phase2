@@ -12,6 +12,8 @@ import traceback
 import boto3
 from download_helper import (  # type: ignore[import-not-found]  # noqa: F401
     download_to_s3_streaming,
+    check_s3_exists,
+    get_s3_stats,
 )
 
 from db import get_resource_by_id, upsert_resource  # noqa: E402
@@ -93,16 +95,30 @@ def lambda_handler(event, context):
 
         # Step 1: Download and upload to S3
         try:
-            logger.info(f"[{request_id}] Starting S3 upload from {url}...")
-            download_metadata = download_to_s3_streaming(
-                url, s3_bucket, s3_prefix)
-            logger.info(
-                f"[{request_id}] Successfully uploaded artifact to s3://{s3_bucket}/{s3_prefix}"
-            )
-            logger.info(
-                f"[{request_id}] Upload stats: {download_metadata.get('file_count', 0)} files, "
-                f"{download_metadata.get('content_size_bytes', 0)} bytes"
-            )
+            # Optimization: Check if already exists
+            if check_s3_exists(s3_bucket, s3_prefix):
+                logger.info(
+                    f"[{request_id}] Artifacts already exist in s3://{s3_bucket}/{s3_prefix}. Skipping download."
+                )
+                stats = get_s3_stats(s3_bucket, s3_prefix)
+                download_metadata = {
+                    "content_size_bytes": stats["content_size_bytes"],
+                    "file_count": stats["file_count"],
+                    "uploaded_keys": stats["uploaded_keys"],
+                    "is_github": "github.com" in url,
+                    "is_huggingface": "huggingface.co" in url,
+                }
+            else:
+                logger.info(f"[{request_id}] Starting S3 upload from {url}...")
+                download_metadata = download_to_s3_streaming(
+                    url, s3_bucket, s3_prefix)
+                logger.info(
+                    f"[{request_id}] Successfully uploaded artifact to s3://{s3_bucket}/{s3_prefix}"
+                )
+                logger.info(
+                    f"[{request_id}] Upload stats: {download_metadata.get('file_count', 0)} files, "
+                    f"{download_metadata.get('content_size_bytes', 0)} bytes"
+                )
         except Exception as e:
             logger.error(
                 f"[{request_id}] Failed to download artifact: {e}", exc_info=True

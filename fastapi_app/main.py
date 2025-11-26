@@ -15,11 +15,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 if TYPE_CHECKING:
-    from fastapi_app.api import artifacts, authentication, health, tracks
+    from fastapi_app.api import artifacts, authentication, health, tracks, reset
     from fastapi_app.database import init_db
 else:
     try:
-        from fastapi_app.api import artifacts, authentication, health, tracks
+        from fastapi_app.api import artifacts, authentication, health, tracks, reset
         from fastapi_app.database import init_db
     except ImportError:
         try:
@@ -34,11 +34,11 @@ else:
             if str(parent_dir) not in sys.path:
                 sys.path.insert(0, str(parent_dir))
             try:
-                from fastapi_app.api import artifacts, authentication, health, tracks
+                from fastapi_app.api import artifacts, authentication, health, tracks, reset
                 from fastapi_app.database import init_db
             except ImportError:
                 # Last resort: direct imports from current directory
-                from api import artifacts, authentication, health, tracks
+                from api import artifacts, authentication, health, tracks, reset
                 from database import init_db
 
 # Load environment variables from .env file
@@ -83,6 +83,7 @@ app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
 app.include_router(tracks.router, tags=["Tracks"])
+app.include_router(reset.router, tags=["Reset"])
 
 
 # Initialize database on startup

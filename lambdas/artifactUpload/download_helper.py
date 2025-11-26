@@ -126,3 +126,44 @@ def download_to_s3_streaming(
     except Exception as e:
         logger.error(f"Streaming download failed: {e}", exc_info=True)
         raise Exception(f"Failed to stream files to S3: {str(e)}")
+
+
+def check_s3_exists(bucket: str, prefix: str) -> bool:
+    """Check if artifacts already exist in S3."""
+    try:
+        s3 = boto3.client("s3")
+        response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=1)
+        return "Contents" in response
+    except Exception as e:
+        logger.warning(f"Failed to check S3 existence: {e}")
+        return False
+
+
+def get_s3_stats(bucket: str, prefix: str) -> Dict[str, Any]:
+    """Get stats for existing S3 artifacts."""
+    try:
+        s3 = boto3.client("s3")
+        paginator = s3.get_paginator("list_objects_v2")
+        total_size = 0
+        file_count = 0
+        uploaded_keys = []
+
+        for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+            if "Contents" in page:
+                for obj in page["Contents"]:
+                    total_size += obj["Size"]
+                    file_count += 1
+                    uploaded_keys.append(obj["Key"])
+
+        return {
+            "content_size_bytes": total_size,
+            "file_count": file_count,
+            "uploaded_keys": uploaded_keys,
+        }
+    except Exception as e:
+        logger.error(f"Failed to get S3 stats: {e}")
+        return {
+            "content_size_bytes": 0,
+            "file_count": 0,
+            "uploaded_keys": [],
+        }

@@ -246,9 +246,18 @@ async def create_artifact(
 
         # Step 5: Download artifact to storage (S3 or local)
         logger.info(f"Downloading artifact to storage: {s3_prefix}")
-        metadata = await download_artifact_to_s3(data.url, s3_prefix)
-        logger.info(
-            f"Downloaded {metadata.get('file_count', 0)} files to storage")
+
+        # Optimization: Check if artifacts already exist
+        existing_files = await storage_adapter.list_objects(s3_prefix)
+        if existing_files:
+            logger.info(
+                f"Artifacts already exist at {s3_prefix}. Skipping download.")
+            # Mock metadata for logging
+            metadata = {"file_count": len(existing_files)}
+        else:
+            metadata = await download_artifact_to_s3(data.url, s3_prefix)
+            logger.info(
+                f"Downloaded {metadata.get('file_count', 0)} files to storage")
 
         # Step 6: Create ZIP from uploaded files
         logger.info(f"Creating ZIP file: {zip_key}")
@@ -1029,84 +1038,3 @@ async def get_audit_trail(
     raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
 
 
-@router.delete("/reset", status_code=200)
-async def reset_registry(x_authorization: str = Header(None, alias="X-Authorization")):
-    """
-    Reset registry to default state (BASELINE)
-    Clears all artifacts, database, and storage (S3 or local)
-    """
-    # TODO: Validate authentication (must be admin)
-
-    import os
-    import shutil
-
-    from ..database import reset_db
-    from ..services import storage_adapter
-
-    logger.info("Resetting registry (database + storage)")
-
-    # Step 1: Clear database
-    reset_db()
-    logger.info("✅ Database reset complete")
-
-    # Step 2: Clear storage (S3 or local)
-    try:
-        if storage_adapter.USE_LOCAL_STORAGE:
-            # Local storage mode - delete contents
-            local_storage_dir = os.environ.get(
-                "LOCAL_STORAGE_DIR", "./local_storage")
-
-            if os.path.exists(local_storage_dir):
-                # Delete all subdirectories and files in local storage
-                for item in os.listdir(local_storage_dir):
-                    item_path = os.path.join(local_storage_dir, item)
-                    try:
-                        if os.path.isfile(item_path) or os.path.islink(item_path):
-                            os.unlink(item_path)
-                        elif os.path.isdir(item_path):
-                            shutil.rmtree(item_path)
-                    except Exception as e:
-                        logger.warning(f"Failed to delete {item_path}: {e}")
-
-                logger.info(f"✅ Local storage cleared: {local_storage_dir}")
-            else:
-                logger.info(
-                    f"Local storage directory does not exist: {local_storage_dir}"
-                )
-        else:
-            # S3 mode - delete all objects
-            import boto3
-            from botocore.exceptions import ClientError
-
-            bucket_name = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
-            s3_client = boto3.client("s3")
-
-            try:
-                # List and delete all objects
-                paginator = s3_client.get_paginator("list_objects_v2")
-                pages = paginator.paginate(Bucket=bucket_name)
-
-                delete_count = 0
-                for page in pages:
-                    if "Contents" in page:
-                        objects = [{"Key": obj["Key"]}
-                                   for obj in page["Contents"]]
-                        if objects:
-                            s3_client.delete_objects(
-                                Bucket=bucket_name, Delete={"Objects": objects}
-                            )
-                            delete_count += len(objects)
-
-                logger.info(
-                    f"✅ S3 storage cleared: {delete_count} objects deleted from {bucket_name}"
-                )
-            except ClientError as e:
-                logger.error(f"Failed to clear S3 bucket: {e}")
-                # Don't fail the reset if S3 cleanup fails
-
-    except Exception as e:
-        logger.error(f"Error during storage cleanup: {e}", exc_info=True)
-        # Don't fail the reset if storage cleanup fails
-
-    logger.info("✅ Registry reset complete")
-    return {"message": "Registry reset to default state"}

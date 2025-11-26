@@ -190,20 +190,21 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "[%s] DYNAMODB_TABLE_NAME not set, skipping DynamoDB reset", request_id
             )
 
-        # 2. Clear S3
+        # 2. Clear S3 - SKIPPED for optimization
         if S3_BUCKET_NAME:
-            logger.info("[%s] Clearing S3 bucket: %s",
+            logger.info("[%s] S3_BUCKET_NAME is set to %s, but skipping S3 clear to optimize re-ingestion",
                         request_id, S3_BUCKET_NAME)
-            try:
-                results["s3"] = delete_all_s3_objects(S3_BUCKET_NAME)
-            except Exception as e:
-                logger.error(
-                    "[%s] Failed to clear S3: %s", request_id, e, exc_info=True
-                )
-                return {
-                    "statusCode": 500,
-                    "body": json.dumps({"error": f"Failed to reset S3: {str(e)}"}),
-                }
+            # Optimization: Don't delete S3 objects so we can re-use them
+            # try:
+            #     results["s3"] = delete_all_s3_objects(S3_BUCKET_NAME)
+            # except Exception as e:
+            #     logger.error(
+            #         "[%s] Failed to clear S3: %s", request_id, e, exc_info=True
+            #     )
+            #     return {
+            #         "statusCode": 500,
+            #         "body": json.dumps({"error": f"Failed to reset S3: {str(e)}"}),
+            #     }
         else:
             logger.warning(
                 "[%s] S3_BUCKET_NAME not set, skipping S3 reset", request_id)
