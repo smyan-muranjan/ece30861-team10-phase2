@@ -46,6 +46,11 @@ curl -w "\n" -X POST http://localhost:8000/artifact/model \
   -H "Content-Type: application/json" \
   -d '{"url": "https://huggingface.co/vikhyatk/moondream2"}'
 
+# Upload Test Case Dataset 4
+curl -w "\n" -X POST http://localhost:8000/artifact/dataset \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://github.com/zalandoresearch/fashion-mnist"}'
+
 # Upload dataset
 curl -w "\n" -X POST http://localhost:8000/artifact/dataset \
   -H "Content-Type: application/json" \

@@ -169,7 +169,9 @@ async def create_artifact(
         logger.info(
             f"Creating artifact type={artifact_type.value}, url={data.url}")
 
-        category, name, version, ctx = await get_artifact_metadata(data.url)
+        category, name, version, ctx = await get_artifact_metadata(
+            data.url, expected_category=artifact_type.value
+        )
 
         # Validate artifact type matches detected category
         if artifact_type.value.upper() != category.upper():

@@ -70,7 +70,7 @@ class UrlRouter:
         """Return only the UrlType (delegates to parse)."""
         return self.parse(url).type
 
-    def parse(self, url: str) -> ParsedUrl:
+    def parse(self, url: str, expected_type: Optional[UrlType] = None) -> ParsedUrl:
         """Classify and extract identifiers, normalized to lowercase."""
         clean = self.strip_query(url)
         low = clean.lower()
@@ -97,9 +97,15 @@ class UrlRouter:
         if m:
             owner = m.group("owner").lower()
             repo = m.group("repo").lower()
+            
+            # Default to CODE, but allow DATASET if expected
+            url_type = UrlType.CODE
+            if expected_type == UrlType.DATASET:
+                url_type = UrlType.DATASET
+                
             return ParsedUrl(
                 raw=url,
-                type=UrlType.CODE,
+                type=url_type,
                 gh_owner_repo=(owner, repo),
             )
 

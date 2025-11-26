@@ -5,7 +5,7 @@ Integrates with existing Phase 1 rating code from src/
 import logging
 import os
 import sys
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
 
@@ -71,18 +71,21 @@ async def rate_artifact(
         raise
 
 
-async def get_artifact_metadata(url: str) -> Tuple[str, str, str, Any]:
+async def get_artifact_metadata(
+    url: str, expected_category: Optional[str] = None
+) -> Tuple[str, str, str, Any]:
     """
     Extract metadata from artifact URL without full rating
 
     Args:
         url: Artifact URL
+        expected_category: Optional expected category (MODEL, DATASET, CODE)
 
     Returns:
         Tuple of (category, name, version, context_object)
     """
     try:
-        category, ctx = build_context_for_url(url)
+        category, ctx = build_context_for_url(url, expected_category)
 
         # Extract name and version
         # For HuggingFace URLs, hf_id is like "google-bert/bert-base-uncased"
