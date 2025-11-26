@@ -142,8 +142,14 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
 
     logger.info(f"Downloading HuggingFace model {url} to local storage")
 
-    # Extract model ID from URL
-    model_id = url.split("huggingface.co/")[-1].rstrip("/")
+    # Extract model/dataset ID from URL (strip leading 'datasets/' when present)
+    raw_id = url.split("huggingface.co/")[-1].rstrip("/")
+    # If the URL contains the 'datasets/' prefix, pass repo_type='dataset'
+    repo_type = None
+    repo_id = raw_id
+    if raw_id.startswith("datasets/"):
+        repo_type = "dataset"
+        repo_id = raw_id[len("datasets/") :]
 
     try:
         from huggingface_hub import snapshot_download
@@ -154,12 +160,22 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
 
         # Download with parallel workers directly to target location
         download_start = time.time()
-        snapshot_download(
-            repo_id=model_id,
-            local_dir=storage_path,  # Download directly to final location (avoids copy step)
-            max_workers=MAX_WORKERS,  # Use parallel downloads (8 workers)
-            local_dir_use_symlinks=False,  # Don't use symlinks, use actual files
-        )
+        # Provide repo_type when downloading datasets to avoid passing 'datasets/...' as repo_id
+        if repo_type == "dataset":
+            snapshot_download(
+                repo_id=repo_id,
+                repo_type="dataset",
+                local_dir=storage_path,
+                max_workers=MAX_WORKERS,
+                local_dir_use_symlinks=False,
+            )
+        else:
+            snapshot_download(
+                repo_id=repo_id,
+                local_dir=storage_path,  # Download directly to final location (avoids copy step)
+                max_workers=MAX_WORKERS,  # Use parallel downloads (8 workers)
+                local_dir_use_symlinks=False,  # Don't use symlinks, use actual files
+            )
         download_time = time.time() - download_start
 
         # Count files and calculate size

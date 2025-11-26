@@ -49,10 +49,29 @@ def download_to_s3_streaming(
 
     try:
         if is_huggingface:
-            # Extract repo_id from URL
-            repo_id = "/".join(urlparse(url).path.strip("/").split("/")[-2:])
-            logger.info(
-                f"Streaming HuggingFace repo {repo_id} directly to S3...")
+            # Extract repo_id from URL robustly.
+            # Handle both model URLs like:
+            #   /google-bert/bert-base-uncased  -> repo_id: 'google-bert/bert-base-uncased' or 'bert-base-uncased'
+            # and dataset URLs like:
+            #   /datasets/fka/awesome-chatgpt-prompts -> repo_id: 'fka/awesome-chatgpt-prompts'
+            #   /datasets/squad -> repo_id: 'squad'
+            path_parts = urlparse(url).path.strip("/").split("/")
+            repo_id = ""
+            if path_parts and path_parts[0].lower() == "datasets":
+                # datasets/<maybe_namespace>/<name>
+                remaining = path_parts[1:]
+                if len(remaining) >= 2:
+                    repo_id = "/".join(remaining[:2])
+                elif len(remaining) == 1:
+                    repo_id = remaining[0]
+                else:
+                    repo_id = ""
+            else:
+                # For models or other HF repos, take the last two path segments
+                tail = path_parts[-2:] if len(path_parts) >= 2 else path_parts
+                repo_id = "/".join(tail)
+
+            logger.info("Streaming HuggingFace repo %s directly to S3...", repo_id)
 
             result = download_huggingface_to_s3_streaming(
                 repo_id=repo_id, s3_bucket=s3_bucket, s3_prefix=s3_prefix

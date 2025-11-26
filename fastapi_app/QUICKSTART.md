@@ -36,6 +36,11 @@ curl -X POST http://localhost:8000/artifact/model \
   -H "Content-Type: application/json" \
   -d '{"url": "https://huggingface.co/google-bert/bert-base-uncased"}'
 
+# Upload dataset
+curl -X POST http://localhost:8000/artifact/dataset \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://huggingface.co/datasets/fka/awesome-chatgpt-prompts"}'
+
 curl -X POST http://localhost:8000/artifact/model \
   -H "Content-Type: application/json" \
   -d '{"url": "https://huggingface.co/openai/whisper-tiny"}'

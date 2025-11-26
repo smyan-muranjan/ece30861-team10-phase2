@@ -199,9 +199,9 @@ async def create_artifact(
 
         zip_key = f"downloads/artifact-{artifact_id}.zip"
 
-        # Step 4: For MODEL/CODE - rate BEFORE uploading
-        if category.upper() != "DATASET":
-            logger.info(f"{category} artifact - rating before upload")
+        # Step 4: Only rate MODELS before uploading (skip rating for DATASET and CODE)
+        if category.upper() == "MODEL":
+            logger.info("MODEL artifact - rating before upload")
 
             try:
                 # Pass the context to avoid rebuilding it
@@ -242,7 +242,7 @@ async def create_artifact(
                 f"Rating passed (net_score={net_score:.3f}), proceeding with upload"
             )
         else:
-            logger.info("DATASET artifact - skipping rating")
+            logger.info("Non-model artifact - skipping rating")
 
         # Step 5: Download artifact to storage (S3 or local)
         logger.info(f"Downloading artifact to storage: {s3_prefix}")
