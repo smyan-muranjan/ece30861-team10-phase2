@@ -251,6 +251,8 @@ def download_github_to_s3_streaming(
             parsed_url = urlparse(url)
             path_parts = parsed_url.path.strip("/").split("/")
             owner, repo = path_parts[0], path_parts[1]
+            if repo.endswith(".git"):
+                repo = repo[:-4]
             repo_git_url = f"https://github.com/{owner}/{repo}.git"
             repo_path = os.path.join(tmpdir, repo)
 
