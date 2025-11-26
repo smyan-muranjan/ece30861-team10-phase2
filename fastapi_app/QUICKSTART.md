@@ -51,6 +51,11 @@ curl -w "\n" -X POST http://localhost:8000/artifact/dataset \
   -H "Content-Type: application/json" \
   -d '{"url": "https://github.com/zalandoresearch/fashion-mnist"}'
 
+# Upload Test Case Dataset 3
+curl -w "\n" -X POST http://localhost:8000/artifact/dataset \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://www.kaggle.com/datasets/hliang001/flickr2k"}'
+
 # Upload dataset
 curl -w "\n" -X POST http://localhost:8000/artifact/dataset \
   -H "Content-Type: application/json" \

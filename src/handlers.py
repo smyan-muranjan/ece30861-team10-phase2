@@ -265,6 +265,27 @@ class CodeUrlHandler(UrlHandler):
             return ctx
 
 
+# ---------------- KAGGLE ----------------
+
+
+class KaggleUrlHandler(UrlHandler):
+    def __init__(self, url: Optional[str] = None):
+        super().__init__(url)
+
+    def fetchMetaData(self) -> RepoContext:
+        if not self.url:
+            raise ValueError("URL is required")
+
+        parsed = UrlRouter().parse(self.url)
+        if parsed.type is not UrlType.DATASET or not parsed.kaggle_id:
+            raise ValueError("Not a Kaggle dataset URL")
+
+        # For now, we just return a basic context with the ID
+        # In the future, we could use kaggle API to fetch metadata
+        ctx = RepoContext(url=self.url, host="Kaggle")
+        ctx.kaggle_id = parsed.kaggle_id
+        
+        return ctx
 # ---------------- Dataset discovery helpers ----------------
 
 _DATASET_RE = re.compile(
@@ -336,3 +357,7 @@ def build_dataset_context(url: str) -> RepoContext:
 
 def build_code_context(url: str) -> RepoContext:
     return CodeUrlHandler(url).fetchMetaData()
+
+
+def build_kaggle_context(url: str) -> RepoContext:
+    return KaggleUrlHandler(url).fetchMetaData()

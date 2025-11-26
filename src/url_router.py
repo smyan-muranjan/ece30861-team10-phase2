@@ -33,6 +33,7 @@ class ParsedUrl:
     type: UrlType
     hf_id: Optional[str] = None
     gh_owner_repo: Optional[Tuple[str, str]] = None
+    kaggle_id: Optional[str] = None
 
 
 class UrlRouter:
@@ -60,6 +61,11 @@ class UrlRouter:
         re.IGNORECASE,
     )
 
+    _KAGGLE_DATASET_RE = re.compile(
+        r"^https?://(?:www\.)?kaggle\.com/datasets/(?P<owner>[^/\s]+)/(?P<dataset>[^/\s]+)",
+        re.IGNORECASE,
+    )
+
     @staticmethod
     def strip_query(url: str) -> str:
         """Remove query string and fragment from a URL."""
@@ -82,6 +88,16 @@ class UrlRouter:
                 raw=url,
                 type=UrlType.DATASET,
                 hf_id=id_part,
+            )
+
+        m = self._KAGGLE_DATASET_RE.match(clean)
+        if m:
+            owner = m.group("owner").lower()
+            dataset = m.group("dataset").lower()
+            return ParsedUrl(
+                raw=url,
+                type=UrlType.DATASET,
+                kaggle_id=f"{owner}/{dataset}",
             )
 
         m = self._HF_MODEL_RE.match(clean)

@@ -14,6 +14,7 @@ from s3_streaming import (  # type: ignore[import-not-found]
     S3StreamUploader,
     download_github_to_s3_streaming,
     download_huggingface_to_s3_streaming,
+    download_kaggle_to_s3_streaming,
 )
 
 # Add path for s3_streaming imports
@@ -44,6 +45,7 @@ def download_to_s3_streaming(
     parsed_url = urlparse(url)
     is_github = "github.com" in parsed_url.netloc
     is_huggingface = "huggingface.co" in parsed_url.netloc
+    is_kaggle = "kaggle.com" in parsed_url.netloc
 
     artifact_name = url.split("/")[-1].replace(".git", "")
 
@@ -94,6 +96,25 @@ def download_to_s3_streaming(
             uploaded_keys = result["uploaded_keys"]
             content_size = result["total_size_bytes"]
 
+        elif is_kaggle:
+            logger.info("Streaming Kaggle dataset directly to S3...")
+            
+            # Extract kaggle ID from URL
+            # https://www.kaggle.com/datasets/owner/dataset
+            path_parts = parsed_url.path.strip("/").split("/")
+            if len(path_parts) >= 3 and path_parts[0] == "datasets":
+                kaggle_id = f"{path_parts[1]}/{path_parts[2]}"
+            else:
+                # Fallback or error
+                raise ValueError(f"Invalid Kaggle dataset URL: {url}")
+
+            result = download_kaggle_to_s3_streaming(
+                kaggle_id=kaggle_id, s3_bucket=s3_bucket, s3_prefix=s3_prefix
+            )
+
+            uploaded_keys = result["uploaded_keys"]
+            content_size = result["total_size_bytes"]
+
         else:
             # Direct URL download
             logger.info("Streaming direct URL to S3...")
@@ -119,6 +140,7 @@ def download_to_s3_streaming(
             "s3_prefix": s3_prefix,
             "is_github": is_github,
             "is_huggingface": is_huggingface,
+            "is_kaggle": is_kaggle,
             "file_count": len(uploaded_keys),
             "uploaded_keys": uploaded_keys,
         }
