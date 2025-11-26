@@ -108,7 +108,7 @@ class S3StreamUploader:
 
 
 def download_huggingface_to_s3_streaming(
-    repo_id: str, s3_bucket: str, s3_prefix: str
+    repo_id: str, s3_bucket: str, s3_prefix: str, repo_type: str = "model"
 ) -> Dict[str, Any]:
     """
     Download HuggingFace repo files directly to S3 with minimal memory usage.
@@ -140,9 +140,9 @@ def download_huggingface_to_s3_streaming(
     uploader = S3StreamUploader(s3_bucket)
 
     try:
-        # Step 1: List all files
+        # Step 1: List all files (use repo_type to handle datasets vs models)
         list_start = time.time()
-        files = list_repo_files(repo_id=repo_id)
+        files = list_repo_files(repo_id=repo_id, repo_type=repo_type)
         list_time = time.time() - list_start
         logger.info(
             f"Found {len(files)} files in {repo_id} ({list_time:.2f}s)")
@@ -151,7 +151,11 @@ def download_huggingface_to_s3_streaming(
         def download_file(file_path: str) -> tuple[str, int]:
             """Download a single file - used for parallel execution"""
             try:
-                file_url = hf_hub_url(repo_id=repo_id, filename=file_path)
+                # Use repo_type when constructing file URLs so dataset files
+                # are fetched from the datasets endpoints instead of models.
+                file_url = hf_hub_url(
+                    repo_id=repo_id, filename=file_path, repo_type=repo_type
+                )
                 s3_key = f"{s3_prefix}/{file_path}"
 
                 # Stream directly to S3

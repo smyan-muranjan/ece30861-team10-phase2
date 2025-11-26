@@ -73,8 +73,12 @@ def download_to_s3_streaming(
 
             logger.info("Streaming HuggingFace repo %s directly to S3...", repo_id)
 
+            # If the original URL was a datasets URL, tell the downloader
+            # to use the dataset repo_type so the HF API uses the datasets endpoints.
+            repo_type = "dataset" if path_parts and path_parts[0].lower() == "datasets" else "model"
+
             result = download_huggingface_to_s3_streaming(
-                repo_id=repo_id, s3_bucket=s3_bucket, s3_prefix=s3_prefix
+                repo_id=repo_id, s3_bucket=s3_bucket, s3_prefix=s3_prefix, repo_type=repo_type
             )
 
             uploaded_keys = result["uploaded_keys"]
