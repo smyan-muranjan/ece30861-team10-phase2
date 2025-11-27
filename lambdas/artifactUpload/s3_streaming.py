@@ -350,7 +350,7 @@ def download_kaggle_to_s3_streaming(
             potential_kaggle = os.path.join(python_dir, "kaggle")
             if os.path.exists(potential_kaggle):
                 kaggle_exe = potential_kaggle
-            
+
             with subprocess.Popen(
                 [
                     kaggle_exe,
@@ -368,9 +368,14 @@ def download_kaggle_to_s3_streaming(
                 bufsize=1,
                 universal_newlines=True,
             ) as process:
-                for line in process.stdout:
-                    logger.info(f"[Kaggle] {line.strip()}")
-                
+                # `process.stdout` is typed as `Optional[IO[str]]` by subprocess.
+                # Guard against `None` to satisfy static type checkers.
+                if process.stdout is not None:
+                    for line in process.stdout:
+                        logger.info(f"[Kaggle] {line.strip()}")
+                else:
+                    logger.warning("Kaggle subprocess started with no stdout to read")
+
                 if process.wait() != 0:
                     raise Exception(f"Kaggle download failed with return code {process.returncode}")
 
@@ -406,7 +411,6 @@ def download_kaggle_to_s3_streaming(
                 "total_size_bytes": total_size,
                 "file_count": len(uploaded_keys),
             }
-
 
         except Exception as ex:
             logger.error(f"Kaggle streaming download failed: {ex}")
