@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
 
 if TYPE_CHECKING:
     from . import db
-    from .handlers import build_code_context, build_dataset_context, build_model_context
+    from .handlers import (
+        build_code_context,
+        build_dataset_context,
+        build_kaggle_context,
+        build_model_context,
+    )
     from .metric_eval import MetricEval, init_metrics, init_weights
     from .repo_context import RepoContext
     from .url_router import UrlRouter, UrlType
@@ -26,6 +31,7 @@ else:
         from .handlers import (  # type: ignore[no-redef]
             build_code_context,
             build_dataset_context,
+            build_kaggle_context,
             build_model_context,
         )
         from .metric_eval import (  # type: ignore[no-redef]
@@ -40,6 +46,7 @@ else:
         from handlers import (  # type: ignore[no-redef,import-not-found]
             build_code_context,
             build_dataset_context,
+            build_kaggle_context,
             build_model_context,
         )
         from metric_eval import (  # type: ignore[no-redef,import-not-found]
@@ -219,11 +226,22 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
         return None
 
 
-def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
+def build_context_for_url(
+    url: str, expected_category: Optional[str] = None
+) -> Tuple["Category", "RepoContext"]:
     """Build RepoContext based on URL type."""
     _prune_closed_logging_handlers()
     logger.info("Building context for URL: %s", url)
-    parsed = UrlRouter().parse(url)
+
+    # Convert expected_category string to UrlType if provided
+    expected_type = None
+    if expected_category:
+        try:
+            expected_type = UrlType[expected_category.upper()]
+        except KeyError:
+            logger.warning("Invalid expected category: %s", expected_category)
+
+    parsed = UrlRouter().parse(url, expected_type=expected_type)
 
     try:
         if parsed.type is UrlType.MODEL:
@@ -260,6 +278,16 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
 
         if parsed.type is UrlType.DATASET:
             logger.debug("URL classified as DATASET: %s", url)
+            # If it's a GitHub URL (has gh_owner_repo), use code context builder
+            if parsed.gh_owner_repo:
+                logger.info("Using code context for GitHub dataset: %s", url)
+                return "DATASET", build_code_context(url)
+
+            # If it's a Kaggle URL, use kaggle context builder
+            if parsed.kaggle_id:
+                logger.info("Using kaggle context for Kaggle dataset: %s", url)
+                return "DATASET", build_kaggle_context(url)
+
             return "DATASET", build_dataset_context(url)
 
         if parsed.type is UrlType.CODE:

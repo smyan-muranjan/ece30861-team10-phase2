@@ -149,7 +149,7 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
     repo_id = raw_id
     if raw_id.startswith("datasets/"):
         repo_type = "dataset"
-        repo_id = raw_id[len("datasets/") :]
+        repo_id = raw_id[len("datasets/"):]
 
     try:
         from huggingface_hub import snapshot_download
@@ -206,6 +206,94 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
         raise
 
 
+def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
+    """
+    Download a Kaggle dataset to local storage
+
+    Args:
+        url: Kaggle URL (e.g., https://www.kaggle.com/datasets/owner/dataset)
+        storage_prefix: Local storage prefix
+
+    Returns:
+        Dictionary with download metadata
+    """
+    start_time = time.time()
+    logger.info(f"Downloading Kaggle dataset {url} to local storage")
+
+    # Extract kaggle ID from URL
+    # https://www.kaggle.com/datasets/owner/dataset
+    try:
+        from urllib.parse import urlparse
+        parsed_url = urlparse(url)
+        path_parts = parsed_url.path.strip("/").split("/")
+        if len(path_parts) >= 3 and path_parts[0] == "datasets":
+            kaggle_id = f"{path_parts[1]}/{path_parts[2]}"
+        else:
+            raise ValueError(f"Invalid Kaggle dataset URL: {url}")
+    except Exception as e:
+        logger.error(f"Failed to parse Kaggle URL: {e}")
+        raise ValueError(f"Invalid Kaggle dataset URL: {url}")
+
+    try:
+        import subprocess
+
+        storage_path = os.path.join(LOCAL_STORAGE_DIR, storage_prefix)
+        Path(storage_path).mkdir(parents=True, exist_ok=True)
+
+        logger.info(f"Downloading Kaggle dataset {kaggle_id} to {storage_path}")
+
+        # Download using kaggle CLI
+        # Requires kaggle.json or environment variables to be set
+        subprocess.run(
+            [
+                "kaggle",
+                "datasets",
+                "download",
+                "-d",
+                kaggle_id,
+                "--unzip",
+                "-p",
+                storage_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=True,
+        )
+
+        download_time = time.time() - start_time
+
+        # Count files and calculate size
+        file_count = 0
+        total_size = 0
+        for root, _, files in os.walk(storage_path):
+            file_count += len(files)
+            for file in files:
+                total_size += os.path.getsize(os.path.join(root, file))
+
+        total_time = time.time() - start_time
+
+        logger.info(
+            f"Downloaded {file_count} files ({total_size / 1024 / 1024:.1f} MB) "
+            f"to {storage_path} - download: {download_time:.2f}s, total: {total_time:.2f}s"
+        )
+
+        return {
+            "file_count": file_count,
+            "content_size_bytes": total_size,
+            "storage_path": storage_path,
+            "download_time_seconds": download_time,
+            "total_time_seconds": total_time,
+        }
+
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Kaggle download failed: {e.stderr}")
+        raise Exception(f"Kaggle download failed: {e.stderr}")
+    except Exception as e:
+        logger.error(f"Failed to download Kaggle dataset: {e}", exc_info=True)
+        raise
+
+
 def download_artifact_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     """
     Download artifact from GitHub or HuggingFace to local storage
@@ -221,5 +309,7 @@ def download_artifact_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
         return download_github_repo_local(url, storage_prefix)
     elif "huggingface.co" in url:
         return download_huggingface_model_local(url, storage_prefix)
+    elif "kaggle.com" in url:
+        return download_kaggle_to_local(url, storage_prefix)
     else:
-        raise ValueError(f"Unsupported URL: {url}. Must be GitHub or HuggingFace.")
+        raise ValueError(f"Unsupported URL: {url}. Must be GitHub, HuggingFace, or Kaggle.")

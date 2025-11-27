@@ -67,9 +67,6 @@ class ArtifactMetadata(BaseModel):
     name: str
     id: int
     type: ArtifactType
-    version: Optional[str] = Field(
-        None, exclude=True
-    )  # Internal use only, never exposed in API
 
 
 class Artifact(BaseModel):

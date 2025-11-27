@@ -2,6 +2,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, Optional
@@ -251,6 +252,8 @@ def download_github_to_s3_streaming(
             parsed_url = urlparse(url)
             path_parts = parsed_url.path.strip("/").split("/")
             owner, repo = path_parts[0], path_parts[1]
+            if repo.endswith(".git"):
+                repo = repo[:-4]
             repo_git_url = f"https://github.com/{owner}/{repo}.git"
             repo_path = os.path.join(tmpdir, repo)
 
@@ -311,5 +314,104 @@ def download_github_to_s3_streaming(
             }
 
         except Exception as ex:
-            logger.error(f"GitHub streaming download failed: {ex}")
             raise Exception(f"GitHub streaming download failed: {ex}")
+
+
+def download_kaggle_to_s3_streaming(
+    kaggle_id: str, s3_bucket: str, s3_prefix: str
+) -> Dict[str, Any]:
+    """
+    Download Kaggle dataset files directly to S3.
+    Uses 'kaggle datasets download' and streams files.
+
+    Args:
+        kaggle_id: Kaggle dataset ID (e.g., 'owner/dataset')
+        s3_bucket: S3 bucket name
+        s3_prefix: S3 prefix for uploaded files
+
+    Returns:
+        Dict with download metadata
+    """
+    uploader = S3StreamUploader(s3_bucket)
+    uploaded_keys = []
+    total_size = 0
+
+    # Use a minimal temp directory
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
+        try:
+            logger.info(f"Downloading Kaggle dataset {kaggle_id}...")
+
+            # Download using kaggle CLI
+            # Requires kaggle.json or environment variables to be set
+
+            # Find kaggle executable in the same directory as python
+            kaggle_exe = "kaggle"
+            python_dir = os.path.dirname(sys.executable)
+            potential_kaggle = os.path.join(python_dir, "kaggle")
+            if os.path.exists(potential_kaggle):
+                kaggle_exe = potential_kaggle
+
+            with subprocess.Popen(
+                [
+                    kaggle_exe,
+                    "datasets",
+                    "download",
+                    "-d",
+                    kaggle_id,
+                    "--unzip",
+                    "-p",
+                    tmpdir,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                universal_newlines=True,
+            ) as process:
+                # `process.stdout` is typed as `Optional[IO[str]]` by subprocess.
+                # Guard against `None` to satisfy static type checkers.
+                if process.stdout is not None:
+                    for line in process.stdout:
+                        logger.info(f"[Kaggle] {line.strip()}")
+                else:
+                    logger.warning("Kaggle subprocess started with no stdout to read")
+
+                if process.wait() != 0:
+                    raise Exception(f"Kaggle download failed with return code {process.returncode}")
+
+            # Stream each file to S3 immediately
+            for root, dirs, files in os.walk(tmpdir):
+                for filename in files:
+                    file_path = os.path.join(root, filename)
+                    arcname = os.path.relpath(file_path, tmpdir)
+                    s3_key = f"{s3_prefix}/{arcname}"
+
+                    try:
+                        file_size = os.path.getsize(file_path)
+
+                        with open(file_path, "rb") as f:
+                            uploader.stream_file_to_s3(f, s3_key, file_size)
+
+                        uploaded_keys.append(s3_key)
+                        total_size += file_size
+
+                        # Delete the file immediately after upload to save space
+                        os.remove(file_path)
+                        logger.info(
+                            f"Streamed and removed {arcname} ({file_size} bytes)"
+                        )
+
+                    except Exception as err:
+                        logger.warning(
+                            f"Failed to stream file {arcname}: {err}")
+                        continue
+
+            return {
+                "uploaded_keys": uploaded_keys,
+                "total_size_bytes": total_size,
+                "file_count": len(uploaded_keys),
+            }
+
+        except Exception as ex:
+            logger.error(f"Kaggle streaming download failed: {ex}")
+            raise Exception(f"Kaggle streaming download failed: {ex}")

@@ -9,7 +9,11 @@ from typing import Any, Dict, Optional
 
 import boto3
 
-from lambdas.artifactUpload.download_helper import download_to_s3_streaming
+from lambdas.artifactUpload.download_helper import (
+    check_s3_exists,
+    download_to_s3_streaming,
+    get_s3_stats,
+)
 from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
 from src.db import delete_resource, upsert_resource
 
@@ -117,13 +121,30 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             try:
                 if not S3_BUCKET_NAME:
                     raise ValueError("S3_BUCKET_NAME environment variable not set")
-                download_metadata = download_to_s3_streaming(
-                    url, S3_BUCKET_NAME, s3_prefix
-                )
-                logger.info(
-                    f"[{request_id}] Successfully uploaded dataset to "
-                    f"s3://{S3_BUCKET_NAME}/{s3_prefix}"
-                )
+
+                # Optimization: Check if already exists
+                if check_s3_exists(S3_BUCKET_NAME, s3_prefix):
+                    logger.info(
+                        f"[{request_id}] Artifacts already exist in "
+                        f"s3://{S3_BUCKET_NAME}/{s3_prefix}. Skipping download."
+                    )
+                    stats = get_s3_stats(S3_BUCKET_NAME, s3_prefix)
+                    download_metadata = {
+                        "content_size_bytes": stats["content_size_bytes"],
+                        "file_count": stats["file_count"],
+                        "uploaded_keys": stats["uploaded_keys"],
+                        # Best guess for these flags since we skipped download
+                        "is_github": "github.com" in url,
+                        "is_huggingface": "huggingface.co" in url,
+                    }
+                else:
+                    download_metadata = download_to_s3_streaming(
+                        url, S3_BUCKET_NAME, s3_prefix
+                    )
+                    logger.info(
+                        f"[{request_id}] Successfully uploaded dataset to "
+                        f"s3://{S3_BUCKET_NAME}/{s3_prefix}"
+                    )
             except Exception as e:
                 logger.error(
                     f"[{request_id}] Failed to download/zip dataset: {e}", exc_info=True
