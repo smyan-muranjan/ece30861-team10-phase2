@@ -351,7 +351,7 @@ def download_kaggle_to_s3_streaming(
             if os.path.exists(potential_kaggle):
                 kaggle_exe = potential_kaggle
             
-            subprocess.run(
+            with subprocess.Popen(
                 [
                     kaggle_exe,
                     "datasets",
@@ -362,11 +362,17 @@ def download_kaggle_to_s3_streaming(
                     "-p",
                     tmpdir,
                 ],
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
-                timeout=600,
-                check=True,
-            )
+                bufsize=1,
+                universal_newlines=True,
+            ) as process:
+                for line in process.stdout:
+                    logger.info(f"[Kaggle] {line.strip()}")
+                
+                if process.wait() != 0:
+                    raise Exception(f"Kaggle download failed with return code {process.returncode}")
 
             # Stream each file to S3 immediately
             for root, dirs, files in os.walk(tmpdir):
@@ -401,9 +407,7 @@ def download_kaggle_to_s3_streaming(
                 "file_count": len(uploaded_keys),
             }
 
-        except subprocess.CalledProcessError as e:
-            logger.error(f"Kaggle download failed: {e.stderr}")
-            raise Exception(f"Kaggle download failed: {e.stderr}")
+
         except Exception as ex:
             logger.error(f"Kaggle streaming download failed: {ex}")
             raise Exception(f"Kaggle streaming download failed: {ex}")
