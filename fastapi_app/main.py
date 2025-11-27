@@ -71,10 +71,11 @@ ENABLE_CLOUDWATCH = os.environ.get("ENABLE_CLOUDWATCH", "false").lower() == "tru
 if ENABLE_CLOUDWATCH:
     try:
         boto3_session = boto3.Session(region_name=AWS_REGION)
+        boto3_client = boto3_session.client("logs")
         cw_handler = CloudWatchLogHandler(
             log_group_name=LOG_GROUP_NAME,
             log_stream_name=LOG_STREAM_NAME,
-            boto3_session=boto3_session,
+            boto3_client=boto3_client,
         )
         # Add to root logger to capture all logs
         root_logger = logging.getLogger()
