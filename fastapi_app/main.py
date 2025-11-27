@@ -8,6 +8,9 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import boto3
+from watchtower import CloudWatchLogHandler
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,6 +61,28 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+# Add CloudWatch logging if configured
+AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
+LOG_GROUP_NAME = os.environ.get("AWS_LOG_GROUP", "fastapi-app-logs")
+LOG_STREAM_NAME = os.environ.get("AWS_LOG_STREAM", "app-stream")
+ENABLE_CLOUDWATCH = os.environ.get("ENABLE_CLOUDWATCH", "false").lower() == "true"
+
+if ENABLE_CLOUDWATCH:
+    try:
+        boto3_session = boto3.Session(region_name=AWS_REGION)
+        cw_handler = CloudWatchLogHandler(
+            log_group_name=LOG_GROUP_NAME,
+            log_stream_name=LOG_STREAM_NAME,
+            boto3_session=boto3_session,
+        )
+        # Add to root logger to capture all logs
+        root_logger = logging.getLogger()
+        root_logger.addHandler(cw_handler)
+        
+        logger.info(f"CloudWatch logging enabled: Group={LOG_GROUP_NAME}, Stream={LOG_STREAM_NAME}")
+    except Exception as e:
+        logger.error(f"Failed to setup CloudWatch logging: {e}")
 
 # Log storage mode
 USE_LOCAL_STORAGE = os.environ.get(
