@@ -10,20 +10,16 @@ from typing import Any, Dict
 from urllib.parse import urlparse
 
 import boto3
-from s3_streaming import (  # type: ignore[import-not-found]
+
+from .s3_streaming import (
     S3StreamUploader,
     download_github_to_s3_streaming,
     download_huggingface_to_s3_streaming,
     download_kaggle_to_s3_streaming,
+    s3_client, # Reuse global client
 )
 
-# Add path for s3_streaming imports
-current_dir = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, current_dir)
-
-
-logger = logging.getLogger()
-
+logger = logging.getLogger(__name__)
 
 def download_to_s3_streaming(
     url: str, s3_bucket: str, s3_prefix: str
@@ -52,13 +48,7 @@ def download_to_s3_streaming(
     try:
         if is_huggingface:
             # Extract repo_id from URL robustly.
-            # Handle both model URLs like:
-            #   /google-bert/bert-base-uncased  -> repo_id:
-            # 'google-bert/bert-base-uncased' or 'bert-base-uncased'
-            # and dataset URLs like:
-            #   /datasets/fka/awesome-chatgpt-prompts -> repo_id: 'fka/awesome-chatgpt-prompts'
-            #   /datasets/squad -> repo_id: 'squad'
-            path_parts = urlparse(url).path.strip("/").split("/")
+            path_parts = parsed_url.path.strip("/").split("/")
             repo_id = ""
             if path_parts and path_parts[0].lower() == "datasets":
                 # datasets/<maybe_namespace>/<name>
@@ -76,8 +66,6 @@ def download_to_s3_streaming(
 
             logger.info("Streaming HuggingFace repo %s directly to S3...", repo_id)
 
-            # If the original URL was a datasets URL, tell the downloader
-            # to use the dataset repo_type so the HF API uses the datasets endpoints.
             repo_type = "dataset" if path_parts and path_parts[0].lower() == "datasets" else "model"
 
             result = download_huggingface_to_s3_streaming(
@@ -101,12 +89,10 @@ def download_to_s3_streaming(
             logger.info("Streaming Kaggle dataset directly to S3...")
 
             # Extract kaggle ID from URL
-            # https://www.kaggle.com/datasets/owner/dataset
             path_parts = parsed_url.path.strip("/").split("/")
             if len(path_parts) >= 3 and path_parts[0] == "datasets":
                 kaggle_id = f"{path_parts[1]}/{path_parts[2]}"
             else:
-                # Fallback or error
                 raise ValueError(f"Invalid Kaggle dataset URL: {url}")
 
             result = download_kaggle_to_s3_streaming(
@@ -122,13 +108,9 @@ def download_to_s3_streaming(
             uploader = S3StreamUploader(s3_bucket)
             s3_key_full = f"{s3_prefix}/{artifact_name}"
 
-            uploader.stream_url_to_s3(url, s3_key_full)
+            result = uploader.stream_url_to_s3(url, s3_key_full)
             uploaded_keys = [s3_key_full]
-
-            # Get file size from S3
-            s3_client = boto3.client("s3")
-            head = s3_client.head_object(Bucket=s3_bucket, Key=s3_key_full)
-            content_size = head["ContentLength"]
+            content_size = result.get("size", 0)
 
         logger.info(
             f"Successfully streamed {len(uploaded_keys)} files to S3 ({content_size} bytes total)"
@@ -154,8 +136,7 @@ def download_to_s3_streaming(
 def check_s3_exists(bucket: str, prefix: str) -> bool:
     """Check if artifacts already exist in S3."""
     try:
-        s3 = boto3.client("s3")
-        response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=1)
+        response = s3_client.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=1)
         return "Contents" in response
     except Exception as e:
         logger.warning(f"Failed to check S3 existence: {e}")
@@ -165,8 +146,7 @@ def check_s3_exists(bucket: str, prefix: str) -> bool:
 def get_s3_stats(bucket: str, prefix: str) -> Dict[str, Any]:
     """Get stats for existing S3 artifacts."""
     try:
-        s3 = boto3.client("s3")
-        paginator = s3.get_paginator("list_objects_v2")
+        paginator = s3_client.get_paginator("list_objects_v2")
         total_size = 0
         file_count = 0
         uploaded_keys = []
