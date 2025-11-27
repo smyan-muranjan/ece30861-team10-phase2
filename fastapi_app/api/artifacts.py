@@ -107,8 +107,7 @@ async def search_by_regex(
             ArtifactMetadata(
                 name=r["name"],
                 id=r["id"],
-                type=ArtifactType(r["type"]),
-                version=r.get("version")
+                type=ArtifactType(r["type"])
             )
             for r in results
         ]
@@ -133,7 +132,6 @@ async def search_by_regex(
     "/artifact/{artifact_type}",
     status_code=201,
     response_model=Artifact,
-    response_model_exclude={"metadata": {"version"}},
     response_model_exclude_none=True,
 )
 async def create_artifact(
@@ -289,7 +287,7 @@ async def create_artifact(
 
         return Artifact(
             metadata=ArtifactMetadata(
-                name=name, id=artifact_id, type=ArtifactType(category.lower()), version=version
+                name=name, id=artifact_id, type=ArtifactType(category.lower())
             ),
             data=ArtifactData(url=data.url, download_url=download_url, JSProgram=None),
         )
@@ -306,7 +304,6 @@ async def create_artifact(
 @router.get(
     "/artifacts/{artifact_type}/{id}",
     response_model=Artifact,
-    response_model_exclude={"metadata": {"version"}},
     response_model_exclude_none=True,
 )
 async def get_artifact(
@@ -393,7 +390,7 @@ async def get_artifact(
 
         return Artifact(
             metadata=ArtifactMetadata(
-                name=name, id=int(id), type=ArtifactType(artifact_type.value), version=version
+                name=name, id=int(id), type=ArtifactType(artifact_type.value)
             ),
             data=ArtifactData(url=url, download_url=download_url, JSProgram=None),
         )
@@ -670,8 +667,7 @@ async def list_artifacts(
             ArtifactMetadata(
                 name=r["name"],
                 id=r["id"],
-                type=ArtifactType(r["type"]),
-                version=r.get("version")
+                type=ArtifactType(r["type"])
             )
             for r in all_results
         ]
@@ -1011,12 +1007,47 @@ async def get_by_name(
     Get all artifacts with a specific name (NON-BASELINE)
     Multiple versions/IDs may exist
     """
-    # TODO: Validate authentication
-    # TODO: Query database for all artifacts with this name
+    from ..services.artifact_service import search_artifacts
 
     logger.info(f"Getting artifacts by name: {name}")
 
-    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
+    # Authentication check (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for get by name: {name}")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
+
+    try:
+        # Search for artifacts with this exact name
+        # We use search_artifacts which supports filtering by name
+        results, _ = await search_artifacts(name=name, limit=1000)
+
+        if not results:
+            logger.info(f"No artifacts found with name: {name}")
+            raise HTTPException(status_code=404, detail="No such artifact")
+
+        # Convert to ArtifactMetadata response model
+        artifacts = [
+            ArtifactMetadata(
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"])
+            )
+            for r in results
+        ]
+
+        logger.info(f"Found {len(artifacts)} artifacts with name: {name}")
+        return artifacts
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to get artifacts by name {name}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 @router.get(

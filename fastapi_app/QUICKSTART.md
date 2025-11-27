@@ -61,6 +61,8 @@ curl -w "\n" -X POST http://localhost:8000/artifact/dataset \
   -H "Content-Type: application/json" \
   -d '{"url": "https://huggingface.co/datasets/fka/awesome-chatgpt-prompts"}'
 
+# Get artifact by name
+curl -w "\n" http://localhost:8000/artifact/byName/whisper-tiny
 
 # Get artifact by ID (returns metadata with download_url)
 curl -w "\n" http://localhost:8000/artifacts/model/1
