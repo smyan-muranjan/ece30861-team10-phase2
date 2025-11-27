@@ -11,15 +11,15 @@ from typing import TYPE_CHECKING
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 if TYPE_CHECKING:
-    from fastapi_app.api import artifacts, authentication, health, tracks, reset
+    from fastapi_app.api import artifacts, authentication, health, reset, tracks
     from fastapi_app.database import init_db
 else:
     try:
-        from fastapi_app.api import artifacts, authentication, health, tracks, reset
+        from fastapi_app.api import artifacts, authentication, health, reset, tracks
         from fastapi_app.database import init_db
     except ImportError:
         try:
@@ -29,17 +29,25 @@ else:
         except ImportError:
             # Try direct imports (when running from fastapi_app directory)
             import sys
+
             # Add parent directory to path if running directly
             parent_dir = Path(__file__).parent.parent
             if str(parent_dir) not in sys.path:
                 sys.path.insert(0, str(parent_dir))
             try:
-                from fastapi_app.api import artifacts, authentication, health, tracks, reset
+                from fastapi_app.api import (
+                    artifacts,
+                    authentication,
+                    health,
+                    reset,
+                    tracks,
+                )
                 from fastapi_app.database import init_db
             except ImportError:
                 # Last resort: direct imports from current directory
-                from api import artifacts, authentication, health, tracks, reset
                 from database import init_db
+
+                from api import artifacts, authentication, health, reset, tracks
 
 # Load environment variables from .env file
 load_dotenv()

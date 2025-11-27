@@ -149,7 +149,7 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
     repo_id = raw_id
     if raw_id.startswith("datasets/"):
         repo_type = "dataset"
-        repo_id = raw_id[len("datasets/") :]
+        repo_id = raw_id[len("datasets/"):]
 
     try:
         from huggingface_hub import snapshot_download
@@ -292,6 +292,8 @@ def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Failed to download Kaggle dataset: {e}", exc_info=True)
         raise
+
+
 def download_artifact_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     """
     Download artifact from GitHub or HuggingFace to local storage

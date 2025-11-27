@@ -53,7 +53,8 @@ def download_to_s3_streaming(
         if is_huggingface:
             # Extract repo_id from URL robustly.
             # Handle both model URLs like:
-            #   /google-bert/bert-base-uncased  -> repo_id: 'google-bert/bert-base-uncased' or 'bert-base-uncased'
+            #   /google-bert/bert-base-uncased  -> repo_id:
+            # 'google-bert/bert-base-uncased' or 'bert-base-uncased'
             # and dataset URLs like:
             #   /datasets/fka/awesome-chatgpt-prompts -> repo_id: 'fka/awesome-chatgpt-prompts'
             #   /datasets/squad -> repo_id: 'squad'
@@ -98,7 +99,7 @@ def download_to_s3_streaming(
 
         elif is_kaggle:
             logger.info("Streaming Kaggle dataset directly to S3...")
-            
+
             # Extract kaggle ID from URL
             # https://www.kaggle.com/datasets/owner/dataset
             path_parts = parsed_url.path.strip("/").split("/")

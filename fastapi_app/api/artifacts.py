@@ -1069,5 +1069,3 @@ async def get_audit_trail(
         f"Getting audit trail for artifact type={artifact_type}, id={id}")
 
     raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
-
-

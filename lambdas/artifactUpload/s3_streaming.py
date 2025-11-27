@@ -339,7 +339,7 @@ def download_kaggle_to_s3_streaming(
     with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
         try:
             logger.info(f"Downloading Kaggle dataset {kaggle_id}...")
-            
+
             # Download using kaggle CLI
             # Requires kaggle.json or environment variables to be set
             subprocess.run(

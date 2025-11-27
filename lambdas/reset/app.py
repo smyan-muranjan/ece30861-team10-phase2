@@ -192,8 +192,12 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         # 2. Clear S3 - SKIPPED for optimization
         if S3_BUCKET_NAME:
-            logger.info("[%s] S3_BUCKET_NAME is set to %s, but skipping S3 clear to optimize re-ingestion",
-                        request_id, S3_BUCKET_NAME)
+            logger.info(
+                "[%s] S3_BUCKET_NAME is set to %s, but skipping S3 clear to optimize "
+                "re-ingestion",
+                request_id,
+                S3_BUCKET_NAME,
+            )
             # Optimization: Don't delete S3 objects so we can re-use them
             # try:
             #     results["s3"] = delete_all_s3_objects(S3_BUCKET_NAME)

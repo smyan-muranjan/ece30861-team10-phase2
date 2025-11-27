@@ -11,8 +11,8 @@ import traceback
 
 import boto3
 from download_helper import (  # type: ignore[import-not-found]  # noqa: F401
-    download_to_s3_streaming,
     check_s3_exists,
+    download_to_s3_streaming,
     get_s3_stats,
 )
 
@@ -98,7 +98,8 @@ def lambda_handler(event, context):
             # Optimization: Check if already exists
             if check_s3_exists(s3_bucket, s3_prefix):
                 logger.info(
-                    f"[{request_id}] Artifacts already exist in s3://{s3_bucket}/{s3_prefix}. Skipping download."
+                    f"[{request_id}] Artifacts already exist in "
+                    f"s3://{s3_bucket}/{s3_prefix}. Skipping download."
                 )
                 stats = get_s3_stats(s3_bucket, s3_prefix)
                 download_metadata = {

@@ -113,12 +113,12 @@ class UrlRouter:
         if m:
             owner = m.group("owner").lower()
             repo = m.group("repo").lower()
-            
+
             # Default to CODE, but allow DATASET if expected
             url_type = UrlType.CODE
             if expected_type == UrlType.DATASET:
                 url_type = UrlType.DATASET
-                
+
             return ParsedUrl(
                 raw=url,
                 type=url_type,

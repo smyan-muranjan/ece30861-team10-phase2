@@ -284,9 +284,10 @@ class KaggleUrlHandler(UrlHandler):
         # In the future, we could use kaggle API to fetch metadata
         ctx = RepoContext(url=self.url, host="Kaggle")
         ctx.kaggle_id = parsed.kaggle_id
-        
+
         return ctx
 # ---------------- Dataset discovery helpers ----------------
+
 
 _DATASET_RE = re.compile(
     r"""

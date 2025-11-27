@@ -10,8 +10,8 @@ from typing import Any, Dict, Optional
 import boto3
 
 from lambdas.artifactUpload.download_helper import (
-    download_to_s3_streaming,
     check_s3_exists,
+    download_to_s3_streaming,
     get_s3_stats,
 )
 from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
@@ -49,8 +49,6 @@ def cleanup_s3_artifact(s3_bucket: str, s3_prefix: str, uploaded_keys: list) -> 
     except Exception as e:
         logger.warning(
             "Failed to clean up S3 artifacts at %s: %s", s3_prefix, e)
-
-
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -127,7 +125,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 # Optimization: Check if already exists
                 if check_s3_exists(S3_BUCKET_NAME, s3_prefix):
                     logger.info(
-                        f"[{request_id}] Artifacts already exist in s3://{S3_BUCKET_NAME}/{s3_prefix}. Skipping download."
+                        f"[{request_id}] Artifacts already exist in "
+                        f"s3://{S3_BUCKET_NAME}/{s3_prefix}. Skipping download."
                     )
                     stats = get_s3_stats(S3_BUCKET_NAME, s3_prefix)
                     download_metadata = {

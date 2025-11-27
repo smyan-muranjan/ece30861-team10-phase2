@@ -282,12 +282,12 @@ def build_context_for_url(
             if parsed.gh_owner_repo:
                 logger.info("Using code context for GitHub dataset: %s", url)
                 return "DATASET", build_code_context(url)
-            
+
             # If it's a Kaggle URL, use kaggle context builder
             if parsed.kaggle_id:
                 logger.info("Using kaggle context for Kaggle dataset: %s", url)
                 return "DATASET", build_kaggle_context(url)
-                
+
             return "DATASET", build_dataset_context(url)
 
         if parsed.type is UrlType.CODE:
