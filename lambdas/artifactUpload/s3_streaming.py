@@ -342,9 +342,17 @@ def download_kaggle_to_s3_streaming(
 
             # Download using kaggle CLI
             # Requires kaggle.json or environment variables to be set
+
+            # Find kaggle executable in the same directory as python
+            kaggle_exe = "kaggle"
+            python_dir = os.path.dirname(sys.executable)
+            potential_kaggle = os.path.join(python_dir, "kaggle")
+            if os.path.exists(potential_kaggle):
+                kaggle_exe = potential_kaggle
+            
             subprocess.run(
                 [
-                    "kaggle",
+                    kaggle_exe,
                     "datasets",
                     "download",
                     "-d",
