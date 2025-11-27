@@ -259,13 +259,26 @@ async def create_artifact(
             logger.info(
                 f"Downloaded {metadata.get('file_count', 0)} files to storage")
 
-        # Step 6: Create ZIP from uploaded files
+        # Step 6: Create ZIP file
         logger.info(f"Creating ZIP file: {zip_key}")
-        zip_result = await create_zip_from_storage(s3_prefix, zip_key)
-        logger.info(
-            f"Created ZIP with {zip_result['file_count']} files, "
-            f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB"
-        )
+
+        # Optimization: For Kaggle datasets, check if a pre-made ZIP exists
+        # This avoids zipping huge datasets on the fly
+        kaggle_premade_zip = f"downloads/{name}.zip"
+        if "kaggle.com" in data.url and storage_adapter.object_exists(kaggle_premade_zip):
+            logger.info(
+                f"Found pre-made Kaggle ZIP at {kaggle_premade_zip}. "
+                "Using it instead of creating new ZIP."
+            )
+            zip_key = kaggle_premade_zip
+            # Dummy result for logging
+            zip_result = {"file_count": 1, "zip_size_bytes": 0}
+        else:
+            zip_result = await create_zip_from_storage(s3_prefix, zip_key)
+            logger.info(
+                f"Created ZIP with {zip_result['file_count']} files, "
+                f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB"
+            )
 
         # Step 7: Update database with storage info
         with get_db() as conn:
