@@ -197,7 +197,9 @@ async def create_artifact(
             s3_prefix=None,  # Will be set after upload
         )
 
-        zip_key = f"downloads/artifact-{artifact_id}.zip"
+        # New design: Mirror S3 structure in downloads/ and use generic name
+        # e.g. downloads/model/bert-base-uncased/v1/archive.tar
+        zip_key = f"downloads/{s3_prefix}/archive.tar"
 
         # Step 4: Only rate MODELS before uploading (skip rating for DATASET and CODE)
         if category.upper() == "MODEL":
@@ -259,26 +261,35 @@ async def create_artifact(
             logger.info(
                 f"Downloaded {metadata.get('file_count', 0)} files to storage")
 
-        # Step 6: Create ZIP file
-        logger.info(f"Creating ZIP file: {zip_key}")
+        # Step 6: Create ZIP (TAR) file
+        logger.info(f"Creating archive file: {zip_key}")
 
-        # Optimization: For Kaggle datasets, check if a pre-made ZIP exists
-        # This avoids zipping huge datasets on the fly
-        kaggle_premade_zip = f"downloads/{name}.zip"
-        if "kaggle.com" in data.url and storage_adapter.object_exists(kaggle_premade_zip):
-            logger.info(
-                f"Found pre-made Kaggle ZIP at {kaggle_premade_zip}. "
-                "Using it instead of creating new ZIP."
-            )
-            zip_key = kaggle_premade_zip
-            # Dummy result for logging
-            zip_result = {"file_count": 1, "zip_size_bytes": 0}
+        # Check if archive already exists
+        if storage_adapter.object_exists(zip_key):
+            logger.info(f"Archive already exists at {zip_key}. Skipping creation.")
+            zip_result = {
+                "file_count": metadata.get('file_count', 0),
+                "zip_size_bytes": 0,  # Unknown without head_object, but acceptable for now
+                "cached": True
+            }
         else:
-            zip_result = await create_zip_from_storage(s3_prefix, zip_key)
-            logger.info(
-                f"Created ZIP with {zip_result['file_count']} files, "
-                f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB"
-            )
+            # Optimization: For Kaggle datasets, check if a pre-made ZIP exists
+            # This avoids zipping huge datasets on the fly
+            kaggle_premade_zip = f"downloads/{name}.zip"
+            if "kaggle.com" in data.url and storage_adapter.object_exists(kaggle_premade_zip):
+                logger.info(
+                    f"Found pre-made Kaggle ZIP at {kaggle_premade_zip}. "
+                    "Using it instead of creating new archive."
+                )
+                zip_key = kaggle_premade_zip
+                # Dummy result for logging
+                zip_result = {"file_count": 1, "zip_size_bytes": 0}
+            else:
+                zip_result = await create_zip_from_storage(s3_prefix, zip_key)
+                logger.info(
+                    f"Created archive with {zip_result['file_count']} files, "
+                    f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB"
+                )
 
         # Step 7: Update database with storage info
         with get_db() as conn:
@@ -433,6 +444,7 @@ async def update_artifact(
     Does not re-rate the artifact, only updates the stored files.
     """
     from ..database import get_db
+    from ..services import storage_adapter
     from ..services.artifact_service import update_artifact as update_artifact_db
     from ..services.download_service import download_artifact_to_storage
     from ..services.storage_adapter import delete_objects
@@ -547,11 +559,24 @@ async def update_artifact(
         )
         logger.info(f"Downloaded {download_result.get('file_count', 0)} files")
 
-        # Step 5: Create new ZIP file
-        zip_key = f"{artifact_type.value}/{new_name}/{new_version}-{timestamp}.zip"
-        logger.info(f"Creating new ZIP file: {zip_key}")
-        zip_result = await create_zip_from_storage(s3_prefix, zip_key)
-        logger.info(f"Created ZIP with {zip_result['file_count']} files")
+        # Step 5: Create new ZIP (TAR) file
+        # Ensure no double slashes if s3_prefix has trailing slash
+        clean_prefix = s3_prefix.rstrip("/")
+        zip_key = f"downloads/{clean_prefix}/archive.tar"
+
+        logger.info(f"Creating new archive file: {zip_key}")
+
+        # Check if archive already exists
+        if storage_adapter.object_exists(zip_key):
+            logger.info(f"Archive already exists at {zip_key}. Skipping creation.")
+            zip_result = {
+                "file_count": download_result.get('file_count', 0),
+                "zip_size_bytes": 0,
+                "cached": True
+            }
+        else:
+            zip_result = await create_zip_from_storage(s3_prefix, zip_key)
+            logger.info(f"Created archive with {zip_result['file_count']} files")
 
         # Step 6: Update database
         updated = await update_artifact_db(

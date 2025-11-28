@@ -73,7 +73,6 @@ jobs:
           mkdir -p deployment
           cp -r fastapi_app deployment/
           cp -r src deployment/
-          cp -r lambdas deployment/
           cp -r frontend deployment/
           cp requirements.txt deployment/
           tar -czf deployment-package.tar.gz -C deployment .
