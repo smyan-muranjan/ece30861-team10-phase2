@@ -111,6 +111,59 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def log_requests(request, call_next):
+    """
+    Middleware to log detailed request information for debugging.
+    Logs: Method, URL, Query Params, Headers, and Body.
+    """
+    import json
+    
+    # Log basic request info
+    logger.info(f"Incoming Request: {request.method} {request.url}")
+    logger.info(f"Query Params: {request.query_params}")
+    
+    # Log headers (redact sensitive info)
+    headers = dict(request.headers)
+    if "x-authorization" in headers:
+        headers["x-authorization"] = "[REDACTED]"
+    logger.info(f"Headers: {json.dumps(headers, indent=2)}")
+    
+    # Log body
+    try:
+        body_bytes = await request.body()
+        if body_bytes:
+            try:
+                # Try to decode as UTF-8
+                body_str = body_bytes.decode("utf-8")
+                # If it looks like JSON, pretty print it
+                try:
+                    json_body = json.loads(body_str)
+                    logger.info(f"Body (JSON): {json.dumps(json_body, indent=2)}")
+                except json.JSONDecodeError:
+                    logger.info(f"Body (Text): {body_str}")
+            except UnicodeDecodeError:
+                logger.info(f"Body (Binary): {len(body_bytes)} bytes")
+        else:
+            logger.info("Body: <empty>")
+            
+        # Restore body for downstream handlers
+        # We need to create a new async generator or use a custom stream
+        # But FastAPI/Starlette allows us to just set the scope's stream if we consumed it via request.body()
+        # Actually, request.body() caches the result, so subsequent calls to request.body() work.
+        # However, the stream is consumed. We need to define a receive function that returns the bytes.
+        
+        async def receive():
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+            
+        request._receive = receive
+        
+    except Exception as e:
+        logger.error(f"Failed to log request body: {e}")
+
+    response = await call_next(request)
+    return response
+
 # Include API routers (must be before catch-all route)
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])

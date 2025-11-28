@@ -1,0 +1,30 @@
+type=model1, url=https://huggingface.co/google-bert/bert-base-uncased
+type=dataset1, url=https://huggingface.co/datasets/bookcorpus/bookcorpus
+type=code1, url=https://github.com/google-research/bert
+type=model2, url=https://huggingface.co/parvk11/audience_classifier_model
+type=model3, url=https://huggingface.co/distilbert-base-uncased-distilled-squad
+type=model4, url=https://huggingface.co/caidas/swin2SR-lightweight-x2-64
+type=model5, url=https://huggingface.co/vikhyatk/moondream2 FAILED
+type=model6, url=https://huggingface.co/microsoft/git-base
+type=model7, url=https://huggingface.co/WinKawaks/vit-tiny-patch16-224
+type=model8, url=https://huggingface.co/patrickjohncyh/fashion-clip
+type=model9, url=https://huggingface.co/lerobot/diffusion_pusht
+type=model10, url=https://huggingface.co/parthvpatil18/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab
+type=model11, url=https://huggingface.co/microsoft/resnet-50
+type=model12, url=https://huggingface.co/crangana/trained-gender
+type=model13, url=https://huggingface.co/onnx-community/trained-gender-ONNX
+type=dataset2, url=https://huggingface.co/datasets/rajpurkar/squad
+type=dataset3, url=https://www.kaggle.com/datasets/hliang001/flickr2k FAILED
+type=dataset4, url=https://github.com/zalandoresearch/fashion-mnist FAILED
+type=dataset5, url=https://huggingface.co/datasets/lerobot/pusht
+type=dataset6, url=https://huggingface.co/datasets/ILSVRC/imagenet-1k
+type=dataset7, url=https://huggingface.co/datasets/HuggingFaceM4/FairFace
+type=code2, url=https://github.com/openai/whisper
+type=code3, url=https://github.com/huggingface/transformers-research-projects/tree/main/distillation
+type=code4, url=https://github.com/mv-lab/swin2sr
+type=code5, url=https://github.com/vikhyat/moondream
+type=code6, url=https://github.com/microsoft/git
+type=code7, url=https://github.com/patrickjohncyh/fashion-clip
+type=code8, url=https://github.com/huggingface/lerobot/tree/main
+type=code9, url=https://github.com/Parth1811/ptm-recommendation-with-transformers.git FAILED
+type=code10, url=https://github.com/KaimingHe/deep-residual-networks
