@@ -4,22 +4,19 @@ Shared between Upload Lambda and Upload Worker Lambda.
 """
 
 import logging
-import os
-import sys
 from typing import Any, Dict
 from urllib.parse import urlparse
-
-import boto3
 
 from .s3_streaming import (
     S3StreamUploader,
     download_github_to_s3_streaming,
     download_huggingface_to_s3_streaming,
     download_kaggle_to_s3_streaming,
-    s3_client, # Reuse global client
+    s3_client,  # Reuse global client
 )
 
 logger = logging.getLogger(__name__)
+
 
 def download_to_s3_streaming(
     url: str, s3_bucket: str, s3_prefix: str

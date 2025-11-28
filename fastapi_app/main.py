@@ -80,7 +80,7 @@ if ENABLE_CLOUDWATCH:
         # Add to root logger to capture all logs
         root_logger = logging.getLogger()
         root_logger.addHandler(cw_handler)
-        
+
         logger.info(f"CloudWatch logging enabled: Group={LOG_GROUP_NAME}, Stream={LOG_STREAM_NAME}")
     except Exception as e:
         logger.error(f"Failed to setup CloudWatch logging: {e}")

@@ -9,9 +9,8 @@ import os
 import struct
 import zlib
 import time
-import shutil
 from pathlib import Path
-from typing import Any, Dict, Optional, Generator, Tuple
+from typing import Any, Dict
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -33,6 +32,7 @@ MAX_WORKERS = 16
 
 # --- Zip Streaming Utilities ---
 
+
 class ZipStreamReader:
     """
     Reads a Zip stream from a file-like object (e.g. response.raw)
@@ -51,10 +51,10 @@ class ZipStreamReader:
                 self.eof = True
                 break
             self.buffer += chunk
-        
+
         if len(self.buffer) < n:
             raise EOFError("Unexpected EOF in zip stream")
-        
+
         data = self.buffer[:n]
         self.buffer = self.buffer[n:]
         self.position += n
@@ -79,12 +79,12 @@ class ZipStreamReader:
                 sig = self._peek(4)
             except EOFError:
                 break
-                
+
             if len(sig) < 4:
                 break
-                
+
             sig_val = struct.unpack("<I", sig)[0]
-            
+
             if sig_val == 0x04034b50:  # Local File Header
                 self._read_exact(4)
                 yield self._read_local_file_header()
@@ -100,13 +100,14 @@ class ZipStreamReader:
         method = vals[2]
         filename_len = vals[8]
         extra_len = vals[9]
-        
+
         filename = self._read_exact(filename_len).decode("utf-8", "replace")
         if extra_len > 0:
             self._read_exact(extra_len)
 
         has_data_descriptor = (flags & 0x08) != 0
         return filename, ZipEntryStream(self, method, has_data_descriptor, vals[6])
+
 
 class ZipEntryStream:
     """
@@ -119,20 +120,20 @@ class ZipEntryStream:
         self.compressed_size = compressed_size
         self.bytes_read = 0
         self.finished = False
-        
-        if method == 8: # Deflate
+
+        if method == 8:  # Deflate
             self.decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
-        elif method == 0: # Stored
-            self.decompressor = None
+        elif method == 0:  # Stored
+            self.decompressor = None  # type: ignore
         else:
             raise NotImplementedError(f"Unsupported compression method: {method}")
-            
+
         self.buffer = b""
 
     def read(self, n=-1):
         if self.finished and not self.buffer:
             return b""
-            
+
         if n == -1:
             chunks = []
             while True:
@@ -160,7 +161,7 @@ class ZipEntryStream:
                     self.buffer += chunk
                 else:
                     raise NotImplementedError("Stored with Data Descriptor not supported")
-            
+
             elif self.method == 8:
                 if self.zr.buffer:
                     chunk = self.zr.buffer
@@ -169,17 +170,17 @@ class ZipEntryStream:
                     chunk = self.zr.stream.read(65536)
                     if not chunk:
                         if not self.decompressor.eof:
-                             raise EOFError("Unexpected EOF in zip stream")
+                            raise EOFError("Unexpected EOF in zip stream")
                         self.finished = True
                         break
-                
+
                 decompressed = self.decompressor.decompress(chunk)
                 if decompressed:
                     self.buffer += decompressed
-                
+
                 if self.decompressor.unused_data:
                     self.zr._push_back(self.decompressor.unused_data)
-                
+
                 if self.decompressor.eof:
                     self.finished = True
                     self._consume_data_descriptor()
@@ -198,6 +199,7 @@ class ZipEntryStream:
                 else:
                     self.zr._read_exact(12)
 
+
 def stream_to_file(stream, file_path: str, chunk_size=1024*1024):
     """Helper to write a stream to a local file."""
     Path(file_path).parent.mkdir(parents=True, exist_ok=True)
@@ -209,6 +211,7 @@ def stream_to_file(stream, file_path: str, chunk_size=1024*1024):
             f.write(chunk)
 
 # --- Implementations ---
+
 
 def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     """
@@ -224,7 +227,7 @@ def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
 
     # Use GitHub API zipball endpoint
     zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
-    
+
     headers = {}
     if "GITHUB_TOKEN" in os.environ:
         headers["Authorization"] = f"token {os.environ['GITHUB_TOKEN']}"
@@ -236,9 +239,9 @@ def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     try:
         with session.get(zip_url, headers=headers, stream=True, timeout=300) as response:
             response.raise_for_status()
-            
+
             zip_reader = ZipStreamReader(response.raw)
-            
+
             for filename, stream in zip_reader.iter_files():
                 # Remove top-level directory
                 parts = filename.split("/", 1)
@@ -246,13 +249,14 @@ def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
                     clean_filename = parts[1]
                 else:
                     clean_filename = filename
-                    
+
                 if not clean_filename or clean_filename.endswith("/"):
-                    while stream.read(65536): pass
+                    while stream.read(65536):
+                        pass
                     continue
 
                 file_path = os.path.join(storage_base, clean_filename)
-                
+
                 try:
                     stream_to_file(stream, file_path)
                     file_size = os.path.getsize(file_path)
@@ -260,7 +264,8 @@ def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
                     file_count += 1
                 except Exception as e:
                     logger.error(f"Failed to write {clean_filename}: {e}")
-                    while stream.read(65536): pass
+                    while stream.read(65536):
+                        pass
 
         download_time = time.time() - start_time
         logger.info(
@@ -280,6 +285,7 @@ def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
         logger.error(f"Failed to download GitHub repo: {e}", exc_info=True)
         raise
 
+
 def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     """
     Download HuggingFace model/dataset to local storage using parallel streaming.
@@ -296,7 +302,7 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
     path_parts = urlparse(url).path.strip("/").split("/")
     repo_id = ""
     repo_type = "model"
-    
+
     if path_parts and path_parts[0].lower() == "datasets":
         repo_type = "dataset"
         remaining = path_parts[1:]
@@ -309,7 +315,7 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
         repo_id = "/".join(tail)
 
     storage_base = os.path.join(LOCAL_STORAGE_DIR, storage_prefix)
-    
+
     # List files
     files = list_repo_files(repo_id=repo_id, repo_type=repo_type)
     logger.info(f"Found {len(files)} files in {repo_id}")
@@ -320,7 +326,7 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
                 repo_id=repo_id, filename=file_path, repo_type=repo_type
             )
             local_path = os.path.join(storage_base, file_path)
-            
+
             with session.get(file_url, stream=True, timeout=60) as response:
                 response.raise_for_status()
                 stream_to_file(response.raw, local_path)
@@ -331,10 +337,10 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
 
     total_size = 0
     file_count = 0
-    
+
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
         future_to_file = {executor.submit(download_file, f): f for f in files}
-        
+
         for future in as_completed(future_to_file):
             size = future.result()
             if size > 0:
@@ -355,6 +361,7 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
         "total_time_seconds": total_time,
     }
 
+
 def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     """
     Download Kaggle dataset to local storage using streaming unzip.
@@ -369,11 +376,11 @@ def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
             kaggle_id = f"{path_parts[1]}/{path_parts[2]}"
         else:
             raise ValueError(f"Invalid Kaggle dataset URL: {url}")
-            
+
         # Get Credentials
         username = os.environ.get("KAGGLE_USERNAME")
         key = os.environ.get("KAGGLE_KEY")
-        
+
         if not username or not key:
             kaggle_json_path = os.path.expanduser("~/.kaggle/kaggle.json")
             if os.path.exists(kaggle_json_path):
@@ -382,29 +389,30 @@ def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
                     creds = json.load(f)
                     username = creds.get("username")
                     key = creds.get("key")
-        
+
         if not username or not key:
             raise Exception("Kaggle credentials not found")
 
         api_url = f"https://www.kaggle.com/api/v1/datasets/download/{kaggle_id}"
         auth = requests.auth.HTTPBasicAuth(username, key)
-        
+
         storage_base = os.path.join(LOCAL_STORAGE_DIR, storage_prefix)
         file_count = 0
         total_size = 0
 
         with session.get(api_url, auth=auth, stream=True, timeout=300) as response:
             response.raise_for_status()
-            
+
             zip_reader = ZipStreamReader(response.raw)
-            
+
             for filename, stream in zip_reader.iter_files():
                 if filename.endswith("/"):
-                    while stream.read(65536): pass
+                    while stream.read(65536):
+                        pass
                     continue
-                    
+
                 file_path = os.path.join(storage_base, filename)
-                
+
                 try:
                     stream_to_file(stream, file_path)
                     file_size = os.path.getsize(file_path)
@@ -412,7 +420,8 @@ def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
                     file_count += 1
                 except Exception as e:
                     logger.error(f"Failed to write {filename}: {e}")
-                    while stream.read(65536): pass
+                    while stream.read(65536):
+                        pass
 
         total_time = time.time() - start_time
         logger.info(
@@ -431,6 +440,7 @@ def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Failed to download Kaggle dataset: {e}", exc_info=True)
         raise
+
 
 def download_artifact_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     """

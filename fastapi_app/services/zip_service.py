@@ -9,7 +9,6 @@ import logging
 import os
 import time
 import zipfile
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict
 
@@ -121,7 +120,6 @@ else:
 
     import boto3
     import tarfile
-    import threading
 
     S3_BUCKET = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
     S3_REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -141,9 +139,9 @@ else:
             self.bucket = bucket
             self.key = key
             self.min_part_size = min_part_size
-            
+
             self.upload_id = None
-            self.parts = []
+            self.parts: list[dict[str, Any]] = []
             self.part_number = 1
             self.buffer = io.BytesIO()
             self._is_closed = False
@@ -165,13 +163,13 @@ else:
         def write(self, b):
             if self._is_closed:
                 raise ValueError("I/O operation on closed file")
-            
+
             self.buffer.write(b)
-            
+
             # If buffer exceeds min_part_size, upload a part
             if self.buffer.tell() >= self.min_part_size:
                 self._flush_part()
-            
+
             return len(b)
 
         def _flush_part(self, last_part: bool = False):
@@ -181,9 +179,10 @@ else:
 
             self.buffer.seek(0)
             data = self.buffer.read()
-            
-            # If it's not the last part and data is too small (shouldn't happen due to check above, but for safety)
-            if not last_part and size < 5 * 1024 * 1024: # S3 minimum 5MB
+
+            # If it's not the last part and data is too small
+            # (shouldn't happen due to check above, but for safety)
+            if not last_part and size < 5 * 1024 * 1024:  # S3 minimum 5MB
                 return
 
             try:
@@ -195,18 +194,18 @@ else:
                     UploadId=self.upload_id,
                     Body=data
                 )
-                
+
                 self.parts.append({
                     'PartNumber': self.part_number,
                     'ETag': response['ETag']
                 })
-                
+
                 self.total_bytes_uploaded += size
                 logger.debug(f"Uploaded part {self.part_number} ({size / 1024 / 1024:.2f} MB)")
-                
+
                 self.part_number += 1
-                self.buffer = io.BytesIO() # Reset buffer
-                
+                self.buffer = io.BytesIO()  # Reset buffer
+
             except Exception as e:
                 logger.error(f"Failed to upload part {self.part_number}: {e}")
                 self._abort()
@@ -219,7 +218,7 @@ else:
             try:
                 # Flush remaining data as the last part
                 self._flush_part(last_part=True)
-                
+
                 # Complete multipart upload
                 if self.parts:
                     self.s3.complete_multipart_upload(
@@ -228,7 +227,10 @@ else:
                         UploadId=self.upload_id,
                         MultipartUpload={'Parts': self.parts}
                     )
-                    logger.info(f"Completed multipart upload for {self.key} ({self.total_bytes_uploaded / 1024 / 1024:.2f} MB)")
+                    logger.info(
+                        f"Completed multipart upload for {self.key} "
+                        f"({self.total_bytes_uploaded / 1024 / 1024:.2f} MB)"
+                    )
                 else:
                     # Handle empty file case if necessary, though TAR usually has headers
                     logger.warning("No parts uploaded. Aborting multipart upload.")
@@ -265,7 +267,6 @@ else:
         def writable(self):
             return True
 
-
     async def create_tar_stream_from_s3(
         storage_prefix: str, tar_key: str
     ) -> Dict[str, Any]:
@@ -275,8 +276,12 @@ else:
         """
         start_time = time.time()
         s3_client = get_s3_client()
-        
-        logger.info(f"☁️  Creating Streaming TAR from s3://{S3_BUCKET}/{storage_prefix} -> {tar_key}")
+
+        log_message = (
+            f"☁️ Creating Streaming TAR from "
+            f"s3://{S3_BUCKET}/{storage_prefix} -> {tar_key}"
+        )
+        logger.info(log_message)
 
         try:
             # Step 1: Collect all file keys
@@ -292,7 +297,7 @@ else:
                     s3_key = obj["Key"]
                     file_size = obj["Size"]
 
-                    # Skip directory markers and empty files if desired, 
+                    # Skip directory markers and empty files if desired,
                     # but TAR can handle empty files. Skipping directory markers is good.
                     if s3_key == storage_prefix or s3_key.endswith("/"):
                         continue
@@ -308,10 +313,10 @@ else:
             # Step 2: Stream to S3
             stream_start = time.time()
             total_original_size = 0
-            
+
             # Create the multipart writer
             writer = S3MultipartUploadWriter(s3_client, S3_BUCKET, tar_key)
-            
+
             try:
                 # Open tarfile in stream mode writing to our custom writer
                 # mode='w|' is for stream writing (no seeking)
@@ -319,26 +324,26 @@ else:
                     for s3_key, file_size in file_objects:
                         # Calculate relative path for TAR
                         relative_path = s3_key[len(storage_prefix):].lstrip("/")
-                        
+
                         # Create TarInfo
                         tar_info = tarfile.TarInfo(name=relative_path)
                         tar_info.size = file_size
-                        tar_info.mtime = time.time() # Or use obj['LastModified'] if we had it
-                        
+                        tar_info.mtime = time.time()  # Or use obj['LastModified'] if we had it
+
                         # Get streaming body from S3
                         s3_obj = s3_client.get_object(Bucket=S3_BUCKET, Key=s3_key)
                         s3_stream = s3_obj['Body']
-                        
+
                         # Add to TAR
                         # tarfile.addfile reads from fileobj until tar_info.size is reached
                         tar.addfile(tar_info, fileobj=s3_stream)
-                        
+
                         total_original_size += file_size
                         # logger.debug(f"Added {relative_path} ({file_size} bytes)")
 
             except Exception as e:
                 logger.error(f"Streaming failed: {e}")
-                writer._abort() # Ensure we abort if tar writing fails
+                writer._abort()  # Ensure we abort if tar writing fails
                 raise
             finally:
                 # Close writer to finish upload
@@ -346,7 +351,7 @@ else:
 
             stream_time = time.time() - stream_start
             total_time = time.time() - start_time
-            
+
             final_size = writer.total_bytes_uploaded
 
             logger.info(
@@ -357,14 +362,14 @@ else:
             )
 
             return {
-                "zip_key": tar_key, # Keeping key name for compatibility
+                "zip_key": tar_key,  # Keeping key name for compatibility
                 "file_count": len(file_objects),
                 "zip_size_bytes": final_size,
                 "original_size_bytes": total_original_size,
                 "collect_time_seconds": collect_time,
-                "download_time_seconds": 0, # N/A
-                "zip_time_seconds": stream_time, # It's all one stream now
-                "upload_time_seconds": stream_time, # It's all one stream now
+                "download_time_seconds": 0,  # N/A
+                "zip_time_seconds": stream_time,  # It's all one stream now
+                "upload_time_seconds": stream_time,  # It's all one stream now
                 "total_time_seconds": total_time,
             }
 
@@ -376,14 +381,15 @@ else:
         storage_prefix: str, zip_key: str
     ) -> Dict[str, Any]:
         """
-        Create archive from S3 files. 
+        Create archive from S3 files.
         NOW USES STREAMING TAR instead of ZIP for S3 to handle large files.
         """
         # Ensure extension is .tar if we can, but we must respect the input key.
         # If the user asks for .zip, we will still produce a TAR stream but write it to that key.
-        # This might confuse some unarchivers, but it's the requested behavior to "Replace the entire ZIP-creation pipeline"
+        # This might confuse some unarchivers, but it's the requested behavior to
+        # "Replace the entire ZIP-creation pipeline"
         # and "Does NOT compress... just pure streaming .tar".
-        
+
         return await create_tar_stream_from_s3(storage_prefix, zip_key)
 
 

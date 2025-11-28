@@ -266,12 +266,12 @@ async def create_artifact(
 
         # Check if archive already exists
         if storage_adapter.object_exists(zip_key):
-             logger.info(f"Archive already exists at {zip_key}. Skipping creation.")
-             zip_result = {
-                 "file_count": metadata.get('file_count', 0),
-                 "zip_size_bytes": 0, # Unknown without head_object, but acceptable for now
-                 "cached": True
-             }
+            logger.info(f"Archive already exists at {zip_key}. Skipping creation.")
+            zip_result = {
+                "file_count": metadata.get('file_count', 0),
+                "zip_size_bytes": 0,  # Unknown without head_object, but acceptable for now
+                "cached": True
+            }
         else:
             # Optimization: For Kaggle datasets, check if a pre-made ZIP exists
             # This avoids zipping huge datasets on the fly
@@ -563,17 +563,17 @@ async def update_artifact(
         # Ensure no double slashes if s3_prefix has trailing slash
         clean_prefix = s3_prefix.rstrip("/")
         zip_key = f"downloads/{clean_prefix}/archive.tar"
-        
+
         logger.info(f"Creating new archive file: {zip_key}")
-        
+
         # Check if archive already exists
         if storage_adapter.object_exists(zip_key):
-             logger.info(f"Archive already exists at {zip_key}. Skipping creation.")
-             zip_result = {
-                 "file_count": download_result.get('file_count', 0),
-                 "zip_size_bytes": 0,
-                 "cached": True
-             }
+            logger.info(f"Archive already exists at {zip_key}. Skipping creation.")
+            zip_result = {
+                "file_count": download_result.get('file_count', 0),
+                "zip_size_bytes": 0,
+                "cached": True
+            }
         else:
             zip_result = await create_zip_from_storage(s3_prefix, zip_key)
             logger.info(f"Created archive with {zip_result['file_count']} files")
