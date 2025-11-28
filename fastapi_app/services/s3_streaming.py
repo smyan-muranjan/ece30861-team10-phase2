@@ -26,8 +26,12 @@ adapter = HTTPAdapter(pool_connections=100, pool_maxsize=100, max_retries=retrie
 session.mount('https://', adapter)
 session.mount('http://', adapter)
 
+from botocore.config import Config
+
 # Instantiate boto3 client at module level
-s3_client = boto3.client("s3")
+# Increase pool size to handle concurrent uploads (default is 10)
+config = Config(max_pool_connections=50)
+s3_client = boto3.client("s3", config=config)
 
 
 class S3StreamUploader:
