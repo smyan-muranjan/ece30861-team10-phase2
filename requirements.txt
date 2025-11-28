@@ -26,6 +26,7 @@ tqdm==4.67.1
 typing_extensions==4.15.0
 urllib3==2.5.0
 boto3>=1.28.0 # Added for AWS interaction
+google-re2>=1.0  # Added for safe regex execution (ReDoS protection)
 
 # Testing dependencies
 pytest>=7.4.0

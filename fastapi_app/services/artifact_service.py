@@ -476,13 +476,14 @@ async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
     Returns:
         List of artifact dictionaries matching the regex pattern
     """
-    import re
-
+    import re2
+    
     try:
         # Validate regex pattern
         try:
-            compiled_regex = re.compile(regex_pattern, re.IGNORECASE)
-        except re.error as e:
+            # re2.compile ensures linear time execution, preventing ReDoS
+            compiled_regex = re2.compile(regex_pattern, re2.IGNORECASE)
+        except re2.error as e:
             logger.error("Invalid regex pattern: %s - %s", regex_pattern, e)
             raise ValueError(f"Invalid regex pattern: {str(e)}") from e
 
