@@ -657,6 +657,8 @@ async def list_artifacts(
             status_code=400, detail="At least one query must be provided"
         )
 
+    logger.info(f"Received artifact search query: {queries}")
+
     # Parse offset (defaults to 0)
     current_offset = int(offset) if offset else 0
     page_size = 100  # Results per page
