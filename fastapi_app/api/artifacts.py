@@ -171,6 +171,11 @@ async def create_artifact(
             data.url, expected_category=artifact_type.value
         )
 
+        # Override name if provided in request body
+        if data.name:
+            logger.info(f"Overriding artifact name with provided name: {data.name}")
+            name = data.name
+
         # Validate artifact type matches detected category
         if artifact_type.value.upper() != category.upper():
             raise HTTPException(

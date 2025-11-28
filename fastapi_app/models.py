@@ -55,6 +55,7 @@ class ArtifactData(BaseModel):
     JSProgram: Optional[str] = Field(
         None, description="JavaScript program for sensitive models"
     )
+    name: Optional[str] = Field(None, description="Optional name override")
 
     class Config:
         # Exclude None fields from response
