@@ -7,12 +7,12 @@ import logging
 from typing import Any, Dict
 from urllib.parse import urlparse
 
+from .s3_streaming import s3_client  # Reuse global client
 from .s3_streaming import (
     S3StreamUploader,
     download_github_to_s3_streaming,
     download_huggingface_to_s3_streaming,
     download_kaggle_to_s3_streaming,
-    s3_client,  # Reuse global client
 )
 
 logger = logging.getLogger(__name__)

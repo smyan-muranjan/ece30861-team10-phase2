@@ -7,12 +7,12 @@ Refactored to match high-throughput streaming architecture.
 import logging
 import os
 import struct
-import zlib
 import time
+import zlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict
 from urllib.parse import urlparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from requests.adapters import HTTPAdapter

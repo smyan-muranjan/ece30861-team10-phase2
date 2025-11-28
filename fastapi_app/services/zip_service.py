@@ -118,8 +118,9 @@ if USE_LOCAL_STORAGE:
 
 else:
 
-    import boto3
     import tarfile
+
+    import boto3
 
     S3_BUCKET = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
     S3_REGION = os.environ.get("AWS_REGION", "us-east-1")

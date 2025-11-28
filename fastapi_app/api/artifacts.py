@@ -444,9 +444,9 @@ async def update_artifact(
     Does not re-rate the artifact, only updates the stored files.
     """
     from ..database import get_db
+    from ..services import storage_adapter
     from ..services.artifact_service import update_artifact as update_artifact_db
     from ..services.download_service import download_artifact_to_storage
-    from ..services import storage_adapter
     from ..services.storage_adapter import delete_objects
     from ..services.zip_service import create_zip_from_storage
 

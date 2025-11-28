@@ -2,16 +2,17 @@ import logging
 import os
 import struct
 import time
+import zlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 import boto3
 import requests
-import zlib
 from boto3.s3.transfer import TransferConfig  # type: ignore
+from botocore.config import Config
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger(__name__)
 # Set boto3/s3transfer logs to WARNING to reduce noise
@@ -25,8 +26,6 @@ retries = Retry(total=3, backoff_factor=0.5, status_forcelist=[500, 502, 503, 50
 adapter = HTTPAdapter(pool_connections=100, pool_maxsize=100, max_retries=retries)
 session.mount('https://', adapter)
 session.mount('http://', adapter)
-
-from botocore.config import Config
 
 # Instantiate boto3 client at module level
 # Increase pool size to handle concurrent uploads (default is 10)

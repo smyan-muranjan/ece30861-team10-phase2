@@ -9,13 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import boto3
-from watchtower import CloudWatchLogHandler
-
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from watchtower import CloudWatchLogHandler
 
 if TYPE_CHECKING:
     from fastapi_app.api import artifacts, authentication, health, reset, tracks
