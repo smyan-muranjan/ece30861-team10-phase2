@@ -482,7 +482,8 @@ async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
         # Validate regex pattern
         try:
             # re2.compile ensures linear time execution, preventing ReDoS
-            compiled_regex = re2.compile(regex_pattern, re2.IGNORECASE)
+            # re2 module doesn't support flags argument, use inline flag for case insensitivity
+            compiled_regex = re2.compile(f"(?i){regex_pattern}")
         except re2.error as e:
             logger.error("Invalid regex pattern: %s - %s", regex_pattern, e)
             raise ValueError(f"Invalid regex pattern: {str(e)}") from e

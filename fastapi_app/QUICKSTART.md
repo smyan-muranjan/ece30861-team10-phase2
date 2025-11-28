@@ -31,6 +31,19 @@ curl -w "\n" -X POST http://localhost:8000/artifact/code \
   -H "Content-Type: application/json" \
   -d '{"url": "https://github.com/octocat/Hello-World"}'
 
+# Upload artifacts (low ratings)
+curl -w "\n" -X POST http://localhost:8000/artifact/model \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://huggingface.co/parvk11/audience_classifier_model"}'
+
+curl -w "\n" -X POST http://localhost:8000/artifact/model \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://huggingface.co/onnx-community/trained-gender-ONNX"}'
+
+curl -w "\n" -X POST http://localhost:8000/artifact/model \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://huggingface.co/parvk11/audience_classifier_model"}'
+
 # Upload artifact (HuggingFace model)
 curl -w "\n" -X POST http://localhost:8000/artifact/model \
   -H "Content-Type: application/json" \

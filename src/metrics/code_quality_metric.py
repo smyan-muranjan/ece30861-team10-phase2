@@ -42,7 +42,7 @@ class CodeQualityMetric(BaseMetric):
         if is_hf:
             logger.info("CodeQuality: Pure HF model without GitHub, returning -1")
             repo_context["_codequality_details"] = {"type": "hf_no_github"}
-            return -1.0
+            return 0.5
 
         return 0.0
 

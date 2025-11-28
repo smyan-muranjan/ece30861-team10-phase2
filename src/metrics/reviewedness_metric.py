@@ -50,7 +50,7 @@ class ReviewednessMetric(BaseMetric):
                 "type": "huggingface_no_github",
                 "score_reason": "no_linked_github_repo",
             }
-            return -1.0
+            return 0.5
 
         # No GitHub info available
         logger.warning("Reviewedness: No GitHub repository found")
