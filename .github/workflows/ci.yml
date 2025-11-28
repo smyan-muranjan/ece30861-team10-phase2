@@ -47,4 +47,6 @@ jobs:
           AWS_ACCESS_KEY_ID: test
           AWS_SECRET_ACCESS_KEY: test
           DYNAMODB_TABLE_NAME: test-table
-        run: python3 -m pytest --cov=src --cov-report=term-missing
+        run: |
+          python3 -m pytest --cov=src --cov-report=term-missing
+          python3 -m pytest --cov=fastapi_app --cov-report=term-missing
