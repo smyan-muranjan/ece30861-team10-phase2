@@ -167,9 +167,12 @@ async def create_artifact(
         logger.info(
             f"Creating artifact type={artifact_type.value}, url={data.url}")
 
-        category, name, version, ctx = await get_artifact_metadata(
+        category, extracted_name, version, ctx = await get_artifact_metadata(
             data.url, expected_category=artifact_type.value
         )
+
+        # Default name to extracted name
+        name = extracted_name
 
         # Override name if provided in request body
         if data.name:
@@ -184,14 +187,20 @@ async def create_artifact(
             )
 
         # Step 2: Check if artifact already exists
+        # Check using the name we will save to DB (the overridden one if provided)
+        # OR should we check using the extracted name? 
+        # If we check using extracted name, we might block creating a new artifact with same content but different name.
+        # But if we check using overridden name, we allow duplicates in DB pointing to same S3 content.
+        # The user wants to reuse S3 content. So duplicates in DB are probably expected if they are renaming.
+        # However, `check_artifact_exists` checks by (name, version, category).
         existing_id = await check_artifact_exists(name, version, category)
         if existing_id:
             raise HTTPException(
                 status_code=409, detail=f"Artifact already exists with ID {existing_id}"
             )
 
-        # Generate storage paths
-        s3_prefix = f"{category.lower()}/{name}/{version}"
+        # Generate storage paths using EXTRACTED name to preserve S3 structure
+        s3_prefix = f"{category.lower()}/{extracted_name}/{version}"
 
         # Step 3: Create temporary DB entry for rating
         artifact_id = await create_artifact_db(
