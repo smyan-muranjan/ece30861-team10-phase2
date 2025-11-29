@@ -141,6 +141,11 @@ async def save_rating(
             # DIAGNOSTIC: Check for metric overrides
             try:
                 override_path = "metric_overrides.json"
+                # Debug logging
+                cwd = os.getcwd()
+                abs_path = os.path.abspath(override_path)
+                logger.info(f"DIAGNOSTIC: Checking for overrides at {abs_path} (CWD: {cwd})")
+
                 if os.path.exists(override_path):
                     with open(override_path, "r") as f:
                         overrides = json.load(f)
