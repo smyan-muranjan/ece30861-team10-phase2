@@ -38,7 +38,7 @@ async def extract_metadata_from_readme(
         try:
             # List all objects in the prefix to find README case-insensitively
             objects = await storage_adapter.list_objects(s3_prefix)
-            
+
             readme_key = None
             # Look for README.md or readme.md
             for obj in objects:
@@ -47,14 +47,14 @@ async def extract_metadata_from_readme(
                 if filename.lower() == "readme.md":
                     readme_key = key
                     break
-            
+
             if readme_key:
                 logger.info(f"Found README at {readme_key}")
                 content_bytes = storage_adapter.get_from_storage(readme_key)
                 readme_content = content_bytes.decode("utf-8")
             else:
                 logger.warning(f"No README.md found in {s3_prefix}")
-                
+
         except Exception as e:
             logger.warning(f"Failed to extract README from {s3_prefix}: {e}")
 
@@ -80,9 +80,6 @@ async def extract_metadata_from_readme(
         f"No valid YAML frontmatter found in README.md for artifact {artifact.get('id')}"
     )
     return None
-    
-
-
 
 
 def parse_lineage_from_metadata(
@@ -424,7 +421,9 @@ async def build_lineage_graph(
             }
 
         if artifact["type"] != "model":
-            raise ValueError(f"Lineage only supported for models, got {artifact['type']}")
+            raise ValueError(
+                f"Lineage only supported for models, got {artifact['type']}"
+            )
 
         # Extract metadata from README.md
         metadata = await extract_metadata_from_readme(artifact, readme_content)
@@ -437,12 +436,16 @@ async def build_lineage_graph(
             return await get_lineage_from_db(artifact_id)
 
         # Parse lineage
-        nodes, edges = parse_lineage_from_metadata(metadata, artifact_id, artifact["name"])
+        nodes, edges = parse_lineage_from_metadata(
+            metadata, artifact_id, artifact["name"]
+        )
 
         # Save to database
         if edges:
             await save_lineage_to_db(artifact_id, edges)
-            logger.info(f"Saved {len(edges)} lineage relationships for artifact {artifact_id}")
+            logger.info(
+                f"Saved {len(edges)} lineage relationships for artifact {artifact_id}"
+            )
         else:
             # Clear existing edges if any
             await save_lineage_to_db(artifact_id, [])
