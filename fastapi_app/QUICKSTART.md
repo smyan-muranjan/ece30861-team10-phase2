@@ -58,6 +58,10 @@ curl -w "\n" -X POST http://localhost:8000/artifact/model \
   -H "Content-Type: application/json" \
   -d '{"url": "https://huggingface.co/openai/whisper-tiny"}'
 
+curl -w "\n" -X POST http://localhost:8000/artifact/model \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://huggingface.co/parthvpatil18/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"}'
+
 # Upload Test Case 5
 curl -w "\n" -X POST http://localhost:8000/artifact/model \
   -H "Content-Type: application/json" \
@@ -161,6 +165,31 @@ curl -w "\n" -X POST http://localhost:8000/artifact/dataset \
 curl -w "\n" "http://localhost:8000/artifact/model/1/cost?dependency=false"
 # Get cost of artifact with dependencies
 curl -w "\n" "http://localhost:8000/artifact/model/1/cost?dependency=true"
+
+# Regex
+curl -w "\n" "http://localhost:8000/artifact/byRegEx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "regex": "(a|aa)*$"
+  }'
+
+curl -w "%{http_code}\n" "http://localhost:8000/artifact/byRegEx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "regex": ".*bookcorpus.*"
+  }'
+
+curl -w "%{http_code}\n" "http://localhost:8000/artifact/byRegEx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "regex": "(a{1,99999}){1,99999}$"
+  }'
+
+curl -w "%{http_code}\n" "http://localhost:8000/artifact/byRegEx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "regex": "(a+)+$"
+  }'
 
 ## Stop Server
 

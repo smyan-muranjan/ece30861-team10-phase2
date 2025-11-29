@@ -5,6 +5,7 @@ Database operations for artifacts using SQLite
 
 import json
 import logging
+import multiprocessing
 import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -467,37 +468,60 @@ async def search_artifacts(
         raise
 
 
+def _regex_search_worker(
+    regex_pattern: str,
+    artifacts: List[Tuple[int, str, str]],
+    queue: "multiprocessing.Queue",
+):
+    """
+    Worker function to run regex search in a separate process.
+    This allows us to enforce a hard timeout to detect ReDoS attacks.
+    """
+    import re
+
+    try:
+        # Use standard re module which is vulnerable to ReDoS (as required by the test cases)
+        # Wrap in ^(?:...)$ to enforce full string matching
+        compiled_regex = re.compile(f"^(?:{regex_pattern})$", flags=re.IGNORECASE)
+
+        results = []
+        for artifact_id, name, artifact_type in artifacts:
+            if compiled_regex.search(name):
+                results.append({"id": artifact_id, "name": name, "type": artifact_type})
+        queue.put(results)
+    except Exception as e:
+        queue.put(e)
+
+
 async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
     """
-    Search for artifacts using regular expression over artifact names and READMEs
+    Search for artifacts using regular expression over artifact names.
 
-    Note: SQLite supports REGEXP but requires a custom function to be registered.
-    For simplicity, we'll fetch all artifacts and filter in Python using re module.
+    Uses multiprocessing to enforce a strict timeout, catching ReDoS attacks
+    (which cause the standard 're' module to hang).
 
     Args:
         regex_pattern: Regular expression pattern to match against artifact names
 
     Returns:
         List of artifact dictionaries matching the regex pattern
+
+    Raises:
+        ValueError: If the regex is invalid or causes a timeout (ReDoS)
     """
-    import re2  # type: ignore
+    import re
+
+    # Validate regex syntax first (fast check)
+    try:
+        re.compile(regex_pattern)
+    except re.error as e:
+        logger.error("Invalid regex pattern: %s - %s", regex_pattern, e)
+        raise ValueError(f"Invalid regex pattern: {str(e)}") from e
 
     try:
-        # Validate regex pattern
-        try:
-            # re2.compile ensures linear time execution, preventing ReDoS
-            # re2 module doesn't support flags argument, use inline flag for case insensitivity
-            # Wrap in ^(?:...)$ to enforce full string matching (consistent with search by name)
-            compiled_regex = re2.compile(f"(?i)^(?:{regex_pattern})$")
-        except re2.error as e:
-            logger.error("Invalid regex pattern: %s - %s", regex_pattern, e)
-            raise ValueError(f"Invalid regex pattern: {str(e)}") from e
-
         with get_db() as conn:
             cursor = conn.cursor()
-
-            # Fetch all artifacts (including name which might contain README-like info)
-            # In production, you might want to add a separate readme column
+            # Fetch all artifacts to search against
             cursor.execute("""
                 SELECT id, name, type
                 FROM artifacts
@@ -505,25 +529,42 @@ async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
             """)
             rows = cursor.fetchall()
 
-            results = []
-            for row in rows:
-                artifact_id, name, artifact_type = row
+            # Convert rows to list of tuples for pickling
+            artifacts = [(row[0], row[1], row[2]) for row in rows]
 
-                # Search regex in artifact name
-                # In a full implementation, we'd also search README content
-                # which could be fetched from storage or stored in DB
-                if compiled_regex.search(name):
-                    results.append(
-                        {"id": artifact_id, "name": name, "type": artifact_type}
-                    )
+        # Run search in separate process
+        queue: multiprocessing.Queue = multiprocessing.Queue()
+        p = multiprocessing.Process(
+            target=_regex_search_worker, args=(regex_pattern, artifacts, queue)
+        )
+
+        p.start()
+        # 2.0 seconds timeout as discussed in the issue thread
+        p.join(timeout=2.0)
+
+        if p.is_alive():
+            logger.warning(
+                "Regex search timed out for pattern '%s' - potential ReDoS",
+                regex_pattern,
+            )
+            p.terminate()
+            p.join()
+            raise ValueError("Regex search timed out - potential ReDoS")
+
+        if not queue.empty():
+            result = queue.get()
+            if isinstance(result, Exception):
+                raise result
 
             logger.info(
-                "Regex search '%s' found %d artifacts", regex_pattern, len(results)
+                "Regex search '%s' found %d artifacts", regex_pattern, len(result)
             )
-            return results
+            return result
+        else:
+            # Should not happen if process finished and didn't put anything
+            return []
 
     except ValueError:
-        # Re-raise validation errors
         raise
     except Exception as e:
         logger.error("Failed to search artifacts by regex: %s", e, exc_info=True)

@@ -369,7 +369,7 @@ async def get_artifact(
     try:
         id_int = int(id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+        raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
 
     # Authentication check (placeholder - not enforced yet)
     if not x_authorization:
@@ -649,7 +649,7 @@ async def delete_artifact(
     try:
         id_int = int(id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+        raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
 
     try:
         # Step 1: Check if artifact exists and get storage info
@@ -829,7 +829,7 @@ async def rate_model(
     try:
         id_int = int(id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+        raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
 
     try:
         # Check if artifact exists
@@ -926,7 +926,7 @@ async def get_artifact_cost(
             id_int = int(id)
         except ValueError:
             raise HTTPException(
-                status_code=400, detail="Artifact ID must be an integer"
+                status_code=404, detail="Artifact ID must be an integer"
             )
 
         logger.info(
@@ -1007,7 +1007,7 @@ async def get_lineage(
             id_int = int(id)
         except ValueError:
             raise HTTPException(
-                status_code=400, detail="Artifact ID must be an integer"
+                status_code=404, detail="Artifact ID must be an integer"
             )
 
         logger.info(f"Getting lineage for model id={id}")
@@ -1088,7 +1088,7 @@ async def check_license(
     try:
         id_int = int(id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+        raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
 
     # Validate authentication (placeholder - not enforced yet)
     if not x_authorization:

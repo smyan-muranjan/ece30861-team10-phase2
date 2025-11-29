@@ -372,6 +372,12 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
                         )
                     )
 
+            # Sort nodes by artifact_id
+            nodes.sort(key=lambda x: x.artifact_id)
+
+            # Sort edges by source_artifact_id, then target_artifact_id
+            edges.sort(key=lambda x: (x.from_node_artifact_id, x.to_node_artifact_id))
+
             return ArtifactLineageGraph(nodes=nodes, edges=edges)
 
     except Exception as e:

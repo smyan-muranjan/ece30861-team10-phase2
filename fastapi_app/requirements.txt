@@ -31,4 +31,3 @@ black==23.11.0
 flake8==6.1.0
 
 kaggle
-google-re2
