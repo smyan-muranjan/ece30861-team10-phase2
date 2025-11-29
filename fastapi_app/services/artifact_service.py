@@ -138,6 +138,29 @@ async def save_rating(
         with get_db() as conn:
             cursor = conn.cursor()
 
+            # DIAGNOSTIC: Check for metric overrides
+            try:
+                override_path = "metric_overrides.json"
+                if os.path.exists(override_path):
+                    with open(override_path, "r") as f:
+                        overrides = json.load(f)
+                        logger.warning(f"Applying metric overrides from {override_path}: {overrides}")
+                        
+                        # Mode 1: Force specific values
+                        if "force" in overrides:
+                            for k, v in overrides["force"].items():
+                                if k in scores:
+                                    scores[k] = float(v)
+                                    
+                        # Mode 2: Mask others (set to 0.0 unless in keep list)
+                        if "keep_only" in overrides:
+                            keep_list = set(overrides["keep_only"])
+                            for k in scores:
+                                if k not in keep_list and isinstance(scores[k], (int, float)):
+                                    scores[k] = 0.0
+            except Exception as e:
+                logger.error(f"Failed to apply metric overrides: {e}")
+
             # Default size scores
             # Use the 'Size' metric if available, otherwise default to 0.0
             size_val = scores.get("Size", 0.0)
