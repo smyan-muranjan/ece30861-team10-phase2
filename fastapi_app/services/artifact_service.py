@@ -157,12 +157,12 @@ async def save_rating(
                                 if k in scores:
                                     scores[k] = float(v)
                                     
-                        # Mode 2: Mask others (set to 0.0 unless in keep list)
+                        # Mode 2: Mask others (set to -1.0 unless in keep list)
                         if "keep_only" in overrides:
                             keep_list = set(overrides["keep_only"])
                             for k in scores:
                                 if k not in keep_list and isinstance(scores[k], (int, float)):
-                                    scores[k] = 0.0
+                                    scores[k] = -1.0
             except Exception as e:
                 logger.error(f"Failed to apply metric overrides: {e}")
 
