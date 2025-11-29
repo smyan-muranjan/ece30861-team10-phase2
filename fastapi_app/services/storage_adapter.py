@@ -29,8 +29,10 @@ if USE_LOCAL_STORAGE:
         storage.delete_file(key)
 
     async def list_objects(prefix: str) -> list:
-        """List objects under prefix"""
-        return storage.list_files(prefix)
+        """List objects under prefix (normalized to match S3 format)"""
+        files = storage.list_files(prefix)
+        # Convert to S3-like format: [{"Key": "path/to/file"}, ...]
+        return [{"Key": f} for f in files]
 
     async def delete_objects(prefix: str) -> int:
         """Delete all objects under prefix"""

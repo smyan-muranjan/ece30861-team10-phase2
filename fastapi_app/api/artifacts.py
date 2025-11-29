@@ -990,7 +990,7 @@ async def get_lineage(
         500: Error building lineage graph
     """
     from ..services.artifact_service import get_artifact_by_id
-    from ..services.lineage_service import build_lineage_graph
+    from ..services.lineage_service import get_lineage_from_db
 
     # Validate authentication (placeholder - not enforced yet)
     if not x_authorization:
@@ -1025,8 +1025,8 @@ async def get_lineage(
                 detail=f"Lineage only supported for models, got {artifact['type']}",
             )
 
-        # Build lineage graph
-        lineage_graph = await build_lineage_graph(id_int)
+        # Get lineage graph from DB
+        lineage_graph = await get_lineage_from_db(id_int)
 
         logger.info(
             f"Lineage graph for artifact {id}: {len(lineage_graph.nodes)} nodes, "
