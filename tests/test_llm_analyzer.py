@@ -52,6 +52,7 @@ class TestLLMAnalyzer:
     def test_init_with_unavailable_client(self, unavailable_analyzer, caplog):
         """Test initialization logs warning when client unavailable."""
         import logging
+
         with caplog.at_level(logging.WARNING):
             # Re-init to trigger warning
             with patch("src.api.llm_analyzer.LLMClient") as mock_client:
@@ -153,7 +154,7 @@ class TestLLMAnalyzer:
         mock_response = MockLLMResponse(
             data=None,  # None to trigger fallback to raw_text extraction
             raw_text="Score: 0.7",
-            latency_ms=120
+            latency_ms=120,
         )
         analyzer.client.ask_json.return_value = mock_response
 
@@ -251,9 +252,7 @@ class TestLLMAnalyzer:
 
     def test_analyze_license_compatibility_fallback(self, unavailable_analyzer):
         """Test license analysis fallback."""
-        score, details = unavailable_analyzer.analyze_license_compatibility(
-            "", "", []
-        )
+        score, details = unavailable_analyzer.analyze_license_compatibility("", "", [])
 
         assert score == -1.0
         assert details["source"] == "ai_unavailable"
@@ -362,9 +361,7 @@ class TestEdgeCases:
         with patch("src.api.llm_analyzer.LLMClient") as mock_client:
             mock_instance = MagicMock()
             mock_instance.is_available.return_value = True
-            mock_instance.ask_json.return_value = MockLLMResponse(
-                data={"score": 0.0}
-            )
+            mock_instance.ask_json.return_value = MockLLMResponse(data={"score": 0.0})
             mock_client.return_value = mock_instance
 
             analyzer = LLMAnalyzer()
@@ -377,9 +374,7 @@ class TestEdgeCases:
         with patch("src.api.llm_analyzer.LLMClient") as mock_client:
             mock_instance = MagicMock()
             mock_instance.is_available.return_value = True
-            mock_instance.ask_json.return_value = MockLLMResponse(
-                data={"score": 0.5}
-            )
+            mock_instance.ask_json.return_value = MockLLMResponse(data={"score": 0.5})
             mock_client.return_value = mock_instance
 
             analyzer = LLMAnalyzer()

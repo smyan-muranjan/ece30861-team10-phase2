@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .llm_client import LLMClient
 
@@ -238,7 +238,7 @@ Example:
 
         user_prompt = f"""Analyze license compatibility:
 
-Detected licenses: {', '.join(detected_licenses) if detected_licenses else 'None'}
+Detected licenses: {", ".join(detected_licenses) if detected_licenses else "None"}
 
 README excerpt:
 {readme[:1500]}
@@ -367,19 +367,21 @@ Example:
         Uses rule-based regex matching for reliability.
         """
         import re
-        
+
         datasets = []
         code = []
-        
+
         # Regex for HuggingFace datasets
         # Matches https://huggingface.co/datasets/owner/repo
-        dataset_pattern = r"https?://huggingface\.co/datasets/([a-zA-Z0-9_\-.]+/[a-zA-Z0-9_\-.]+)"
+        dataset_pattern = (
+            r"https?://huggingface\.co/datasets/([a-zA-Z0-9_\-.]+/[a-zA-Z0-9_\-.]+)"
+        )
         dataset_matches = re.findall(dataset_pattern, readme)
         for match in dataset_matches:
             url = f"https://huggingface.co/datasets/{match}"
             if url not in datasets:
                 datasets.append(url)
-                
+
         # Regex for GitHub repositories
         # Matches https://github.com/owner/repo
         github_pattern = r"https?://github\.com/([a-zA-Z0-9_\-.]+/[a-zA-Z0-9_\-.]+)"
@@ -391,7 +393,7 @@ Example:
             url = f"https://github.com/{match}"
             if url not in code:
                 code.append(url)
-                
+
         return {
             "datasets": datasets,
             "code": code,

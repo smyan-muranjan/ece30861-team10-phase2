@@ -24,8 +24,8 @@ logger = logging.getLogger(__name__)
 session = requests.Session()
 retries = Retry(total=3, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
 adapter = HTTPAdapter(pool_connections=100, pool_maxsize=100, max_retries=retries)
-session.mount('https://', adapter)
-session.mount('http://', adapter)
+session.mount("https://", adapter)
+session.mount("http://", adapter)
 
 LOCAL_STORAGE_DIR = os.environ.get("LOCAL_STORAGE_DIR", "./local_storage")
 MAX_WORKERS = 16
@@ -38,6 +38,7 @@ class ZipStreamReader:
     Reads a Zip stream from a file-like object (e.g. response.raw)
     and yields (filename, file_obj) tuples.
     """
+
     def __init__(self, stream):
         self.stream = stream
         self.buffer = b""
@@ -85,10 +86,10 @@ class ZipStreamReader:
 
             sig_val = struct.unpack("<I", sig)[0]
 
-            if sig_val == 0x04034b50:  # Local File Header
+            if sig_val == 0x04034B50:  # Local File Header
                 self._read_exact(4)
                 yield self._read_local_file_header()
-            elif sig_val == 0x02014b50:  # Central Directory
+            elif sig_val == 0x02014B50:  # Central Directory
                 break
             else:
                 break
@@ -113,6 +114,7 @@ class ZipEntryStream:
     """
     File-like object that reads a single file from the zip stream.
     """
+
     def __init__(self, zip_reader, method, has_data_descriptor, compressed_size):
         self.zr = zip_reader
         self.method = method
@@ -160,7 +162,9 @@ class ZipEntryStream:
                     self.bytes_read += len(chunk)
                     self.buffer += chunk
                 else:
-                    raise NotImplementedError("Stored with Data Descriptor not supported")
+                    raise NotImplementedError(
+                        "Stored with Data Descriptor not supported"
+                    )
 
             elif self.method == 8:
                 if self.zr.buffer:
@@ -194,21 +198,22 @@ class ZipEntryStream:
             sig = self.zr._peek(4)
             if len(sig) == 4:
                 val = struct.unpack("<I", sig)[0]
-                if val == 0x08074b50:
+                if val == 0x08074B50:
                     self.zr._read_exact(16)
                 else:
                     self.zr._read_exact(12)
 
 
-def stream_to_file(stream, file_path: str, chunk_size=1024*1024):
+def stream_to_file(stream, file_path: str, chunk_size=1024 * 1024):
     """Helper to write a stream to a local file."""
     Path(file_path).parent.mkdir(parents=True, exist_ok=True)
-    with open(file_path, 'wb') as f:
+    with open(file_path, "wb") as f:
         while True:
             chunk = stream.read(chunk_size)
             if not chunk:
                 break
             f.write(chunk)
+
 
 # --- Implementations ---
 
@@ -237,7 +242,9 @@ def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     total_size = 0
 
     try:
-        with session.get(zip_url, headers=headers, stream=True, timeout=300) as response:
+        with session.get(
+            zip_url, headers=headers, stream=True, timeout=300
+        ) as response:
             response.raise_for_status()
             response.raw.decode_content = True
 
@@ -331,7 +338,7 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
             with session.get(file_url, stream=True, timeout=60) as response:
                 response.raise_for_status()
                 Path(local_path).parent.mkdir(parents=True, exist_ok=True)
-                with open(local_path, 'wb') as f:
+                with open(local_path, "wb") as f:
                     for chunk in response.iter_content(chunk_size=1024 * 1024):
                         if chunk:
                             f.write(chunk)
@@ -390,6 +397,7 @@ def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
             kaggle_json_path = os.path.expanduser("~/.kaggle/kaggle.json")
             if os.path.exists(kaggle_json_path):
                 import json
+
                 with open(kaggle_json_path) as f:
                     creds = json.load(f)
                     username = creds.get("username")
@@ -459,4 +467,6 @@ def download_artifact_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     elif "kaggle.com" in url:
         return download_kaggle_to_local(url, storage_prefix)
     else:
-        raise ValueError(f"Unsupported URL: {url}. Must be GitHub, HuggingFace, or Kaggle.")
+        raise ValueError(
+            f"Unsupported URL: {url}. Must be GitHub, HuggingFace, or Kaggle."
+        )

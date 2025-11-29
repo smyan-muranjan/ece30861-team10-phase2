@@ -26,14 +26,14 @@ def _clamp_json_object(raw: Optional[str]) -> Dict[str, Any]:
         s = raw.strip()
         start = s.find("{")
         end = s.rfind("}")
-        
+
         if start != -1 and end != -1 and end > start:
-            s = s[start : end + 1]
+            s = s[start:end + 1]
             try:
                 return json.loads(s)
             except Exception:
                 pass
-                
+
         # Fallback: try stripping markdown code blocks
         s = raw.strip()
         if s.startswith("`" * 3):
@@ -45,7 +45,7 @@ def _clamp_json_object(raw: Optional[str]) -> Dict[str, Any]:
                     return json.loads(s)
                 except Exception:
                     pass
-                    
+
         return {}
 
 

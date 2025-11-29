@@ -276,7 +276,9 @@ class LicenseMetric(BaseMetric):
                 # If rule-based detection is uncertain, try AI
                 if detected in ["unknown", "unknown-present-file"] and self.use_ai:
                     try:
-                        ai_result = self._enhance_with_ai(ctx_obj, slugs_hf, repo_context)
+                        ai_result = self._enhance_with_ai(
+                            ctx_obj, slugs_hf, repo_context
+                        )
                         if ai_result is not None:
                             return ai_result
                     except Exception as e:
@@ -298,7 +300,10 @@ class LicenseMetric(BaseMetric):
                             ok, perm, detected = _classify(slugs_github)
 
                             # AI enhancement for uncertain cases
-                            if detected in ["unknown", "unknown-present-file"] and self.use_ai:
+                            if (
+                                detected in ["unknown", "unknown-present-file"]
+                                and self.use_ai
+                            ):
                                 try:
                                     ai_result = self._enhance_with_ai(
                                         code_ctx, slugs_github, repo_context
@@ -306,7 +311,9 @@ class LicenseMetric(BaseMetric):
                                     if ai_result is not None:
                                         return ai_result
                                 except Exception as e:
-                                    logger.warning(f"License: AI enhancement failed: {e}")
+                                    logger.warning(
+                                        f"License: AI enhancement failed: {e}"
+                                    )
 
                             return self._store_and_return(
                                 repo_context,
@@ -349,7 +356,11 @@ class LicenseMetric(BaseMetric):
         """Use AI to enhance license detection for ambiguous cases."""
         try:
             # Check both readme_text (HF) and readme_content (GitHub)
-            readme = getattr(ctx, "readme_text", "") or getattr(ctx, "readme_content", "") or ""
+            readme = (
+                getattr(ctx, "readme_text", "")
+                or getattr(ctx, "readme_content", "")
+                or ""
+            )
 
             # Try to get LICENSE file content
             license_content = ""
@@ -377,8 +388,8 @@ class LicenseMetric(BaseMetric):
                 ai_compatible = details.get("compatible", False)
 
                 # Validate AI result against our rules
-                validated_ok, validated_perm, validated_license = self._validate_ai_result(
-                    ai_license, ai_compatible
+                validated_ok, validated_perm, validated_license = (
+                    self._validate_ai_result(ai_license, ai_compatible)
                 )
 
                 return self._store_and_return(
@@ -423,7 +434,9 @@ class LicenseMetric(BaseMetric):
 
         # If AI says compatible but we can't verify, be conservative
         if ai_compatible:
-            logger.warning(f"AI detected compatible license '{ai_license}' not in our map")
+            logger.warning(
+                f"AI detected compatible license '{ai_license}' not in our map"
+            )
             return False, 0.0, f"unverified:{normalized}"
 
         return False, 0.0, normalized

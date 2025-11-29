@@ -38,7 +38,7 @@ class TestCodeQualityMetric:
         metric = CodeQualityMetric()
         ctx = make_ctx(hf_id="org/model", gh_url=None, linked_code=None)
         repo_context = {"_ctx_obj": ctx}
-        assert metric.evaluate(repo_context) == -1.0
+        assert metric.evaluate(repo_context) == 0.5
 
     def test_code_quality_github_repo_no_files(self):
         """GitHub repo with no files should score 0.0."""

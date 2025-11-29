@@ -6,6 +6,7 @@ Based on ModelGo concepts:
 - Assess whether a GitHub project's license is compatible with a model's license
 - Consider usage context: fine-tuning + inference/generation
 """
+
 import logging
 import os
 import re
@@ -286,17 +287,22 @@ def detect_license_from_github(github_url: str) -> Optional[str]:
                     if spdx_id and spdx_id != "NOASSERTION":
                         logger.info(f"Found license via API: {spdx_id}")
                         return spdx_id
-                
+
                 # Fallback: Check content if spdx_id is missing or NOASSERTION
                 content = license_data.get("content")
                 encoding = license_data.get("encoding")
                 if content and encoding == "base64":
                     import base64
+
                     try:
-                        decoded_content = base64.b64decode(content).decode("utf-8").lower()
+                        decoded_content = (
+                            base64.b64decode(content).decode("utf-8").lower()
+                        )
                         for pattern, license_name in LICENSE_PATTERNS:
                             if re.search(pattern, decoded_content):
-                                logger.info(f"Found license '{license_name}' in license file content")
+                                logger.info(
+                                    f"Found license '{license_name}' in license file content"
+                                )
                                 return license_name
                     except Exception as e:
                         logger.debug(f"Failed to decode license content: {e}")

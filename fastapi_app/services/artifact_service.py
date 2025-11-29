@@ -2,6 +2,7 @@
 Artifact Service
 Database operations for artifacts using SQLite
 """
+
 import json
 import logging
 import os
@@ -169,7 +170,10 @@ async def save_rating(
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 """,
                 (
-                    artifact_id, name, category, net_score,
+                    artifact_id,
+                    name,
+                    category,
+                    net_score,
                     scores.get("net_score_latency", 0.0),
                     scores.get("RampUp", 0.0),
                     scores.get("ramp_up_time_latency", 0.0),
@@ -476,8 +480,8 @@ async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
     Returns:
         List of artifact dictionaries matching the regex pattern
     """
-    import re2
-    
+    import re2  # type: ignore
+
     try:
         # Validate regex pattern
         try:
@@ -537,7 +541,7 @@ async def get_artifact_readme(url: str) -> str:
         # We don't know the category for sure, but we can guess or let it auto-detect
         # For cost calculation, we mostly care about models having dependencies
         category, ctx = build_context_for_url(url)
-        
+
         # Extract README text from context
         readme = getattr(ctx, "readme_text", "")
         if not readme:
@@ -545,7 +549,7 @@ async def get_artifact_readme(url: str) -> str:
             # But build_context_for_url should have handled it
             logger.warning(f"No README text found in context for {url}")
             return ""
-            
+
         return readme
     except Exception as e:
         logger.warning(f"Failed to fetch README for {url}: {e}")
@@ -557,16 +561,17 @@ async def calculate_artifact_cost(
 ) -> Dict[str, Any]:
     """
     Calculate the cost (size in MB) of an artifact and optionally its dependencies.
-    
+
     Args:
         artifact_id: ID of the artifact
         include_dependencies: Whether to include dependencies in the calculation
-        
+
     Returns:
         Dictionary with cost information matching ArtifactCost schema
     """
-    from ..services import storage_adapter
     from src.api.llm_analyzer import get_llm_analyzer
+
+    from ..services import storage_adapter
 
     # Get artifact info
     artifact = await get_artifact_by_id(artifact_id)
@@ -581,64 +586,65 @@ async def calculate_artifact_cost(
     else:
         standalone_cost_mb = 0.0
 
-    result = {
-        str(artifact_id): {
-            "total_cost": standalone_cost_mb
-        }
-    }
-    
+    result = {str(artifact_id): {"total_cost": standalone_cost_mb}}
+
     if include_dependencies:
         # Add standalone cost field
         result[str(artifact_id)]["standalone_cost"] = standalone_cost_mb
-        
+
         # Only models have dependencies we care about (datasets/code)
         if artifact["type"] == "model":
             # 1. Fetch README
             readme = await get_artifact_readme(artifact["url"])
-            
+
             if readme:
                 # 2. Analyze dependencies using LLM
                 analyzer = get_llm_analyzer()
                 deps = analyzer.analyze_dependencies(readme)
-                
+
                 # Combine datasets and code links
                 dep_urls = deps.get("datasets", []) + deps.get("code", [])
-                
+
                 total_deps_cost = 0.0
-                
+
                 for dep_url in dep_urls:
                     # 3. Find artifact by URL (or name)
                     # This is tricky because we store by URL but search by name/type usually
                     # We'll try to find if this URL is already registered
-                    
+
                     # Extract name from URL to search
                     # e.g. https://huggingface.co/datasets/glue -> glue
                     dep_name = dep_url.split("/")[-1]
-                    
+
                     # Search for this artifact
                     # We use a broad search
                     matches, _ = await search_artifacts(name=dep_name, limit=1)
-                    
+
                     if matches:
                         dep_id = matches[0]["id"]
                         # Avoid infinite recursion or cycles - simple check
                         if str(dep_id) not in result:
-                            # Calculate dependency cost (recursive but without dependencies of dependencies for now to keep it simple)
+                            # Calculate dependency cost (recursive but without dependencies of
+                            # dependencies for now to keep it simple)
                             # The spec says "total cost of the artifact, and its dependencies"
-                            # It doesn't explicitly say deep recursion, but let's do one level for now or reuse this function
-                            
-                            # For simplicity and to avoid cycles, we just get the standalone cost of the dependency
+                            # It doesn't explicitly say deep recursion, but let's do one level for
+                            # now or reuse this function
+
+                            # For simplicity and to avoid cycles, we just get the standalone cost
+                            # of the dependency
                             dep_info = await get_artifact_by_id(dep_id)
                             if dep_info and dep_info.get("s3_prefix"):
-                                dep_size = await storage_adapter.calculate_size(dep_info["s3_prefix"])
+                                dep_size = await storage_adapter.calculate_size(
+                                    dep_info["s3_prefix"]
+                                )
                                 dep_cost_mb = dep_size / (1024 * 1024)
-                                
+
                                 result[str(dep_id)] = {
                                     "standalone_cost": dep_cost_mb,
-                                    "total_cost": dep_cost_mb
+                                    "total_cost": dep_cost_mb,
                                 }
                                 total_deps_cost += dep_cost_mb
-                
+
                 # Update main artifact total cost
                 result[str(artifact_id)]["total_cost"] += total_deps_cost
 

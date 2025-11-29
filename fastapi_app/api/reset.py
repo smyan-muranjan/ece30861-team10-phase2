@@ -44,6 +44,4 @@ async def reset_registry(
 
     except Exception as e:
         logger.error(f"Failed to reset registry: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500, detail=f"Internal server error: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")

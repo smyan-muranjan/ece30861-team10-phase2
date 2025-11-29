@@ -77,9 +77,7 @@ class CodeQualityMetric(BaseMetric):
             score, details = analyzer.analyze_code_quality(readme, files)
 
             if score >= 0.0:  # Valid score returned
-                logger.info(
-                    f"CodeQuality: AI analysis successful, score={score:.3f}"
-                )
+                logger.info(f"CodeQuality: AI analysis successful, score={score:.3f}")
                 repo_context["_codequality_details"] = {
                     "type": "ai_analysis",
                     "score": score,

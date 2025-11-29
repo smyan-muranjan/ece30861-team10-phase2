@@ -8,7 +8,7 @@ import zipfile
 from io import BytesIO
 from typing import Dict, List, Optional, Tuple
 
-import yaml
+import yaml  # type: ignore
 
 from ..database import get_db
 from ..models import ArtifactLineageEdge, ArtifactLineageGraph, ArtifactLineageNode
@@ -40,18 +40,18 @@ async def extract_metadata_from_readme(artifact: Dict) -> Optional[Dict]:
                 zip_content = storage_adapter.get_from_storage(zip_key)
 
                 # Extract README.md from zip
-                with zipfile.ZipFile(BytesIO(zip_content), 'r') as zip_file:
+                with zipfile.ZipFile(BytesIO(zip_content), "r") as zip_file:
                     # Try common paths for README.md
                     readme_paths = [
-                        'README.md',
-                        'readme.md',
-                        'model/README.md',
-                        'model/readme.md',
+                        "README.md",
+                        "readme.md",
+                        "model/README.md",
+                        "model/readme.md",
                     ]
 
                     for path in readme_paths:
                         if path in zip_file.namelist():
-                            readme_content = zip_file.read(path).decode('utf-8')
+                            readme_content = zip_file.read(path).decode("utf-8")
                             logger.info(f"Found README.md at {path}")
                             break
             except Exception as e:
@@ -72,7 +72,7 @@ async def extract_metadata_from_readme(artifact: Dict) -> Optional[Dict]:
                 try:
                     if storage_adapter.object_exists(path):
                         content_bytes = storage_adapter.get_from_storage(path)
-                        readme_content = content_bytes.decode('utf-8')
+                        readme_content = content_bytes.decode("utf-8")
                         logger.info(f"Found README.md at {path}")
                         break
                 except Exception as e:
@@ -97,7 +97,9 @@ async def extract_metadata_from_readme(artifact: Dict) -> Optional[Dict]:
             except yaml.YAMLError as e:
                 logger.warning(f"Failed to parse YAML frontmatter: {e}")
 
-        logger.warning(f"No valid YAML frontmatter found in README.md for artifact {artifact.get('id')}")
+        logger.warning(
+            f"No valid YAML frontmatter found in README.md for artifact {artifact.get('id')}"
+        )
         return None
 
     except Exception as e:
@@ -105,8 +107,9 @@ async def extract_metadata_from_readme(artifact: Dict) -> Optional[Dict]:
         return None
 
 
-def parse_lineage_from_metadata(metadata: Dict, artifact_id: int, artifact_name: str) \
- -> Tuple[List[ArtifactLineageNode], List[ArtifactLineageEdge]]:
+def parse_lineage_from_metadata(
+    metadata: Dict, artifact_id: int, artifact_name: str
+) -> Tuple[List[ArtifactLineageNode], List[ArtifactLineageEdge]]:
     """
     Parse lineage information from metadata
 
@@ -122,15 +125,15 @@ def parse_lineage_from_metadata(metadata: Dict, artifact_id: int, artifact_name:
     edges = []
 
     # Add current artifact as a node
-    nodes.append(ArtifactLineageNode(
-        artifact_id=artifact_id,
-        name=artifact_name,
-        source="readme_metadata"
-    ))
+    nodes.append(
+        ArtifactLineageNode(
+            artifact_id=artifact_id, name=artifact_name, source="readme_metadata"
+        )
+    )
 
     # Look for base_model
-    base_model = metadata.get('base_model')
-    
+    base_model = metadata.get("base_model")
+
     # Handle list of base models (e.g. for merges) or single string
     base_models = []
     if isinstance(base_model, str):
@@ -141,31 +144,37 @@ def parse_lineage_from_metadata(metadata: Dict, artifact_id: int, artifact_name:
     for model_name in base_models:
         if not model_name.strip():
             continue
-            
+
         # Try to find parent artifact in database
         # Note: We only link to artifacts that exist in our registry
         parent_artifact = find_artifact_by_name(model_name)
-        
+
         if parent_artifact:
-            parent_id = parent_artifact['id']
-            parent_name = parent_artifact['name']
+            parent_id = parent_artifact["id"]
+            parent_name = parent_artifact["name"]
 
             # Add parent node if not already added
             if not any(n.artifact_id == parent_id for n in nodes):
-                nodes.append(ArtifactLineageNode(
-                    artifact_id=parent_id,
-                    name=parent_name,
-                    source="readme_metadata"
-                ))
+                nodes.append(
+                    ArtifactLineageNode(
+                        artifact_id=parent_id,
+                        name=parent_name,
+                        source="readme_metadata",
+                    )
+                )
 
             # Add edge (parent -> current)
-            edges.append(ArtifactLineageEdge(
-                from_node_artifact_id=parent_id,
-                to_node_artifact_id=artifact_id,
-                relationship="base_model"
-            ))
+            edges.append(
+                ArtifactLineageEdge(
+                    from_node_artifact_id=parent_id,
+                    to_node_artifact_id=artifact_id,
+                    relationship="base_model",
+                )
+            )
         else:
-            logger.info(f"Base model '{model_name}' not found in registry. Skipping lineage edge.")
+            logger.info(
+                f"Base model '{model_name}' not found in registry. Skipping lineage edge."
+            )
 
     return nodes, edges
 
@@ -186,60 +195,45 @@ def find_artifact_by_name(name: str) -> Optional[Dict]:
 
             # Try exact match first
             cursor.execute(
-                "SELECT id, name, type FROM artifacts WHERE name = ? LIMIT 1",
-                (name,)
+                "SELECT id, name, type FROM artifacts WHERE name = ? LIMIT 1", (name,)
             )
             row = cursor.fetchone()
             if row:
-                return {
-                    "id": row[0],
-                    "name": row[1],
-                    "type": row[2]
-                }
+                return {"id": row[0], "name": row[1], "type": row[2]}
 
             # Try partial match (name contains search term)
             cursor.execute(
                 "SELECT id, name, type FROM artifacts WHERE name LIKE ? LIMIT 1",
-                (f"%{name}%",)
+                (f"%{name}%",),
             )
             row = cursor.fetchone()
             if row:
-                return {
-                    "id": row[0],
-                    "name": row[1],
-                    "type": row[2]
-                }
+                return {"id": row[0], "name": row[1], "type": row[2]}
 
             # Try stripping organization prefix (e.g. "microsoft/resnet-50" -> "resnet-50")
             if "/" in name:
                 short_name = name.split("/")[-1]
-                logger.info(f"Trying fallback search for '{short_name}' (derived from '{name}')")
-                
+                logger.info(
+                    f"Trying fallback search for '{short_name}' (derived from '{name}')"
+                )
+
                 # Try exact match with short name
                 cursor.execute(
                     "SELECT id, name, type FROM artifacts WHERE name = ? LIMIT 1",
-                    (short_name,)
+                    (short_name,),
                 )
                 row = cursor.fetchone()
                 if row:
-                    return {
-                        "id": row[0],
-                        "name": row[1],
-                        "type": row[2]
-                    }
-                
+                    return {"id": row[0], "name": row[1], "type": row[2]}
+
                 # Try partial match with short name
                 cursor.execute(
                     "SELECT id, name, type FROM artifacts WHERE name LIKE ? LIMIT 1",
-                    (f"%{short_name}%",)
+                    (f"%{short_name}%",),
                 )
                 row = cursor.fetchone()
                 if row:
-                    return {
-                        "id": row[0],
-                        "name": row[1],
-                        "type": row[2]
-                    }
+                    return {"id": row[0], "name": row[1], "type": row[2]}
 
             return None
 
@@ -248,7 +242,9 @@ def find_artifact_by_name(name: str) -> Optional[Dict]:
         return None
 
 
-async def save_lineage_to_db(artifact_id: int, edges: List[ArtifactLineageEdge]) -> None:
+async def save_lineage_to_db(
+    artifact_id: int, edges: List[ArtifactLineageEdge]
+) -> None:
     """
     Save lineage relationships to database
 
@@ -266,8 +262,7 @@ async def save_lineage_to_db(artifact_id: int, edges: List[ArtifactLineageEdge])
             # Edges where this artifact is the parent (from_artifact_id) are defined
             # in OTHER artifacts' metadata and should be preserved.
             cursor.execute(
-                "DELETE FROM lineage WHERE to_artifact_id = ?",
-                (artifact_id,)
+                "DELETE FROM lineage WHERE to_artifact_id = ?", (artifact_id,)
             )
 
             # Insert new lineage relationships
@@ -279,12 +274,18 @@ async def save_lineage_to_db(artifact_id: int, edges: List[ArtifactLineageEdge])
                         from_artifact_id, to_artifact_id, relationship, source
                     ) VALUES (?, ?, ?, ?)
                     """,
-                    (edge.from_node_artifact_id, edge.to_node_artifact_id,
-                     edge.relationship, "readme_metadata")
+                    (
+                        edge.from_node_artifact_id,
+                        edge.to_node_artifact_id,
+                        edge.relationship,
+                        "readme_metadata",
+                    ),
                 )
 
             conn.commit()
-            logger.info(f"Saved {len(edges)} lineage relationships for artifact {artifact_id}")
+            logger.info(
+                f"Saved {len(edges)} lineage relationships for artifact {artifact_id}"
+            )
 
     except Exception as e:
         logger.error(f"Failed to save lineage to database: {e}", exc_info=True)
@@ -316,7 +317,7 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
                 LEFT JOIN artifacts a2 ON l.to_artifact_id = a2.id
                 WHERE l.from_artifact_id = ? OR l.to_artifact_id = ?
                 """,
-                (artifact_id, artifact_id)
+                (artifact_id, artifact_id),
             )
 
             rows = cursor.fetchall()
@@ -330,42 +331,47 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
 
                 # Add nodes
                 if from_id and from_id not in seen_node_ids:
-                    nodes.append(ArtifactLineageNode(
-                        artifact_id=from_id,
-                        name=from_name or f"artifact_{from_id}",
-                        source=source or "database"
-                    ))
+                    nodes.append(
+                        ArtifactLineageNode(
+                            artifact_id=from_id,
+                            name=from_name or f"artifact_{from_id}",
+                            source=source or "database",
+                        )
+                    )
                     seen_node_ids.add(from_id)
 
                 if to_id and to_id not in seen_node_ids:
-                    nodes.append(ArtifactLineageNode(
-                        artifact_id=to_id,
-                        name=to_name or f"artifact_{to_id}",
-                        source=source or "database"
-                    ))
+                    nodes.append(
+                        ArtifactLineageNode(
+                            artifact_id=to_id,
+                            name=to_name or f"artifact_{to_id}",
+                            source=source or "database",
+                        )
+                    )
                     seen_node_ids.add(to_id)
 
                 # Add edge
                 if from_id and to_id:
-                    edges.append(ArtifactLineageEdge(
-                        from_node_artifact_id=from_id,
-                        to_node_artifact_id=to_id,
-                        relationship=relationship
-                    ))
+                    edges.append(
+                        ArtifactLineageEdge(
+                            from_node_artifact_id=from_id,
+                            to_node_artifact_id=to_id,
+                            relationship=relationship,
+                        )
+                    )
 
             # If no lineage found, at least include the artifact itself
             if not nodes:
                 cursor.execute(
-                    "SELECT id, name FROM artifacts WHERE id = ?",
-                    (artifact_id,)
+                    "SELECT id, name FROM artifacts WHERE id = ?", (artifact_id,)
                 )
                 row = cursor.fetchone()
                 if row:
-                    nodes.append(ArtifactLineageNode(
-                        artifact_id=row[0],
-                        name=row[1],
-                        source="database"
-                    ))
+                    nodes.append(
+                        ArtifactLineageNode(
+                            artifact_id=row[0], name=row[1], source="database"
+                        )
+                    )
 
             return ArtifactLineageGraph(nodes=nodes, edges=edges)
 
@@ -398,7 +404,7 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
     if not artifact:
         raise ValueError(f"Artifact {artifact_id} not found")
 
-    if artifact['type'] != 'model':
+    if artifact["type"] != "model":
         raise ValueError(f"Lineage only supported for models, got {artifact['type']}")
 
     # Try to get existing lineage from database first
@@ -409,17 +415,19 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
 
     # Force rebuild to ensure we have the latest metadata
     # (or we could make this configurable)
-    
+
     # Extract metadata from README.md
     metadata = await extract_metadata_from_readme(artifact)
     if not metadata:
-        logger.warning(f"No metadata found for artifact {artifact_id}, returning graph from DB")
+        logger.warning(
+            f"No metadata found for artifact {artifact_id}, returning graph from DB"
+        )
         # Even if no metadata, we need to clear old edges where this artifact is child
         await save_lineage_to_db(artifact_id, [])
         return await get_lineage_from_db(artifact_id)
 
     # Parse lineage
-    nodes, edges = parse_lineage_from_metadata(metadata, artifact_id, artifact['name'])
+    nodes, edges = parse_lineage_from_metadata(metadata, artifact_id, artifact["name"])
 
     # Save to database
     if edges:

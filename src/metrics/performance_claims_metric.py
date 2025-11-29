@@ -37,9 +37,7 @@ class PerformanceClaimsMetric(BaseMetric):
         # Evaluate based on context type
         return self._evaluate_with_context(ctx_obj, repo_context)
 
-    def _evaluate_with_context(
-        self, ctx: RepoContext, repo_context: dict
-    ) -> float:
+    def _evaluate_with_context(self, ctx: RepoContext, repo_context: dict) -> float:
         """Evaluate performance claims using AI + heuristics."""
         readme = getattr(ctx, "readme_text", "") or ""
         card_data = getattr(ctx, "card_data", {}) or {}
@@ -48,7 +46,9 @@ class PerformanceClaimsMetric(BaseMetric):
         try:
             card_data_str = str(card_data) if card_data else ""
         except Exception as e:
-            logger.warning(f"PerformanceClaims: Failed to convert card_data to string: {e}")
+            logger.warning(
+                f"PerformanceClaims: Failed to convert card_data to string: {e}"
+            )
             card_data_str = ""
 
         is_hf = bool(getattr(ctx, "hf_id", None))
@@ -74,9 +74,7 @@ class PerformanceClaimsMetric(BaseMetric):
         else:
             return self._evaluate_github_heuristic(readme, repo_context)
 
-    def _evaluate_with_ai(
-        self, readme: str, docs: str, repo_context: dict
-    ) -> float:
+    def _evaluate_with_ai(self, readme: str, docs: str, repo_context: dict) -> float:
         """Evaluate using LLM analyzer."""
         try:
             analyzer = get_llm_analyzer()

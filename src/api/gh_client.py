@@ -154,7 +154,8 @@ class GHClient:
         token = os.getenv("GITHUB_TOKEN")
         if not token or not self._is_token_valid(token):
             logging.warning(
-                "GHClient initialization warning: GITHUB_TOKEN is missing or invalid format. Using anonymous access."
+                "GHClient initialization warning: GITHUB_TOKEN is missing or invalid format."
+                "Using anonymous access."
             )
             self._http = _make_session(None)
             self._token_available = False
@@ -176,7 +177,7 @@ class GHClient:
                 "GHClient initialization failed: Exception during token check: %s", e
             )
             sys.exit(1)
-        self._etag_cache: Dict[str, str] = {}
+        self._etag_cache = {}
         logging.debug(
             "GHClient initialized (token=%s)", "present" if token else "absent"
         )

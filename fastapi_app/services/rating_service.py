@@ -2,10 +2,11 @@
 Rating Service
 Integrates with existing Phase 1 rating code from src/
 """
+
 import logging
 import os
 import sys
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Literal, Optional, Tuple, cast
 
 from src.core import build_context_for_url, check_ingest_threshold, evaluate_metrics
 
@@ -56,7 +57,9 @@ async def rate_artifact(
         )
         # Cast category to the expected type for evaluate_metrics
         scores, net_score, latencies = evaluate_metrics(
-            resource_id, category, ctx  # type: ignore[arg-type]
+            resource_id,
+            cast(Literal["MODEL", "DATASET", "CODE"], category),
+            ctx,  # type: ignore[arg-type]
         )
 
         logger.info(f"Rating complete: net_score={net_score:.3f}, scores={scores}")
