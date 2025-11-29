@@ -4,8 +4,7 @@ Extracts and builds lineage graphs from artifact README.md metadata
 """
 
 import logging
-import zipfile
-from io import BytesIO
+
 from typing import Dict, List, Optional, Tuple
 
 import yaml  # type: ignore
@@ -30,35 +29,8 @@ async def extract_metadata_from_readme(artifact: Dict) -> Optional[Dict]:
     readme_content = None
 
     try:
-        # Try to get from zip_key first (if artifact was zipped)
-        if artifact.get("zip_key"):
-            zip_key = artifact["zip_key"]
-            logger.info(f"Extracting README.md from zip: {zip_key}")
-
-            try:
-                # Get zip file from storage
-                zip_content = storage_adapter.get_from_storage(zip_key)
-
-                # Extract README.md from zip
-                with zipfile.ZipFile(BytesIO(zip_content), "r") as zip_file:
-                    # Try common paths for README.md
-                    readme_paths = [
-                        "README.md",
-                        "readme.md",
-                        "model/README.md",
-                        "model/readme.md",
-                    ]
-
-                    for path in readme_paths:
-                        if path in zip_file.namelist():
-                            readme_content = zip_file.read(path).decode("utf-8")
-                            logger.info(f"Found README.md at {path}")
-                            break
-            except Exception as e:
-                logger.warning(f"Failed to extract from zip {zip_key}: {e}")
-
-        # Try to get from s3_prefix (unzipped files) if not found in zip
-        if not readme_content and artifact.get("s3_prefix"):
+        # Try to get from s3_prefix (unzipped files)
+        if artifact.get("s3_prefix"):
             s3_prefix = artifact["s3_prefix"]
             logger.info(f"Extracting README.md from storage prefix: {s3_prefix}")
 
@@ -306,59 +278,82 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
         with get_db() as conn:
             cursor = conn.cursor()
 
-            # Get all lineage relationships involving this artifact
-            cursor.execute(
-                """
-                SELECT DISTINCT
-                    l.from_artifact_id, l.to_artifact_id, l.relationship, l.source,
-                    a1.name as from_name, a2.name as to_name
-                FROM lineage l
-                LEFT JOIN artifacts a1 ON l.from_artifact_id = a1.id
-                LEFT JOIN artifacts a2 ON l.to_artifact_id = a2.id
-                WHERE l.from_artifact_id = ? OR l.to_artifact_id = ?
-                """,
-                (artifact_id, artifact_id),
-            )
-
-            rows = cursor.fetchall()
-
             nodes = []
             edges = []
             seen_node_ids = set()
 
-            for row in rows:
-                from_id, to_id, relationship, source, from_name, to_name = row
-
-                # Add nodes
-                if from_id and from_id not in seen_node_ids:
-                    nodes.append(
-                        ArtifactLineageNode(
-                            artifact_id=from_id,
-                            name=from_name or f"artifact_{from_id}",
-                            source=source or "database",
+            # Perform BFS to find all connected nodes and edges
+            queue = [artifact_id]
+            visited_ids = {artifact_id}
+            
+            while queue:
+                current_id = queue.pop(0)
+                
+                # Get all edges connected to current_id
+                cursor.execute(
+                    """
+                    SELECT 
+                        l.from_artifact_id, l.to_artifact_id, l.relationship, l.source,
+                        a1.name as from_name, a2.name as to_name
+                    FROM lineage l
+                    LEFT JOIN artifacts a1 ON l.from_artifact_id = a1.id
+                    LEFT JOIN artifacts a2 ON l.to_artifact_id = a2.id
+                    WHERE l.from_artifact_id = ? OR l.to_artifact_id = ?
+                    """,
+                    (current_id, current_id),
+                )
+                
+                rows = cursor.fetchall()
+                
+                for row in rows:
+                    from_id, to_id, relationship, source, from_name, to_name = row
+                    
+                    # Add nodes if not seen
+                    if from_id and from_id not in seen_node_ids:
+                        nodes.append(
+                            ArtifactLineageNode(
+                                artifact_id=from_id,
+                                name=from_name or f"artifact_{from_id}",
+                                source=source or "database",
+                            )
                         )
-                    )
-                    seen_node_ids.add(from_id)
+                        seen_node_ids.add(from_id)
+                        if from_id not in visited_ids:
+                            visited_ids.add(from_id)
+                            queue.append(from_id)
 
-                if to_id and to_id not in seen_node_ids:
-                    nodes.append(
-                        ArtifactLineageNode(
-                            artifact_id=to_id,
-                            name=to_name or f"artifact_{to_id}",
-                            source=source or "database",
+                    if to_id and to_id not in seen_node_ids:
+                        nodes.append(
+                            ArtifactLineageNode(
+                                artifact_id=to_id,
+                                name=to_name or f"artifact_{to_id}",
+                                source=source or "database",
+                            )
                         )
-                    )
-                    seen_node_ids.add(to_id)
+                        seen_node_ids.add(to_id)
+                        if to_id not in visited_ids:
+                            visited_ids.add(to_id)
+                            queue.append(to_id)
 
-                # Add edge
-                if from_id and to_id:
-                    edges.append(
-                        ArtifactLineageEdge(
-                            from_node_artifact_id=from_id,
-                            to_node_artifact_id=to_id,
-                            relationship=relationship,
+                    # Add edge if not already added
+                    # We need a unique key for edges to avoid duplicates
+                    edge_key = (from_id, to_id, relationship)
+                    edge_exists = False
+                    for e in edges:
+                        if (e.from_node_artifact_id == from_id and 
+                            e.to_node_artifact_id == to_id and 
+                            e.relationship == relationship):
+                            edge_exists = True
+                            break
+                    
+                    if not edge_exists:
+                        edges.append(
+                            ArtifactLineageEdge(
+                                from_node_artifact_id=from_id,
+                                to_node_artifact_id=to_id,
+                                relationship=relationship,
+                            )
                         )
-                    )
 
             # If no lineage found, at least include the artifact itself
             if not nodes:
