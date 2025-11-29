@@ -319,7 +319,7 @@ async def create_artifact(
                 from ..services.lineage_service import build_lineage_graph
 
                 logger.info(f"Building lineage graph for artifact {artifact_id}")
-                await build_lineage_graph(artifact_id)
+                await build_lineage_graph(artifact_id, readme_content=ctx.readme_text)
             except Exception as e:
                 logger.warning(f"Failed to build lineage graph: {e}")
                 # Don't fail the request, just log it

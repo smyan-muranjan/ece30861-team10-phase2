@@ -4,7 +4,6 @@ Extracts and builds lineage graphs from artifact README.md metadata
 """
 
 import logging
-
 from typing import Dict, List, Optional, Tuple
 
 import yaml  # type: ignore
@@ -16,67 +15,74 @@ from . import storage_adapter
 logger = logging.getLogger(__name__)
 
 
-async def extract_metadata_from_readme(artifact: Dict) -> Optional[Dict]:
+async def extract_metadata_from_readme(
+    artifact: Dict, readme_content: Optional[str] = None
+) -> Optional[Dict]:
     """
     Extract metadata from README.md in stored artifact
 
     Args:
         artifact: Artifact dictionary with s3_prefix or zip_key
+        readme_content: Optional pre-fetched README content
 
     Returns:
         Parsed metadata dictionary, or None if not found
     """
-    readme_content = None
-
-    try:
+    # Use provided content if available
+    if not readme_content:
         # Try to get from s3_prefix (unzipped files)
         if artifact.get("s3_prefix"):
             s3_prefix = artifact["s3_prefix"]
-            logger.info(f"Extracting README.md from storage prefix: {s3_prefix}")
+        logger.info(f"Extracting README.md from storage prefix: {s3_prefix}")
 
-            # Try common paths
-            readme_paths = [
-                f"{s3_prefix}/README.md",
-                f"{s3_prefix}/readme.md",
-            ]
+        try:
+            # List all objects in the prefix to find README case-insensitively
+            objects = await storage_adapter.list_objects(s3_prefix)
+            
+            readme_key = None
+            # Look for README.md or readme.md
+            for obj in objects:
+                key = obj.get("Key", "")
+                filename = key.split("/")[-1]
+                if filename.lower() == "readme.md":
+                    readme_key = key
+                    break
+            
+            if readme_key:
+                logger.info(f"Found README at {readme_key}")
+                content_bytes = storage_adapter.get_from_storage(readme_key)
+                readme_content = content_bytes.decode("utf-8")
+            else:
+                logger.warning(f"No README.md found in {s3_prefix}")
+                
+        except Exception as e:
+            logger.warning(f"Failed to extract README from {s3_prefix}: {e}")
 
-            for path in readme_paths:
-                try:
-                    if storage_adapter.object_exists(path):
-                        content_bytes = storage_adapter.get_from_storage(path)
-                        readme_content = content_bytes.decode("utf-8")
-                        logger.info(f"Found README.md at {path}")
-                        break
-                except Exception as e:
-                    logger.debug(f"Failed to read {path}: {e}")
-                    continue
-
-        if not readme_content:
-            logger.warning(f"No README.md found for artifact {artifact.get('id')}")
-            return None
-
-        # Parse YAML frontmatter
-        # Frontmatter is between two "---" lines at the start of the file
-        if readme_content.startswith("---"):
-            try:
-                # Find the second "---"
-                end_idx = readme_content.find("---", 3)
-                if end_idx != -1:
-                    yaml_content = readme_content[3:end_idx]
-                    metadata = yaml.safe_load(yaml_content)
-                    if isinstance(metadata, dict):
-                        return metadata
-            except yaml.YAMLError as e:
-                logger.warning(f"Failed to parse YAML frontmatter: {e}")
-
-        logger.warning(
-            f"No valid YAML frontmatter found in README.md for artifact {artifact.get('id')}"
-        )
+    if not readme_content:
+        logger.warning(f"No README.md found for artifact {artifact.get('id')}")
         return None
 
-    except Exception as e:
-        logger.error(f"Failed to extract metadata from README: {e}", exc_info=True)
-        return None
+    # Parse YAML frontmatter
+    # Frontmatter is between two "---" lines at the start of the file
+    if readme_content.startswith("---"):
+        try:
+            # Find the second "---"
+            end_idx = readme_content.find("---", 3)
+            if end_idx != -1:
+                yaml_content = readme_content[3:end_idx]
+                metadata = yaml.safe_load(yaml_content)
+                if isinstance(metadata, dict):
+                    return metadata
+        except yaml.YAMLError as e:
+            logger.warning(f"Failed to parse YAML frontmatter: {e}")
+
+    logger.warning(
+        f"No valid YAML frontmatter found in README.md for artifact {artifact.get('id')}"
+    )
+    return None
+    
+
+
 
 
 def parse_lineage_from_metadata(
@@ -278,21 +284,21 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
         with get_db() as conn:
             cursor = conn.cursor()
 
-            nodes = []
-            edges = []
+            nodes: List[ArtifactLineageNode] = []
+            edges: List[ArtifactLineageEdge] = []
             seen_node_ids = set()
 
             # Perform BFS to find all connected nodes and edges
             queue = [artifact_id]
             visited_ids = {artifact_id}
-            
+
             while queue:
                 current_id = queue.pop(0)
-                
+
                 # Get all edges connected to current_id
                 cursor.execute(
                     """
-                    SELECT 
+                    SELECT
                         l.from_artifact_id, l.to_artifact_id, l.relationship, l.source,
                         a1.name as from_name, a2.name as to_name
                     FROM lineage l
@@ -302,12 +308,12 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
                     """,
                     (current_id, current_id),
                 )
-                
+
                 rows = cursor.fetchall()
-                
+
                 for row in rows:
                     from_id, to_id, relationship, source, from_name, to_name = row
-                    
+
                     # Add nodes if not seen
                     if from_id and from_id not in seen_node_ids:
                         nodes.append(
@@ -337,15 +343,16 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
 
                     # Add edge if not already added
                     # We need a unique key for edges to avoid duplicates
-                    edge_key = (from_id, to_id, relationship)
                     edge_exists = False
                     for e in edges:
-                        if (e.from_node_artifact_id == from_id and 
-                            e.to_node_artifact_id == to_id and 
-                            e.relationship == relationship):
+                        if (
+                            e.from_node_artifact_id == from_id
+                            and e.to_node_artifact_id == to_id
+                            and e.relationship == relationship
+                        ):
                             edge_exists = True
                             break
-                    
+
                     if not edge_exists:
                         edges.append(
                             ArtifactLineageEdge(
@@ -375,7 +382,9 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
         raise
 
 
-async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
+async def build_lineage_graph(
+    artifact_id: int, readme_content: Optional[str] = None
+) -> ArtifactLineageGraph:
     """
     Build lineage graph for an artifact
 
@@ -388,49 +397,60 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
 
     Args:
         artifact_id: Artifact ID
+        readme_content: Optional pre-fetched README content
 
     Returns:
         ArtifactLineageGraph
     """
-    from .artifact_service import get_artifact_by_id
+    try:
+        # Get artifact from DB
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, name, type, s3_prefix, zip_key, url FROM artifacts WHERE id = ?",
+                (artifact_id,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError(f"Artifact {artifact_id} not found")
 
-    # Get artifact
-    artifact = await get_artifact_by_id(artifact_id)
-    if not artifact:
-        raise ValueError(f"Artifact {artifact_id} not found")
+            artifact = {
+                "id": row[0],
+                "name": row[1],
+                "type": row[2],
+                "s3_prefix": row[3],
+                "zip_key": row[4],
+                "url": row[5],
+            }
 
-    if artifact["type"] != "model":
-        raise ValueError(f"Lineage only supported for models, got {artifact['type']}")
+        if artifact["type"] != "model":
+            raise ValueError(f"Lineage only supported for models, got {artifact['type']}")
 
-    # Try to get existing lineage from database first
-    # existing_lineage = await get_lineage_from_db(artifact_id)
-    # if existing_lineage.edges:
-    #     logger.info(f"Using existing lineage from database for artifact {artifact_id}")
-    #     return existing_lineage
+        # Extract metadata from README.md
+        metadata = await extract_metadata_from_readme(artifact, readme_content)
+        if not metadata:
+            logger.warning(
+                f"No metadata found for artifact {artifact_id}, returning graph from DB"
+            )
+            # Even if no metadata, we need to clear old edges where this artifact is child
+            await save_lineage_to_db(artifact_id, [])
+            return await get_lineage_from_db(artifact_id)
 
-    # Force rebuild to ensure we have the latest metadata
-    # (or we could make this configurable)
+        # Parse lineage
+        nodes, edges = parse_lineage_from_metadata(metadata, artifact_id, artifact["name"])
 
-    # Extract metadata from README.md
-    metadata = await extract_metadata_from_readme(artifact)
-    if not metadata:
-        logger.warning(
-            f"No metadata found for artifact {artifact_id}, returning graph from DB"
-        )
-        # Even if no metadata, we need to clear old edges where this artifact is child
-        await save_lineage_to_db(artifact_id, [])
+        # Save to database
+        if edges:
+            await save_lineage_to_db(artifact_id, edges)
+            logger.info(f"Saved {len(edges)} lineage relationships for artifact {artifact_id}")
+        else:
+            # Clear existing edges if any
+            await save_lineage_to_db(artifact_id, [])
+            logger.info(f"Saved 0 lineage relationships for artifact {artifact_id}")
+
         return await get_lineage_from_db(artifact_id)
 
-    # Parse lineage
-    nodes, edges = parse_lineage_from_metadata(metadata, artifact_id, artifact["name"])
-
-    # Save to database
-    if edges:
-        await save_lineage_to_db(artifact_id, edges)
-    else:
-        # Even if no new edges found, we still need to clear old ones
-        # (where this artifact is the child)
-        await save_lineage_to_db(artifact_id, [])
-
-    # Return full graph from database (including edges where this artifact is parent)
-    return await get_lineage_from_db(artifact_id)
+    except Exception as e:
+        logger.error(f"Failed to build lineage graph: {e}", exc_info=True)
+        # Return existing graph from DB as fallback
+        return await get_lineage_from_db(artifact_id)
