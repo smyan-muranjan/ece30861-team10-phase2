@@ -310,6 +310,7 @@ def download_huggingface_to_s3_streaming(
             # Optimization 3: Read Content-Length, skip head_object
             with session.get(file_url, stream=True, timeout=60) as response:
                 response.raise_for_status()
+                response.raw.decode_content = True
                 file_size = int(response.headers.get("content-length", 0))
 
                 uploader.stream_file_to_s3(response.raw, s3_key, file_size)
@@ -372,6 +373,7 @@ def download_github_to_s3_streaming(
 
     with session.get(zip_url, headers=headers, stream=True, timeout=60) as response:
         response.raise_for_status()
+        response.raw.decode_content = True
 
         zip_reader = ZipStreamReader(response.raw)
 
@@ -449,6 +451,7 @@ def download_kaggle_to_s3_streaming(
 
     with session.get(url, auth=auth, stream=True, timeout=60) as response:
         response.raise_for_status()
+        response.raw.decode_content = True
 
         # Kaggle returns a zip file
         zip_reader = ZipStreamReader(response.raw)

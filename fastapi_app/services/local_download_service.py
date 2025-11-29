@@ -239,6 +239,7 @@ def download_github_repo_local(url: str, storage_prefix: str) -> Dict[str, Any]:
     try:
         with session.get(zip_url, headers=headers, stream=True, timeout=300) as response:
             response.raise_for_status()
+            response.raw.decode_content = True
 
             zip_reader = ZipStreamReader(response.raw)
 
@@ -329,7 +330,11 @@ def download_huggingface_model_local(url: str, storage_prefix: str) -> Dict[str,
 
             with session.get(file_url, stream=True, timeout=60) as response:
                 response.raise_for_status()
-                stream_to_file(response.raw, local_path)
+                Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+                with open(local_path, 'wb') as f:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            f.write(chunk)
                 return os.path.getsize(local_path)
         except Exception as err:
             logger.warning(f"Failed to download {file_path}: {err}")
@@ -402,6 +407,7 @@ def download_kaggle_to_local(url: str, storage_prefix: str) -> Dict[str, Any]:
 
         with session.get(api_url, auth=auth, stream=True, timeout=300) as response:
             response.raise_for_status()
+            response.raw.decode_content = True
 
             zip_reader = ZipStreamReader(response.raw)
 

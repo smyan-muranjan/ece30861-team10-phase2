@@ -318,6 +318,16 @@ async def create_artifact(
             )
             conn.commit()
 
+        # Step 7.5: Build lineage graph (for models)
+        if category.upper() == "MODEL":
+            try:
+                from ..services.lineage_service import build_lineage_graph
+                logger.info(f"Building lineage graph for artifact {artifact_id}")
+                await build_lineage_graph(artifact_id)
+            except Exception as e:
+                logger.warning(f"Failed to build lineage graph: {e}")
+                # Don't fail the request, just log it
+
         # Step 8: Generate download URL and return
         download_url = storage_adapter.generate_download_url(zip_key)
         logger.info(
@@ -346,7 +356,7 @@ async def create_artifact(
 )
 async def get_artifact(
     artifact_type: ArtifactType,
-    id: int = Path(..., alias="id"),
+    id: str = Path(..., alias="id"),
     x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
@@ -358,6 +368,12 @@ async def get_artifact(
     from ..database import get_db
 
     logger.info(f"Retrieving artifact: type={artifact_type.value}, id={id}")
+
+    # Validate ID is an integer
+    try:
+        id_int = int(id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
 
     # Authentication check (placeholder - not enforced yet)
     if not x_authorization:
@@ -378,7 +394,7 @@ async def get_artifact(
                 FROM artifacts
                 WHERE id = ?
             """,
-                (id,),
+                (id_int,),
             )
             row = cursor.fetchone()
 
@@ -619,19 +635,86 @@ async def update_artifact(
 @router.delete("/artifacts/{artifact_type}/{id}", status_code=200)
 async def delete_artifact(
     artifact_type: ArtifactType,
-    id: int,
+    id: str,
     x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Delete artifact (NON-BASELINE)
     """
-    # TODO: Validate authentication
-    # TODO: Delete from database
-    # TODO: Delete from S3
+    from ..database import get_db
+    from ..services import storage_adapter
+    from ..services.artifact_service import delete_artifact as delete_artifact_db
 
     logger.info(f"Deleting artifact type={artifact_type}, id={id}")
 
-    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
+    # Authentication check (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for delete artifact {id}")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
+
+    # Validate ID is an integer
+    try:
+        id_int = int(id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+
+    try:
+        # Step 1: Check if artifact exists and get storage info
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, name, type, s3_prefix, zip_key
+                FROM artifacts
+                WHERE id = ?
+            """,
+                (id_int,),
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            logger.warning(f"Artifact not found for deletion: id={id}")
+            raise HTTPException(
+                status_code=404, detail="Artifact does not exist")
+
+        artifact_id, name, stored_type, s3_prefix, zip_key = row
+
+        # Step 2: Verify artifact type matches
+        if stored_type.lower() != artifact_type.value.lower():
+            logger.warning(
+                f"Type mismatch for deletion: requested={artifact_type.value}, "
+                f"stored={stored_type} for id={id}"
+            )
+            raise HTTPException(
+                status_code=404, detail="Artifact does not exist")
+
+        # Step 3: Delete files from storage - SKIPPED
+        # We preserve S3/local storage to allow caching/reuse if the artifact is re-created
+        logger.info(f"Preserving storage files for potential reuse: {s3_prefix}, {zip_key}")
+
+        # Step 4: Delete from database
+        deleted = await delete_artifact_db(id_int)
+        
+        if not deleted:
+            # This shouldn't happen since we checked existence, but just in case
+            raise HTTPException(
+                status_code=404, detail="Artifact does not exist"
+            )
+
+        logger.info(f"Successfully deleted artifact {id}")
+        return {"message": "Artifact is deleted"}
+
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error deleting artifact {id}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 @router.post("/artifacts", response_model=List[ArtifactMetadata])
@@ -740,7 +823,7 @@ async def list_artifacts(
 
 @router.get("/artifact/model/{id}/rate", response_model=ModelRating)
 async def rate_model(
-    id: int, x_authorization: str = Header(None, alias="X-Authorization")
+    id: str, x_authorization: str = Header(None, alias="X-Authorization")
 ):
     """
     Get rating for a model artifact (BASELINE)
@@ -762,9 +845,15 @@ async def rate_model(
     """
     from ..services.artifact_service import get_artifact_by_id, get_rating
 
+    # Validate ID is an integer
+    try:
+        id_int = int(id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+
     try:
         # Check if artifact exists
-        artifact = await get_artifact_by_id(id)
+        artifact = await get_artifact_by_id(id_int)
         if not artifact:
             raise HTTPException(
                 status_code=404, detail=f"Artifact with id {id} does not exist"
@@ -778,7 +867,7 @@ async def rate_model(
             )
 
         # Get cached rating from database
-        rating = await get_rating(id)
+        rating = await get_rating(id_int)
 
         if not rating:
             raise HTTPException(
@@ -833,7 +922,7 @@ async def rate_model(
 @router.get("/artifact/{artifact_type}/{id}/cost", response_model=Dict)
 async def get_artifact_cost(
     artifact_type: ArtifactType,
-    id: int,
+    id: str,
     dependency: bool = Query(False),
     x_authorization: str = Header(None, alias="X-Authorization"),
 ):
@@ -841,25 +930,65 @@ async def get_artifact_cost(
     Get size cost of artifact (BASELINE)
     Returns download size in MB
     """
-    # TODO: Validate authentication
-    # TODO: Calculate artifact size from S3
-    # TODO: If dependency=True, include lineage dependencies
+    from ..services.artifact_service import calculate_artifact_cost, get_artifact_by_id
 
-    logger.info(f"Getting cost for artifact type={artifact_type}, id={id}")
+    # Validate authentication (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for cost on artifact {id}")
+        # Uncomment to enforce:
+        # raise HTTPException(
+        #     status_code=403,
+        #     detail="Authentication failed due to invalid or missing AuthenticationToken"
+        # )
 
-    raise HTTPException(status_code=501, detail="Endpoint not yet implemented")
+    try:
+        # Validate ID is an integer
+        try:
+            id_int = int(id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+
+        logger.info(f"Getting cost for artifact type={artifact_type}, id={id}, dependency={dependency}")
+
+        # Verify artifact exists and matches type
+        artifact = await get_artifact_by_id(id_int)
+        if not artifact:
+            raise HTTPException(
+                status_code=404, detail=f"Artifact with id {id} does not exist"
+            )
+
+        if artifact["type"].lower() != artifact_type.value.lower():
+            raise HTTPException(
+                status_code=404,  # Spec says 404 for not found, but mismatch implies found but wrong
+                detail=f"Artifact {id} exists but is not a {artifact_type.value}"
+            )
+
+        # Calculate cost
+        cost_info = await calculate_artifact_cost(id_int, include_dependencies=dependency)
+        
+        return cost_info
+
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error(f"Failed to calculate cost for artifact {id}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500, detail=f"The artifact cost calculator encountered an error: {str(e)}"
+        )
 
 
 @router.get("/artifact/model/{id}/lineage", response_model=ArtifactLineageGraph)
 async def get_lineage(
-    id: int, x_authorization: str = Header(None, alias="X-Authorization")
+    id: str, x_authorization: str = Header(None, alias="X-Authorization")
 ):
     """
     Get lineage graph for model (BASELINE)
-    Parses config.json for parent models/datasets
+    Parses README.md for parent models/datasets
 
     Returns a graph structure with nodes (artifacts) and edges (relationships).
-    The graph is built by parsing the artifact's config.json file to find parent
+    The graph is built by parsing the artifact's README.md file to find parent
     models and training datasets.
 
     Args:
@@ -887,10 +1016,16 @@ async def get_lineage(
         # )
 
     try:
+        # Validate ID is an integer
+        try:
+            id_int = int(id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+
         logger.info(f"Getting lineage for model id={id}")
 
         # Verify artifact exists and is a model
-        artifact = await get_artifact_by_id(id)
+        artifact = await get_artifact_by_id(id_int)
         if not artifact:
             raise HTTPException(
                 status_code=404,
@@ -904,7 +1039,7 @@ async def get_lineage(
             )
 
         # Build lineage graph
-        lineage_graph = await build_lineage_graph(id)
+        lineage_graph = await build_lineage_graph(id_int)
 
         logger.info(
             f"Lineage graph for artifact {id}: {len(lineage_graph.nodes)} nodes, "
@@ -925,7 +1060,7 @@ async def get_lineage(
 
 @router.post("/artifact/model/{id}/license-check", response_model=bool)
 async def check_license(
-    id: int,
+    id: str,
     request: SimpleLicenseCheckRequest,
     x_authorization: str = Header(None, alias="X-Authorization"),
 ):
@@ -963,6 +1098,12 @@ async def check_license(
         f"License check requested: model_id={id}, github_url={request.github_url}"
     )
 
+    # Validate ID is an integer
+    try:
+        id_int = int(id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Artifact ID must be an integer")
+
     # Validate authentication (placeholder - not enforced yet)
     if not x_authorization:
         logger.warning(
@@ -976,7 +1117,7 @@ async def check_license(
 
     try:
         # Step 1: Verify artifact exists and is a model
-        artifact = await get_artifact_by_id(id)
+        artifact = await get_artifact_by_id(id_int)
         if not artifact:
             raise HTTPException(
                 status_code=404, detail=f"Artifact with id {id} does not exist"
@@ -1003,7 +1144,7 @@ async def check_license(
 
         # Step 3: Get model license
         logger.info(f"Retrieving license for model {id}")
-        model_license = get_model_license_from_db(id)
+        model_license = get_model_license_from_db(id_int)
 
         if not model_license or model_license == "unknown":
             logger.warning(f"Model {id} has no detectable license")

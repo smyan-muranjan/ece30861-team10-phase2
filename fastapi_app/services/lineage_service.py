@@ -1,13 +1,14 @@
 """
 Lineage Service
-Extracts and builds lineage graphs from artifact config.json files
+Extracts and builds lineage graphs from artifact README.md metadata
 """
 
-import json
 import logging
 import zipfile
 from io import BytesIO
 from typing import Dict, List, Optional, Tuple
+
+import yaml
 
 from ..database import get_db
 from ..models import ArtifactLineageEdge, ArtifactLineageGraph, ArtifactLineageNode
@@ -16,84 +17,101 @@ from . import storage_adapter
 logger = logging.getLogger(__name__)
 
 
-async def extract_config_json(artifact: Dict) -> Optional[Dict]:
+async def extract_metadata_from_readme(artifact: Dict) -> Optional[Dict]:
     """
-    Extract config.json from stored artifact
+    Extract metadata from README.md in stored artifact
 
     Args:
         artifact: Artifact dictionary with s3_prefix or zip_key
 
     Returns:
-        Parsed config.json as dictionary, or None if not found
+        Parsed metadata dictionary, or None if not found
     """
+    readme_content = None
+
     try:
         # Try to get from zip_key first (if artifact was zipped)
         if artifact.get("zip_key"):
             zip_key = artifact["zip_key"]
-            logger.info(f"Extracting config.json from zip: {zip_key}")
+            logger.info(f"Extracting README.md from zip: {zip_key}")
 
-            # Get zip file from storage
-            zip_content = storage_adapter.get_from_storage(zip_key)
+            try:
+                # Get zip file from storage
+                zip_content = storage_adapter.get_from_storage(zip_key)
 
-            # Extract config.json from zip
-            with zipfile.ZipFile(BytesIO(zip_content), 'r') as zip_file:
-                # Try common paths for config.json
-                config_paths = [
-                    'config.json',
-                    'model/config.json',
-                    'pytorch_model/config.json',
-                    'tf_model/config.json',
-                ]
+                # Extract README.md from zip
+                with zipfile.ZipFile(BytesIO(zip_content), 'r') as zip_file:
+                    # Try common paths for README.md
+                    readme_paths = [
+                        'README.md',
+                        'readme.md',
+                        'model/README.md',
+                        'model/readme.md',
+                    ]
 
-                for config_path in config_paths:
-                    try:
-                        if config_path in zip_file.namelist():
-                            config_content = zip_file.read(config_path)
-                            config_data = json.loads(config_content.decode('utf-8'))
-                            logger.info(f"Found config.json at {config_path}")
-                            return config_data
-                    except (KeyError, json.JSONDecodeError) as e:
-                        logger.debug(f"Failed to read {config_path}: {e}")
-                        continue
+                    for path in readme_paths:
+                        if path in zip_file.namelist():
+                            readme_content = zip_file.read(path).decode('utf-8')
+                            logger.info(f"Found README.md at {path}")
+                            break
+            except Exception as e:
+                logger.warning(f"Failed to extract from zip {zip_key}: {e}")
 
-        # Try to get from s3_prefix (unzipped files)
-        if artifact.get("s3_prefix"):
+        # Try to get from s3_prefix (unzipped files) if not found in zip
+        if not readme_content and artifact.get("s3_prefix"):
             s3_prefix = artifact["s3_prefix"]
-            logger.info(f"Extracting config.json from storage prefix: {s3_prefix}")
+            logger.info(f"Extracting README.md from storage prefix: {s3_prefix}")
 
             # Try common paths
-            config_paths = [
-                f"{s3_prefix}/config.json",
-                f"{s3_prefix}/model/config.json",
-                f"{s3_prefix}/pytorch_model/config.json",
+            readme_paths = [
+                f"{s3_prefix}/README.md",
+                f"{s3_prefix}/readme.md",
             ]
 
-            for config_path in config_paths:
+            for path in readme_paths:
                 try:
-                    if storage_adapter.object_exists(config_path):
-                        config_content = storage_adapter.get_from_storage(config_path)
-                        config_data = json.loads(config_content.decode('utf-8'))
-                        logger.info(f"Found config.json at {config_path}")
-                        return config_data
-                except (json.JSONDecodeError, Exception) as e:
-                    logger.debug(f"Failed to read {config_path}: {e}")
+                    if storage_adapter.object_exists(path):
+                        content_bytes = storage_adapter.get_from_storage(path)
+                        readme_content = content_bytes.decode('utf-8')
+                        logger.info(f"Found README.md at {path}")
+                        break
+                except Exception as e:
+                    logger.debug(f"Failed to read {path}: {e}")
                     continue
 
-        logger.warning(f"No config.json found for artifact {artifact.get('id')}")
+        if not readme_content:
+            logger.warning(f"No README.md found for artifact {artifact.get('id')}")
+            return None
+
+        # Parse YAML frontmatter
+        # Frontmatter is between two "---" lines at the start of the file
+        if readme_content.startswith("---"):
+            try:
+                # Find the second "---"
+                end_idx = readme_content.find("---", 3)
+                if end_idx != -1:
+                    yaml_content = readme_content[3:end_idx]
+                    metadata = yaml.safe_load(yaml_content)
+                    if isinstance(metadata, dict):
+                        return metadata
+            except yaml.YAMLError as e:
+                logger.warning(f"Failed to parse YAML frontmatter: {e}")
+
+        logger.warning(f"No valid YAML frontmatter found in README.md for artifact {artifact.get('id')}")
         return None
 
     except Exception as e:
-        logger.error(f"Failed to extract config.json: {e}", exc_info=True)
+        logger.error(f"Failed to extract metadata from README: {e}", exc_info=True)
         return None
 
 
-def parse_lineage_from_config(config: Dict, artifact_id: int, artifact_name: str) \
+def parse_lineage_from_metadata(metadata: Dict, artifact_id: int, artifact_name: str) \
  -> Tuple[List[ArtifactLineageNode], List[ArtifactLineageEdge]]:
     """
-    Parse lineage information from config.json
+    Parse lineage information from metadata
 
     Args:
-        config: Parsed config.json dictionary
+        metadata: Parsed metadata dictionary
         artifact_id: Current artifact ID
         artifact_name: Current artifact name
 
@@ -107,74 +125,47 @@ def parse_lineage_from_config(config: Dict, artifact_id: int, artifact_name: str
     nodes.append(ArtifactLineageNode(
         artifact_id=artifact_id,
         name=artifact_name,
-        source="config_json"
+        source="readme_metadata"
     ))
 
-    # Common fields in config.json that indicate parent models/datasets
-    parent_fields = [
-        'base_model', 'base_model_name', 'parent_model',
-        'pretrained_model', 'pretrained_model_name',
-        'fine_tuned_from', 'fine_tuned_from_model',
-        'training_dataset', 'dataset', 'train_dataset',
-        'validation_dataset', 'eval_dataset',
-    ]
+    # Look for base_model
+    base_model = metadata.get('base_model')
+    
+    # Handle list of base models (e.g. for merges) or single string
+    base_models = []
+    if isinstance(base_model, str):
+        base_models.append(base_model)
+    elif isinstance(base_model, list):
+        base_models.extend([m for m in base_model if isinstance(m, str)])
 
-    # Look for parent references in config
-    for field in parent_fields:
-        if field in config:
-            parent_value = config[field]
-            if isinstance(parent_value, str) and parent_value.strip():
-                # Try to find parent artifact in database
-                parent_artifact = find_artifact_by_name(parent_value)
-                if parent_artifact:
-                    parent_id = parent_artifact['id']
-                    parent_name = parent_artifact['name']
+    for model_name in base_models:
+        if not model_name.strip():
+            continue
+            
+        # Try to find parent artifact in database
+        # Note: We only link to artifacts that exist in our registry
+        parent_artifact = find_artifact_by_name(model_name)
+        
+        if parent_artifact:
+            parent_id = parent_artifact['id']
+            parent_name = parent_artifact['name']
 
-                    # Add parent node if not already added
-                    if not any(n.artifact_id == parent_id for n in nodes):
-                        nodes.append(ArtifactLineageNode(
-                            artifact_id=parent_id,
-                            name=parent_name,
-                            source="config_json"
-                        ))
+            # Add parent node if not already added
+            if not any(n.artifact_id == parent_id for n in nodes):
+                nodes.append(ArtifactLineageNode(
+                    artifact_id=parent_id,
+                    name=parent_name,
+                    source="readme_metadata"
+                ))
 
-                    # Determine relationship type
-                    relationship = "fine_tuning_dataset" if \
-                                   "dataset" in field.lower() else "parent_model"
-
-                    # Add edge (parent -> current)
-                    edges.append(ArtifactLineageEdge(
-                        from_node_artifact_id=parent_id,
-                        to_node_artifact_id=artifact_id,
-                        relationship=relationship
-                    ))
-
-    # Check for nested structures (e.g., model.config, training_args)
-    if 'model' in config and isinstance(config['model'], dict):
-        model_config = config['model']
-        for field in parent_fields:
-            if field in model_config:
-                parent_value = model_config[field]
-                if isinstance(parent_value, str) and parent_value.strip():
-                    parent_artifact = find_artifact_by_name(parent_value)
-                    if parent_artifact:
-                        parent_id = parent_artifact['id']
-                        parent_name = parent_artifact['name']
-
-                        if not any(n.artifact_id == parent_id for n in nodes):
-                            nodes.append(ArtifactLineageNode(
-                                artifact_id=parent_id,
-                                name=parent_name,
-                                source="config_json"
-                            ))
-
-                        relationship = "fine_tuning_dataset" if \
-                                       "dataset" in field.lower() else "parent_model"
-                        edges.append(ArtifactLineageEdge(
-                            from_node_artifact_id=parent_id,
-                            to_node_artifact_id=artifact_id,
-                            relationship=relationship
-                        ))
+            # Add edge (parent -> current)
+            edges.append(ArtifactLineageEdge(
+                from_node_artifact_id=parent_id,
+                to_node_artifact_id=artifact_id,
+                relationship="base_model"
+            ))
+        else:
+            logger.info(f"Base model '{model_name}' not found in registry. Skipping lineage edge.")
 
     return nodes, edges
 
@@ -219,6 +210,37 @@ def find_artifact_by_name(name: str) -> Optional[Dict]:
                     "type": row[2]
                 }
 
+            # Try stripping organization prefix (e.g. "microsoft/resnet-50" -> "resnet-50")
+            if "/" in name:
+                short_name = name.split("/")[-1]
+                logger.info(f"Trying fallback search for '{short_name}' (derived from '{name}')")
+                
+                # Try exact match with short name
+                cursor.execute(
+                    "SELECT id, name, type FROM artifacts WHERE name = ? LIMIT 1",
+                    (short_name,)
+                )
+                row = cursor.fetchone()
+                if row:
+                    return {
+                        "id": row[0],
+                        "name": row[1],
+                        "type": row[2]
+                    }
+                
+                # Try partial match with short name
+                cursor.execute(
+                    "SELECT id, name, type FROM artifacts WHERE name LIKE ? LIMIT 1",
+                    (f"%{short_name}%",)
+                )
+                row = cursor.fetchone()
+                if row:
+                    return {
+                        "id": row[0],
+                        "name": row[1],
+                        "type": row[2]
+                    }
+
             return None
 
     except Exception as e:
@@ -239,11 +261,16 @@ async def save_lineage_to_db(artifact_id: int, edges: List[ArtifactLineageEdge])
             cursor = conn.cursor()
 
             # Delete existing lineage for this artifact
+            # Only delete edges where this artifact is the child (to_artifact_id)
+            # because those are the relationships defined in THIS artifact's metadata.
+            # Edges where this artifact is the parent (from_artifact_id) are defined
+            # in OTHER artifacts' metadata and should be preserved.
             cursor.execute(
-                "DELETE FROM lineage WHERE from_artifact_id = ? OR to_artifact_id = ?",
-                (artifact_id, artifact_id)
+                "DELETE FROM lineage WHERE to_artifact_id = ?",
+                (artifact_id,)
             )
 
+            # Insert new lineage relationships
             # Insert new lineage relationships
             for edge in edges:
                 cursor.execute(
@@ -253,7 +280,7 @@ async def save_lineage_to_db(artifact_id: int, edges: List[ArtifactLineageEdge])
                     ) VALUES (?, ?, ?, ?)
                     """,
                     (edge.from_node_artifact_id, edge.to_node_artifact_id,
-                     edge.relationship, "config_json")
+                     edge.relationship, "readme_metadata")
                 )
 
             conn.commit()
@@ -353,7 +380,7 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
 
     This function:
     1. Gets the artifact from database
-    2. Extracts config.json from storage
+    2. Extracts metadata from README.md
     3. Parses lineage information
     4. Saves to database
     5. Returns the graph
@@ -375,30 +402,32 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
         raise ValueError(f"Lineage only supported for models, got {artifact['type']}")
 
     # Try to get existing lineage from database first
-    existing_lineage = await get_lineage_from_db(artifact_id)
-    if existing_lineage.edges:
-        logger.info(f"Using existing lineage from database for artifact {artifact_id}")
-        return existing_lineage
+    # existing_lineage = await get_lineage_from_db(artifact_id)
+    # if existing_lineage.edges:
+    #     logger.info(f"Using existing lineage from database for artifact {artifact_id}")
+    #     return existing_lineage
 
-    # Extract config.json
-    config = await extract_config_json(artifact)
-    if not config:
-        logger.warning(f"No config.json found for artifact {artifact_id}, returning empty graph")
-        # Return graph with just the artifact itself
-        return ArtifactLineageGraph(
-            nodes=[ArtifactLineageNode(
-                artifact_id=artifact_id,
-                name=artifact['name'],
-                source="database"
-            )],
-            edges=[]
-        )
+    # Force rebuild to ensure we have the latest metadata
+    # (or we could make this configurable)
+    
+    # Extract metadata from README.md
+    metadata = await extract_metadata_from_readme(artifact)
+    if not metadata:
+        logger.warning(f"No metadata found for artifact {artifact_id}, returning graph from DB")
+        # Even if no metadata, we need to clear old edges where this artifact is child
+        await save_lineage_to_db(artifact_id, [])
+        return await get_lineage_from_db(artifact_id)
 
     # Parse lineage
-    nodes, edges = parse_lineage_from_config(config, artifact_id, artifact['name'])
+    nodes, edges = parse_lineage_from_metadata(metadata, artifact_id, artifact['name'])
 
     # Save to database
     if edges:
         await save_lineage_to_db(artifact_id, edges)
+    else:
+        # Even if no new edges found, we still need to clear old ones
+        # (where this artifact is the child)
+        await save_lineage_to_db(artifact_id, [])
 
-    return ArtifactLineageGraph(nodes=nodes, edges=edges)
+    # Return full graph from database (including edges where this artifact is parent)
+    return await get_lineage_from_db(artifact_id)
