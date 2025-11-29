@@ -139,13 +139,15 @@ async def save_rating(
             cursor = conn.cursor()
 
             # Default size scores
+            # Use the 'Size' metric if available, otherwise default to 0.0
+            size_val = scores.get("Size", 0.0)
             size_score = scores.get(
                 "size_score",
                 {
-                    "raspberry_pi": 0.0,
-                    "jetson_nano": 0.0,
-                    "desktop_pc": 1.0,
-                    "aws_server": 1.0,
+                    "raspberry_pi": size_val,
+                    "jetson_nano": size_val,
+                    "desktop_pc": size_val,
+                    "aws_server": size_val,
                 },
             )
 
@@ -176,25 +178,25 @@ async def save_rating(
                     category,
                     net_score,
                     scores.get("net_score_latency", 0.0),
-                    scores.get("RampUp", 0.0),
+                    scores.get("RampUpTime", 0.0),
                     scores.get("ramp_up_time_latency", 0.0),
                     scores.get("BusFactor", 0.0),
                     scores.get("bus_factor_latency", 0.0),
-                    scores.get("performance_claims", 0.0),
+                    scores.get("PerformanceClaims", 0.0),
                     scores.get("performance_claims_latency", 0.0),
-                    scores.get("LicenseScore", 0.0),
+                    scores.get("License", 0.0),
                     scores.get("license_latency", 0.0),
-                    scores.get("dataset_and_code_score", 0.5),
+                    scores.get("DatasetAvailability", 0.5),
                     scores.get("dataset_and_code_score_latency", 0.0),
-                    scores.get("dataset_quality", 0.5),
+                    scores.get("DatasetQuality", 0.5),
                     scores.get("dataset_quality_latency", 0.0),
-                    scores.get("code_quality", 0.5),
+                    scores.get("CodeQuality", 0.5),
                     scores.get("code_quality_latency", 0.0),
                     scores.get("Reproducibility", 0.0),
                     scores.get("reproducibility_latency", 0.0),
                     scores.get("Reviewedness", -1.0),
                     scores.get("reviewedness_latency", 0.0),
-                    scores.get("TreeScore", 0.0),
+                    scores.get("Treescore", 0.0),
                     scores.get("tree_score_latency", 0.0),
                     json.dumps(size_score),
                     scores.get("size_score_latency", 0.0),
