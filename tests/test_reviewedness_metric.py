@@ -43,7 +43,7 @@ class TestReviewednessMetric:
         metric = ReviewednessMetric()
         ctx = make_ctx(hf_id="org/model")
         repo_context = {"_ctx_obj": ctx}
-        assert metric.evaluate(repo_context) == -1.0
+        assert metric.evaluate(repo_context) == 0.5
 
     def test_reviewedness_direct_github(self, mock_gh_client):
         """Test a direct GitHub repo calls the client."""

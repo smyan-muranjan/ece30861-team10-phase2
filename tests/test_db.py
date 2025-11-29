@@ -76,7 +76,9 @@ class TestDatabaseOperations:
         assert rid > 0
 
         # Add metric
-        db.upsert_metric(None, rid, "quality", 0.85, 150, {"note": "test"}, "v1", ["fp"])
+        db.upsert_metric(
+            None, rid, "quality", 0.85, 150, {"note": "test"}, "v1", ["fp"]
+        )
 
         # Query
         resources = db.query_resources({"name": "workflow-test"})

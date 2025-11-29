@@ -1,4 +1,5 @@
 """Tests for public app functions, covering token validation, URL parsing, and log file env."""
+
 import sys
 from pathlib import Path
 from typing import Any, Optional

@@ -22,17 +22,31 @@ def _clamp_json_object(raw: Optional[str]) -> Dict[str, Any]:
     try:
         return json.loads(raw)
     except Exception:
-        # Sometimes models wrap JSON in code fences — strip and retry.
+        # Try to find the first '{' and last '}'
+        s = raw.strip()
+        start = s.find("{")
+        end = s.rfind("}")
+
+        if start != -1 and end != -1 and end > start:
+            s = s[start:end+1]
+            try:
+                return json.loads(s)
+            except Exception:
+                pass
+
+        # Fallback: try stripping markdown code blocks
         s = raw.strip()
         if s.startswith("`" * 3):
-            s = s.strip("`").lstrip()
-            if s.lower().startswith("json"):
-                s = s[4:]
-        s = s.strip()
-        try:
-            return json.loads(s)
-        except Exception:
-            return {}
+            # Remove first line (```json or ```)
+            lines = s.split("\n")
+            if len(lines) > 2:
+                s = "\n".join(lines[1:-1])
+                try:
+                    return json.loads(s)
+                except Exception:
+                    pass
+
+        return {}
 
 
 class LLMClient:

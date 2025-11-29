@@ -24,8 +24,8 @@ logging.getLogger("urllib3").setLevel(logging.WARNING)
 session = requests.Session()
 retries = Retry(total=3, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
 adapter = HTTPAdapter(pool_connections=100, pool_maxsize=100, max_retries=retries)
-session.mount('https://', adapter)
-session.mount('http://', adapter)
+session.mount("https://", adapter)
+session.mount("http://", adapter)
 
 # Instantiate boto3 client at module level
 # Increase pool size to handle concurrent uploads (default is 10)
@@ -43,7 +43,7 @@ class S3StreamUploader:
             multipart_threshold=64 * 1024 * 1024,
             multipart_chunksize=64 * 1024 * 1024,
             max_concurrency=10,
-            use_threads=True
+            use_threads=True,
         )
 
     def stream_file_to_s3(
@@ -54,10 +54,7 @@ class S3StreamUploader:
         """
         try:
             s3_client.upload_fileobj(
-                file_stream,
-                self.bucket_name,
-                s3_key,
-                Config=self.transfer_config
+                file_stream, self.bucket_name, s3_key, Config=self.transfer_config
             )
             return {"s3_key": s3_key, "status": "success"}
         except Exception as e:
@@ -80,6 +77,7 @@ class S3StreamUploader:
             logger.error(f"Failed to stream URL {url}: {e}")
             raise
 
+
 # --- Zip Streaming Utilities ---
 
 
@@ -88,6 +86,7 @@ class ZipStreamReader:
     Reads a Zip stream from a file-like object (e.g. response.raw)
     and yields (filename, file_obj) tuples.
     """
+
     def __init__(self, stream):
         self.stream = stream
         self.buffer = b""
@@ -136,10 +135,10 @@ class ZipStreamReader:
 
             sig_val = struct.unpack("<I", sig)[0]
 
-            if sig_val == 0x04034b50:  # Local File Header
+            if sig_val == 0x04034B50:  # Local File Header
                 self._read_exact(4)  # Consume signature
                 yield self._read_local_file_header()
-            elif sig_val == 0x02014b50:  # Central Directory
+            elif sig_val == 0x02014B50:  # Central Directory
                 break  # We are done with files
             else:
                 # Unknown signature or end of stream
@@ -171,6 +170,7 @@ class ZipEntryStream:
     """
     File-like object that reads a single file from the zip stream.
     """
+
     def __init__(self, zip_reader, method, has_data_descriptor, compressed_size):
         self.zr = zip_reader
         self.method = method
@@ -231,7 +231,9 @@ class ZipEntryStream:
                     # For now, assume not supported or just read until signature (risky).
                     # Let's try to read until we see a signature? No, that's too slow/complex.
                     # GitHub zipballs use Deflate.
-                    raise NotImplementedError("Stored with Data Descriptor not supported")
+                    raise NotImplementedError(
+                        "Stored with Data Descriptor not supported"
+                    )
 
             elif self.method == 8:  # Deflate
                 # Read raw chunk from stream
@@ -273,10 +275,11 @@ class ZipEntryStream:
             sig = self.zr._peek(4)
             if len(sig) == 4:
                 val = struct.unpack("<I", sig)[0]
-                if val == 0x08074b50:
+                if val == 0x08074B50:
                     self.zr._read_exact(16)  # Sig + 12 bytes
                 else:
                     self.zr._read_exact(12)  # Just 12 bytes
+
 
 # --- Downloader Functions ---
 
@@ -310,6 +313,7 @@ def download_huggingface_to_s3_streaming(
             # Optimization 3: Read Content-Length, skip head_object
             with session.get(file_url, stream=True, timeout=60) as response:
                 response.raise_for_status()
+                response.raw.decode_content = True
                 file_size = int(response.headers.get("content-length", 0))
 
                 uploader.stream_file_to_s3(response.raw, s3_key, file_size)
@@ -339,7 +343,7 @@ def download_huggingface_to_s3_streaming(
         "uploaded_keys": uploaded_keys,
         "total_size_bytes": total_size,
         "file_count": len(uploaded_keys),
-        "download_time_seconds": time.time() - start_time
+        "download_time_seconds": time.time() - start_time,
     }
 
 
@@ -372,6 +376,7 @@ def download_github_to_s3_streaming(
 
     with session.get(zip_url, headers=headers, stream=True, timeout=60) as response:
         response.raise_for_status()
+        response.raw.decode_content = True
 
         zip_reader = ZipStreamReader(response.raw)
 
@@ -408,7 +413,7 @@ def download_github_to_s3_streaming(
     return {
         "uploaded_keys": uploaded_keys,
         "total_size_bytes": total_size,  # 0 for now as we didn't count
-        "file_count": len(uploaded_keys)
+        "file_count": len(uploaded_keys),
     }
 
 
@@ -430,13 +435,16 @@ def download_kaggle_to_s3_streaming(
         kaggle_json_path = os.path.expanduser("~/.kaggle/kaggle.json")
         if os.path.exists(kaggle_json_path):
             import json
+
             with open(kaggle_json_path) as f:
                 creds = json.load(f)
                 username = creds.get("username")
                 key = creds.get("key")
 
     if not username or not key:
-        raise Exception("Kaggle credentials not found (env vars or ~/.kaggle/kaggle.json)")
+        raise Exception(
+            "Kaggle credentials not found (env vars or ~/.kaggle/kaggle.json)"
+        )
 
     # Kaggle API URL
     # https://www.kaggle.com/api/v1/datasets/download/{owner}/{dataset}
@@ -449,6 +457,7 @@ def download_kaggle_to_s3_streaming(
 
     with session.get(url, auth=auth, stream=True, timeout=60) as response:
         response.raise_for_status()
+        response.raw.decode_content = True
 
         # Kaggle returns a zip file
         zip_reader = ZipStreamReader(response.raw)
@@ -473,5 +482,5 @@ def download_kaggle_to_s3_streaming(
     return {
         "uploaded_keys": uploaded_keys,
         "total_size_bytes": 0,
-        "file_count": len(uploaded_keys)
+        "file_count": len(uploaded_keys),
     }

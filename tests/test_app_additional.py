@@ -183,9 +183,11 @@ class TestSetupLogging:
 
     def test_setup_handles_validation_failure_gracefully(self):
         """Test that setup handles log file validation failure."""
-        with patch.dict(os.environ,
-                        {"LOG_LEVEL": "1", "LOG_FILE": "/invalid/path/x.log"},
-                        clear=True):
+        with patch.dict(
+            os.environ,
+            {"LOG_LEVEL": "1", "LOG_FILE": "/invalid/path/x.log"},
+            clear=True,
+        ):
             # Don't mock validate_log_file_env - let it fail naturally
             logging.root.handlers.clear()
             # Should fall back to stderr logging without raising
@@ -261,8 +263,10 @@ class TestReadUrls:
 
     def test_read_csv_format(self):
         """Test reading CSV format with all three URLs."""
-        content = "https://github.com/a,https://huggingface.co/" \
+        content = (
+            "https://github.com/a,https://huggingface.co/"
             "datasets/d,https://huggingface.co/m\n"
+        )
         with patch("builtins.open", mock_open(read_data=content)):
             rows = app.read_urls("test.txt")
             assert len(rows) == 1
@@ -439,7 +443,11 @@ class TestLambdaHandler:
         event = {"pathParameters": {"id": "1"}}
         with patch("src.app.open_db") as mock_db:
             mock_conn = MagicMock()
-            mock_row = {"category": "DATASET", "hf_id": "test", "url": "http://example.com"}
+            mock_row = {
+                "category": "DATASET",
+                "hf_id": "test",
+                "url": "http://example.com",
+            }
             mock_conn.execute.return_value.fetchone.return_value = mock_row
             mock_db.return_value = mock_conn
 

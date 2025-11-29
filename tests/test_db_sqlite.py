@@ -127,7 +127,9 @@ class TestResourceOperations:
 
         # Update with new name
         base_updated = {"name": "updated", "url": "https://example.com"}
-        rid2 = db_sqlite.upsert_resource(None, "MODEL", "test:key1", base_updated, files)
+        rid2 = db_sqlite.upsert_resource(
+            None, "MODEL", "test:key1", base_updated, files
+        )
 
         assert rid == rid2  # Same ID
 
@@ -168,6 +170,7 @@ class TestResourceOperations:
 
     def test_upsert_resource_with_dict_and_object_files(self, temp_db_dir):
         """Test file handling with both dict and object-like files."""
+
         # Test with object-like files
         class FileObj:
             def __init__(self, path, ext, size):
@@ -218,9 +221,7 @@ class TestResourceOperations:
     def test_delete_resource_cascades_metrics(self, temp_db_dir):
         """Test that deleting resource also deletes its metrics."""
         rid = db_sqlite.upsert_resource(None, "CODE", "test:cascade", {}, [])
-        db_sqlite.upsert_metric(
-            None, rid, "test_metric", 0.8, 100, {}, "v1", ["fp1"]
-        )
+        db_sqlite.upsert_metric(None, rid, "test_metric", 0.8, 100, {}, "v1", ["fp1"])
 
         db_sqlite.delete_resource(rid)
 
@@ -365,7 +366,10 @@ class TestErrorHandling:
         original_init = db_sqlite._db_initialized
         db_sqlite._db_initialized = True  # Prevent init
         try:
-            with patch("src.db_sqlite.sqlite3.connect", side_effect=Exception("Connection Error")):
+            with patch(
+                "src.db_sqlite.sqlite3.connect",
+                side_effect=Exception("Connection Error"),
+            ):
                 resource = db_sqlite.get_resource_by_id(1)
                 assert resource is None
         finally:
@@ -393,7 +397,9 @@ class TestErrorHandling:
         original_init = db_sqlite._db_initialized
         db_sqlite._db_initialized = True  # Prevent init
         try:
-            with patch("src.db_sqlite.sqlite3.connect", side_effect=Exception("Query Error")):
+            with patch(
+                "src.db_sqlite.sqlite3.connect", side_effect=Exception("Query Error")
+            ):
                 resources = db_sqlite.query_resources()
                 assert resources == []
         finally:
@@ -431,6 +437,7 @@ class TestLinkResources:
     def test_link_resources_logs_warning(self, temp_db_dir, caplog):
         """Test that link_resources logs a warning (not implemented)."""
         import logging
+
         with caplog.at_level(logging.WARNING):
             db_sqlite.link_resources(None, 1, 2, "depends_on")
         assert "not implemented" in caplog.text.lower()

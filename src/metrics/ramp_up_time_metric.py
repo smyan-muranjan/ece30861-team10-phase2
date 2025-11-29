@@ -67,9 +67,7 @@ class RampUpTimeMetric(BaseMetric):
         logger.info("RampUpTime: Using rule-based fallback")
         return self._evaluate_heuristic(readme, card_data_str, repo_context)
 
-    def _evaluate_with_ai(
-        self, readme: str, docs: str, repo_context: dict
-    ) -> float:
+    def _evaluate_with_ai(self, readme: str, docs: str, repo_context: dict) -> float:
         """Evaluate using LLM analyzer."""
         try:
             analyzer = get_llm_analyzer()

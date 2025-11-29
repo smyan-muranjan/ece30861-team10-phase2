@@ -101,7 +101,9 @@ class ReviewednessMetric(BaseMetric):
                 if isinstance(page_data, list) and page_data:
                     commits_data.extend(page_data)
             except Exception as e:
-                logger.warning(f"Reviewedness: Failed to fetch commits for {owner}/{repo}: {e}")
+                logger.warning(
+                    f"Reviewedness: Failed to fetch commits for {owner}/{repo}: {e}"
+                )
                 # Return reasonable default if we can't fetch commits
                 repo_context["_reviewedness_details"] = {
                     "type": "api_fetch_error",
@@ -146,10 +148,13 @@ class ReviewednessMetric(BaseMetric):
             if fraction < 0.2 and total_commits > 10:
                 # Check for PR references in commit messages
                 pr_ref_count = sum(
-                    1 for c in commits_data
-                    if re.search(r"#\d+|PR \d+|pull request",
-                                 c.get("commit", {}).get("message", ""),
-                                 re.IGNORECASE)
+                    1
+                    for c in commits_data
+                    if re.search(
+                        r"#\d+|PR \d+|pull request",
+                        c.get("commit", {}).get("message", ""),
+                        re.IGNORECASE,
+                    )
                 )
                 # If many commits reference PRs, likely using squash merge
                 if pr_ref_count > total_commits * 0.3:

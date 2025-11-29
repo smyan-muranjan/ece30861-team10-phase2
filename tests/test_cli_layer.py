@@ -1,4 +1,5 @@
 """Tests for CLI layer functionality and app.main_cli."""
+
 import json
 import sys
 from pathlib import Path

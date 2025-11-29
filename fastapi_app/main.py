@@ -80,13 +80,14 @@ if ENABLE_CLOUDWATCH:
         root_logger = logging.getLogger()
         root_logger.addHandler(cw_handler)
 
-        logger.info(f"CloudWatch logging enabled: Group={LOG_GROUP_NAME}, Stream={LOG_STREAM_NAME}")
+        logger.info(
+            f"CloudWatch logging enabled: Group={LOG_GROUP_NAME}, Stream={LOG_STREAM_NAME}"
+        )
     except Exception as e:
         logger.error(f"Failed to setup CloudWatch logging: {e}")
 
 # Log storage mode
-USE_LOCAL_STORAGE = os.environ.get(
-    "USE_LOCAL_STORAGE", "false").lower() == "true"
+USE_LOCAL_STORAGE = os.environ.get("USE_LOCAL_STORAGE", "false").lower() == "true"
 storage_mode = "LOCAL STORAGE" if USE_LOCAL_STORAGE else "S3"
 storage_location = (
     os.environ.get("LOCAL_STORAGE_DIR", "./local_storage")
@@ -111,6 +112,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.middleware("http")
 async def log_requests(request, call_next):
     """
@@ -118,17 +120,17 @@ async def log_requests(request, call_next):
     Logs: Method, URL, Query Params, Headers, and Body.
     """
     import json
-    
+
     # Log basic request info
     logger.info(f"Incoming Request: {request.method} {request.url}")
     logger.info(f"Query Params: {request.query_params}")
-    
+
     # Log headers (redact sensitive info)
     headers = dict(request.headers)
     if "x-authorization" in headers:
         headers["x-authorization"] = "[REDACTED]"
     logger.info(f"Headers: {json.dumps(headers, indent=2)}")
-    
+
     # Log body
     try:
         body_bytes = await request.body()
@@ -146,23 +148,27 @@ async def log_requests(request, call_next):
                 logger.info(f"Body (Binary): {len(body_bytes)} bytes")
         else:
             logger.info("Body: <empty>")
-            
+
         # Restore body for downstream handlers
         # We need to create a new async generator or use a custom stream
-        # But FastAPI/Starlette allows us to just set the scope's stream if we consumed it via request.body()
-        # Actually, request.body() caches the result, so subsequent calls to request.body() work.
-        # However, the stream is consumed. We need to define a receive function that returns the bytes.
-        
+        # But FastAPI/Starlette allows us to just set the scope's stream
+        # if we consumed it via request.body()
+        # Actually, request.body() caches the result, so subsequent calls
+        # to request.body() work.
+        # However, the stream is consumed. We need to define a receive
+        # function that returns the bytes.
+
         async def receive():
             return {"type": "http.request", "body": body_bytes, "more_body": False}
-            
+
         request._receive = receive
-        
+
     except Exception as e:
         logger.error(f"Failed to log request body: {e}")
 
     response = await call_next(request)
     return response
+
 
 # Include API routers (must be before catch-all route)
 app.include_router(health.router, tags=["Health"])
@@ -212,12 +218,22 @@ async def root():
 # Serve React app for all non-API routes (must be last route)
 # This catch-all route handles client-side routing
 if frontend_build.exists():
+
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
         # Don't serve frontend for API routes (these should be handled by routers above)
         api_paths = (
-            "artifact", "artifacts", "health", "reset", "authenticate",
-            "tracks", "docs", "redoc", "openapi.json", "api", "static"
+            "artifact",
+            "artifacts",
+            "health",
+            "reset",
+            "authenticate",
+            "tracks",
+            "docs",
+            "redoc",
+            "openapi.json",
+            "api",
+            "static",
         )
         if any(full_path.startswith(path) for path in api_paths):
             return {"error": "Not found"}
@@ -226,7 +242,10 @@ if frontend_build.exists():
         index_file = frontend_build / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))
-        return {"error": "Frontend not built. Run 'npm run build' in frontend directory."}
+        return {
+            "error": "Frontend not built. Run 'npm run build' in frontend directory."
+        }
+
 
 if __name__ == "__main__":
     import uvicorn

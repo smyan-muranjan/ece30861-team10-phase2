@@ -117,7 +117,6 @@ if USE_LOCAL_STORAGE:
             raise
 
 else:
-
     import tarfile
 
     import boto3
@@ -135,7 +134,9 @@ else:
         and flushes them as multipart upload parts to S3.
         """
 
-        def __init__(self, s3_client, bucket: str, key: str, min_part_size: int = 8 * 1024 * 1024):
+        def __init__(
+            self, s3_client, bucket: str, key: str, min_part_size: int = 8 * 1024 * 1024
+        ):
             self.s3 = s3_client
             self.bucket = bucket
             self.key = key
@@ -150,9 +151,13 @@ else:
 
             # Initialize multipart upload
             try:
-                response = self.s3.create_multipart_upload(Bucket=self.bucket, Key=self.key)
-                self.upload_id = response['UploadId']
-                logger.info(f"Initiated multipart upload for {key} (UploadId: {self.upload_id})")
+                response = self.s3.create_multipart_upload(
+                    Bucket=self.bucket, Key=self.key
+                )
+                self.upload_id = response["UploadId"]
+                logger.info(
+                    f"Initiated multipart upload for {key} (UploadId: {self.upload_id})"
+                )
             except Exception as e:
                 logger.error(f"Failed to initiate multipart upload: {e}")
                 raise
@@ -193,16 +198,17 @@ else:
                     Key=self.key,
                     PartNumber=self.part_number,
                     UploadId=self.upload_id,
-                    Body=data
+                    Body=data,
                 )
 
-                self.parts.append({
-                    'PartNumber': self.part_number,
-                    'ETag': response['ETag']
-                })
+                self.parts.append(
+                    {"PartNumber": self.part_number, "ETag": response["ETag"]}
+                )
 
                 self.total_bytes_uploaded += size
-                logger.debug(f"Uploaded part {self.part_number} ({size / 1024 / 1024:.2f} MB)")
+                logger.debug(
+                    f"Uploaded part {self.part_number} ({size / 1024 / 1024:.2f} MB)"
+                )
 
                 self.part_number += 1
                 self.buffer = io.BytesIO()  # Reset buffer
@@ -226,7 +232,7 @@ else:
                         Bucket=self.bucket,
                         Key=self.key,
                         UploadId=self.upload_id,
-                        MultipartUpload={'Parts': self.parts}
+                        MultipartUpload={"Parts": self.parts},
                     )
                     logger.info(
                         f"Completed multipart upload for {self.key} "
@@ -248,9 +254,7 @@ else:
             if self.upload_id:
                 try:
                     self.s3.abort_multipart_upload(
-                        Bucket=self.bucket,
-                        Key=self.key,
-                        UploadId=self.upload_id
+                        Bucket=self.bucket, Key=self.key, UploadId=self.upload_id
                     )
                     logger.warning(f"Aborted multipart upload {self.upload_id}")
                 except Exception:
@@ -329,11 +333,13 @@ else:
                         # Create TarInfo
                         tar_info = tarfile.TarInfo(name=relative_path)
                         tar_info.size = file_size
-                        tar_info.mtime = time.time()  # Or use obj['LastModified'] if we had it
+                        tar_info.mtime = (
+                            time.time()
+                        )  # Or use obj['LastModified'] if we had it
 
                         # Get streaming body from S3
                         s3_obj = s3_client.get_object(Bucket=S3_BUCKET, Key=s3_key)
-                        s3_stream = s3_obj['Body']
+                        s3_stream = s3_obj["Body"]
 
                         # Add to TAR
                         # tarfile.addfile reads from fileobj until tar_info.size is reached

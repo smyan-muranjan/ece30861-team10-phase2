@@ -34,7 +34,7 @@ jobs:
 
       # Step 5: Run isort (check mode)
       - name: Run isort
-        run: isort --check-only src tests
+        run: isort --check-only src fastapi_app tests
 
       # Step 6: Run mypy
       - name: Run mypy
