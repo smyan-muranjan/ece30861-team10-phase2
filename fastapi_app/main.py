@@ -176,6 +176,9 @@ app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
 app.include_router(tracks.router, tags=["Tracks"])
 app.include_router(reset.router, tags=["Reset"])
+# Performance Test Router (NON-BASELINE)
+from fastapi_app.api import performance_test
+app.include_router(performance_test.router, tags=["Performance Test"])
 
 
 # Initialize database on startup
