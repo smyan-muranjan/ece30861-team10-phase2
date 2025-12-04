@@ -209,31 +209,33 @@ async def get_artifact(
         download_url = None
         if zip_key:
             try:
-                download_url = await storage_adapter.generate_download_url(zip_key)
+                # generate_download_url is synchronous
+                download_url = storage_adapter.generate_download_url(zip_key)
                 logger.info(f"Generated download URL for artifact {id}")
             except Exception as e:
                 logger.error(
-                    f"Failed to generate download URL for artifact {id}: {e}",
-                    exc_info=True,
+                    f"Failed to generate download URL for artifact {id}: {e}"
                 )
                 # Don't fail the request if URL generation fails
                 download_url = None
-            logger.warning(
-                f"No zip_key for artifact {id} - background upload may still be in progress"
-            )
+            else:
+                logger.warning(
+                    f"No zip_key for artifact {id} - background upload may still be in progress"
+                )
 
-        # Build response
-        logger.info(
-            f"Successfully retrieved artifact: name={name}, id={id}, "
-            f"has_download_url={download_url is not None}"
-        )
-
+        # Construct response
         return Artifact(
             metadata=ArtifactMetadata(
-                name=name, id=int(id), type=ArtifactType(artifact_type.value)
+                name=artifact_data["name"],
+                version=artifact_data["version"],
+                id=str(artifact_data["id"]),
+                type=ArtifactType(artifact_data["type"]),
             ),
             data=ArtifactData(
-                url=url, download_url=download_url, JSProgram=None, name=name
+                id=str(artifact_data["id"]),
+                name=artifact_data["name"],
+                url=artifact_data["url"],
+                download_url=download_url,
             ),
         )
 
