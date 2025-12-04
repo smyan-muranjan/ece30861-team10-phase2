@@ -60,8 +60,7 @@ def test_upload_model_success():
 
     if response.status_code != 201:
         print(f"   Response Body: {response.text}")
-        raise Exception(
-            f"Expected status code 201, got {response.status_code}")
+        raise Exception(f"Expected status code 201, got {response.status_code}")
 
     data = response.json()
     print(f"   Success. Response: {json.dumps(data, indent=2)}")
@@ -97,8 +96,7 @@ def test_rate_model_success():
     - Verifies ModelRating schema
     """
     if not created_model_id:
-        raise Exception(
-            "Skipping test: No model ID was created by the upload test.")
+        raise Exception("Skipping test: No model ID was created by the upload test.")
 
     url = f"{API_ENDPOINT}/artifact/model/{created_model_id}/rate"
 
@@ -107,8 +105,7 @@ def test_rate_model_success():
 
     if response.status_code != 200:
         print(f"   Response Body: {response.text}")
-        raise Exception(
-            f"Expected status code 200, got {response.status_code}")
+        raise Exception(f"Expected status code 200, got {response.status_code}")
 
     data = response.json()
     print(f"   Success. Response keys: {list(data.keys())}")
@@ -148,8 +145,7 @@ def test_upload_duplicate_fails():
     - Expects 409 Conflict
     """
     if not created_model_id:
-        raise Exception(
-            "Skipping test: No model ID was created to test duplication.")
+        raise Exception("Skipping test: No model ID was created to test duplication.")
 
     url = f"{API_ENDPOINT}/artifact/model"
     payload = {"url": "https://huggingface.co/google-bert/bert-base-uncased"}
@@ -159,8 +155,7 @@ def test_upload_duplicate_fails():
 
     if response.status_code != 409:
         print(f"   Response Body: {response.text}")
-        raise Exception(
-            f"Expected status code 409, got {response.status_code}")
+        raise Exception(f"Expected status code 409, got {response.status_code}")
 
     print(f"   Got expected 409 Conflict: {response.json().get('error')}")
 
@@ -178,8 +173,7 @@ def test_rate_non_existent_fails():
 
     if response.status_code != 404:
         print(f"   Response Body: {response.text}")
-        raise Exception(
-            f"Expected status code 404, got {response.status_code}")
+        raise Exception(f"Expected status code 404, got {response.status_code}")
 
     print(f"   Got expected 404 Not Found: {response.json().get('error')}")
 

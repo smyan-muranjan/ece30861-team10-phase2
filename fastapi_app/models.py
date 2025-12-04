@@ -55,6 +55,7 @@ class ArtifactData(BaseModel):
     JSProgram: Optional[str] = Field(
         None, description="JavaScript program for sensitive models"
     )
+    name: Optional[str] = Field(None, description="Optional name override")
 
     class Config:
         # Exclude None fields from response
@@ -67,9 +68,6 @@ class ArtifactMetadata(BaseModel):
     name: str
     id: int
     type: ArtifactType
-    version: Optional[str] = Field(
-        None, exclude=True
-    )  # Internal use only, never exposed in API
 
 
 class Artifact(BaseModel):
@@ -98,14 +96,11 @@ class ModelRating(BaseModel):
     """Rating scores for a model - matches OpenAPI spec exactly"""
 
     # Metadata
-    name: str = Field(...,
-                      description="Human-friendly label for the evaluated model")
-    category: str = Field(...,
-                          description="Model category assigned during evaluation")
+    name: str = Field(..., description="Human-friendly label for the evaluated model")
+    category: str = Field(..., description="Model category assigned during evaluation")
 
     # Net Score
-    net_score: float = Field(...,
-                             description="Overall score synthesizing all metrics")
+    net_score: float = Field(..., description="Overall score synthesizing all metrics")
     net_score_latency: float = Field(
         ..., description="Time (seconds) required to compute net_score"
     )
@@ -211,8 +206,7 @@ class ArtifactLineageNode(BaseModel):
 
     artifact_id: int
     name: str
-    source: str = Field(...,
-                        description="Source of lineage info (e.g., config_json)")
+    source: str = Field(..., description="Source of lineage info (e.g., config_json)")
 
 
 class ArtifactLineageEdge(BaseModel):

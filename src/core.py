@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
 
 if TYPE_CHECKING:
     from . import db
-    from .handlers import build_code_context, build_dataset_context, build_model_context
+    from .handlers import (
+        build_code_context,
+        build_dataset_context,
+        build_kaggle_context,
+        build_model_context,
+    )
     from .metric_eval import MetricEval, init_metrics, init_weights
     from .repo_context import RepoContext
     from .url_router import UrlRouter, UrlType
@@ -26,6 +31,7 @@ else:
         from .handlers import (  # type: ignore[no-redef]
             build_code_context,
             build_dataset_context,
+            build_kaggle_context,
             build_model_context,
         )
         from .metric_eval import (  # type: ignore[no-redef]
@@ -40,6 +46,7 @@ else:
         from handlers import (  # type: ignore[no-redef,import-not-found]
             build_code_context,
             build_dataset_context,
+            build_kaggle_context,
             build_model_context,
         )
         from metric_eval import (  # type: ignore[no-redef,import-not-found]
@@ -163,9 +170,12 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
             return model_ctx.gh_url
 
         card_data = getattr(model_ctx, "card_data", {}) or {}
+        logger.info(f"DEBUG: card_data keys: {list(card_data.keys())}")
 
         # Convert entire card_data to string for pattern matching
         card_text = str(card_data)
+        if hasattr(model_ctx, "readme_text") and model_ctx.readme_text:
+            card_text += "\n" + model_ctx.readme_text
 
         # Look for GitHub URLs in the text
         github_pattern = r"https?://github\.com/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)"
@@ -176,7 +186,8 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
             owner, repo = matches[0]
             url = f"https://github.com/{owner}/{repo}"
             # Remove common suffixes
-            url = url.rstrip(".git")
+            if url.endswith(".git"):
+                url = url[:-4]
             logger.info("Found GitHub URL in card text: %s", url)
             return url
 
@@ -207,12 +218,6 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
                     logger.info("Found GitHub URL in tags: %s", match.group(0))
                     return match.group(0)
 
-        # For BERT specifically (known repository)
-        hf_id = getattr(model_ctx, "hf_id", "")
-        if "bert" in hf_id.lower() and "google" in hf_id.lower():
-            logger.info("Using known GitHub repo for Google BERT model")
-            return "https://github.com/google-research/bert"
-
         logger.debug("No GitHub URL found in model card metadata")
         return None
 
@@ -221,11 +226,22 @@ def extract_github_url_from_model_card(model_ctx: "RepoContext") -> Optional[str
         return None
 
 
-def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
+def build_context_for_url(
+    url: str, expected_category: Optional[str] = None
+) -> Tuple["Category", "RepoContext"]:
     """Build RepoContext based on URL type."""
     _prune_closed_logging_handlers()
     logger.info("Building context for URL: %s", url)
-    parsed = UrlRouter().parse(url)
+
+    # Convert expected_category string to UrlType if provided
+    expected_type = None
+    if expected_category:
+        try:
+            expected_type = UrlType[expected_category.upper()]
+        except KeyError:
+            logger.warning("Invalid expected category: %s", expected_category)
+
+    parsed = UrlRouter().parse(url, expected_type=expected_type)
 
     try:
         if parsed.type is UrlType.MODEL:
@@ -262,6 +278,16 @@ def build_context_for_url(url: str) -> Tuple["Category", "RepoContext"]:
 
         if parsed.type is UrlType.DATASET:
             logger.debug("URL classified as DATASET: %s", url)
+            # If it's a GitHub URL (has gh_owner_repo), use code context builder
+            if parsed.gh_owner_repo:
+                logger.info("Using code context for GitHub dataset: %s", url)
+                return "DATASET", build_code_context(url)
+
+            # If it's a Kaggle URL, use kaggle context builder
+            if parsed.kaggle_id:
+                logger.info("Using kaggle context for Kaggle dataset: %s", url)
+                return "DATASET", build_kaggle_context(url)
+
             return "DATASET", build_dataset_context(url)
 
         if parsed.type is UrlType.CODE:

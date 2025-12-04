@@ -283,10 +283,11 @@ def upsert_metric(
 
 def get_resource_by_id(resource_id: int) -> Optional[Dict[str, Any]]:
     """Retrieve resource by ID."""
-    db_conn = _get_connection()
-    cursor = db_conn.cursor()
-
+    db_conn = None
     try:
+        db_conn = _get_connection()
+        cursor = db_conn.cursor()
+
         cursor.execute("SELECT * FROM resources WHERE resource_id = ?", (resource_id,))
         row = cursor.fetchone()
 
@@ -331,7 +332,8 @@ def get_resource_by_id(resource_id: int) -> Optional[Dict[str, Any]]:
         logger.error("Error in get_resource_by_id: %s", e)
         return None
     finally:
-        db_conn.close()
+        if db_conn:
+            db_conn.close()
 
 
 def get_resource_by_canonical_key(canonical_key: str) -> Optional[Dict[str, Any]]:
@@ -380,10 +382,11 @@ def delete_resource(resource_id: int) -> None:
 
 def query_resources(filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Query resources with optional filters."""
-    db_conn = _get_connection()
-    cursor = db_conn.cursor()
-
+    db_conn = None
     try:
+        db_conn = _get_connection()
+        cursor = db_conn.cursor()
+
         query = "SELECT resource_id FROM resources"
         params = []
 
@@ -415,7 +418,8 @@ def query_resources(filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, 
         logger.error("Error querying resources: %s", e)
         return []
     finally:
-        db_conn.close()
+        if db_conn:
+            db_conn.close()
 
 
 def latest_metric(resource_id: int, metric_name: str) -> Optional[Dict[str, Any]]:

@@ -8,18 +8,20 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import boto3
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from watchtower import CloudWatchLogHandler
 
 if TYPE_CHECKING:
-    from fastapi_app.api import artifacts, authentication, health, tracks
+    from fastapi_app.api import artifacts, authentication, health, reset, tracks
     from fastapi_app.database import init_db
 else:
     try:
-        from fastapi_app.api import artifacts, authentication, health, tracks
+        from fastapi_app.api import artifacts, authentication, health, reset, tracks
         from fastapi_app.database import init_db
     except ImportError:
         try:
@@ -29,17 +31,25 @@ else:
         except ImportError:
             # Try direct imports (when running from fastapi_app directory)
             import sys
+
             # Add parent directory to path if running directly
             parent_dir = Path(__file__).parent.parent
             if str(parent_dir) not in sys.path:
                 sys.path.insert(0, str(parent_dir))
             try:
-                from fastapi_app.api import artifacts, authentication, health, tracks
+                from fastapi_app.api import (
+                    artifacts,
+                    authentication,
+                    health,
+                    reset,
+                    tracks,
+                )
                 from fastapi_app.database import init_db
             except ImportError:
                 # Last resort: direct imports from current directory
-                from api import artifacts, authentication, health, tracks
                 from database import init_db
+
+                from api import artifacts, authentication, health, reset, tracks
 
 # Load environment variables from .env file
 load_dotenv()
@@ -51,9 +61,33 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Add CloudWatch logging if configured
+AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
+LOG_GROUP_NAME = os.environ.get("AWS_LOG_GROUP", "fastapi-app-logs")
+LOG_STREAM_NAME = os.environ.get("AWS_LOG_STREAM", "app-stream")
+ENABLE_CLOUDWATCH = os.environ.get("ENABLE_CLOUDWATCH", "false").lower() == "true"
+
+if ENABLE_CLOUDWATCH:
+    try:
+        boto3_session = boto3.Session(region_name=AWS_REGION)
+        boto3_client = boto3_session.client("logs")
+        cw_handler = CloudWatchLogHandler(
+            log_group_name=LOG_GROUP_NAME,
+            log_stream_name=LOG_STREAM_NAME,
+            boto3_client=boto3_client,
+        )
+        # Add to root logger to capture all logs
+        root_logger = logging.getLogger()
+        root_logger.addHandler(cw_handler)
+
+        logger.info(
+            f"CloudWatch logging enabled: Group={LOG_GROUP_NAME}, Stream={LOG_STREAM_NAME}"
+        )
+    except Exception as e:
+        logger.error(f"Failed to setup CloudWatch logging: {e}")
+
 # Log storage mode
-USE_LOCAL_STORAGE = os.environ.get(
-    "USE_LOCAL_STORAGE", "false").lower() == "true"
+USE_LOCAL_STORAGE = os.environ.get("USE_LOCAL_STORAGE", "false").lower() == "true"
 storage_mode = "LOCAL STORAGE" if USE_LOCAL_STORAGE else "S3"
 storage_location = (
     os.environ.get("LOCAL_STORAGE_DIR", "./local_storage")
@@ -78,11 +112,70 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def log_requests(request, call_next):
+    """
+    Middleware to log detailed request information for debugging.
+    Logs: Method, URL, Query Params, Headers, and Body.
+    """
+    import json
+
+    # Log basic request info
+    logger.info(f"Incoming Request: {request.method} {request.url}")
+    logger.info(f"Query Params: {request.query_params}")
+
+    # Log headers (redact sensitive info)
+    headers = dict(request.headers)
+    if "x-authorization" in headers:
+        headers["x-authorization"] = "[REDACTED]"
+    logger.info(f"Headers: {json.dumps(headers, indent=2)}")
+
+    # Log body
+    try:
+        body_bytes = await request.body()
+        if body_bytes:
+            try:
+                # Try to decode as UTF-8
+                body_str = body_bytes.decode("utf-8")
+                # If it looks like JSON, pretty print it
+                try:
+                    json_body = json.loads(body_str)
+                    logger.info(f"Body (JSON): {json.dumps(json_body, indent=2)}")
+                except json.JSONDecodeError:
+                    logger.info(f"Body (Text): {body_str}")
+            except UnicodeDecodeError:
+                logger.info(f"Body (Binary): {len(body_bytes)} bytes")
+        else:
+            logger.info("Body: <empty>")
+
+        # Restore body for downstream handlers
+        # We need to create a new async generator or use a custom stream
+        # But FastAPI/Starlette allows us to just set the scope's stream
+        # if we consumed it via request.body()
+        # Actually, request.body() caches the result, so subsequent calls
+        # to request.body() work.
+        # However, the stream is consumed. We need to define a receive
+        # function that returns the bytes.
+
+        async def receive():
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+
+        request._receive = receive
+
+    except Exception as e:
+        logger.error(f"Failed to log request body: {e}")
+
+    response = await call_next(request)
+    return response
+
+
 # Include API routers (must be before catch-all route)
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
 app.include_router(tracks.router, tags=["Tracks"])
+app.include_router(reset.router, tags=["Reset"])
 
 
 # Initialize database on startup
@@ -125,12 +218,22 @@ async def root():
 # Serve React app for all non-API routes (must be last route)
 # This catch-all route handles client-side routing
 if frontend_build.exists():
+
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
         # Don't serve frontend for API routes (these should be handled by routers above)
         api_paths = (
-            "artifact", "artifacts", "health", "reset", "authenticate",
-            "tracks", "docs", "redoc", "openapi.json", "api", "static"
+            "artifact",
+            "artifacts",
+            "health",
+            "reset",
+            "authenticate",
+            "tracks",
+            "docs",
+            "redoc",
+            "openapi.json",
+            "api",
+            "static",
         )
         if any(full_path.startswith(path) for path in api_paths):
             return {"error": "Not found"}
@@ -139,7 +242,10 @@ if frontend_build.exists():
         index_file = frontend_build / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))
-        return {"error": "Frontend not built. Run 'npm run build' in frontend directory."}
+        return {
+            "error": "Frontend not built. Run 'npm run build' in frontend directory."
+        }
+
 
 if __name__ == "__main__":
     import uvicorn

@@ -29,8 +29,10 @@ if USE_LOCAL_STORAGE:
         storage.delete_file(key)
 
     async def list_objects(prefix: str) -> list:
-        """List objects under prefix"""
-        return storage.list_files(prefix)
+        """List objects under prefix (normalized to match S3 format)"""
+        files = storage.list_files(prefix)
+        # Convert to S3-like format: [{"Key": "path/to/file"}, ...]
+        return [{"Key": f} for f in files]
 
     async def delete_objects(prefix: str) -> int:
         """Delete all objects under prefix"""
@@ -95,7 +97,7 @@ else:
     async def calculate_size(prefix: str) -> int:
         """Calculate total size of S3 objects under prefix"""
         result = await s3_service.calculate_prefix_size(prefix)
-        return result.get("total_size", 0)
+        return result.get("total_bytes", 0)
 
     def generate_download_url(key: str, expiration: int = 3600) -> str:
         """Generate presigned S3 download URL"""

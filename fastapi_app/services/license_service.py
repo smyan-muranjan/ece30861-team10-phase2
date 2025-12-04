@@ -6,6 +6,7 @@ Based on ModelGo concepts:
 - Assess whether a GitHub project's license is compatible with a model's license
 - Consider usage context: fine-tuning + inference/generation
 """
+
 import logging
 import os
 import re
@@ -72,7 +73,23 @@ LICENSE_PROPERTIES = {
     "cc-by-nc": (0.2, False, True),  # NonCommercial - restricted
     "cc-by-nc-sa": (0.1, False, False),  # NC + SA - very restricted
     "cc-by-nd": (0.1, False, True),  # NoDerivatives - can't modify
+    "cc-by-nd": (0.1, False, True),  # NoDerivatives - can't modify
 }
+
+# Common license patterns for detection
+LICENSE_PATTERNS = [
+    (r"apache\s*(?:license)?(?:\s*version)?\s*2\.?0", "apache-2.0"),
+    (r"apache-2\.0", "apache-2.0"),
+    (r"\bmit\b(?:\s*license)?", "mit"),
+    (r"bsd\s*3-clause", "bsd-3-clause"),
+    (r"bsd\s*2-clause", "bsd-2-clause"),
+    (r"gnu\s*general\s*public\s*license\s*(?:version)?\s*2", "gpl-2.0"),
+    (r"\bgpl\s*v?2", "gpl-2.0"),
+    (r"\bgpl\s*v?3", "gpl-3.0"),
+    (r"\blgpl", "lgpl-2.1"),
+    (r"cc0-1\.0", "cc0-1.0"),
+    (r"mpl-2\.0", "mpl-2.0"),
+]
 
 
 def normalize_license(license_str: str) -> str:
@@ -251,7 +268,8 @@ def detect_license_from_github(github_url: str) -> Optional[str]:
     owner, repo = match.group(1), match.group(2)
 
     # Remove .git suffix if present
-    repo = repo.rstrip(".git")
+    if repo.endswith(".git"):
+        repo = repo[:-4]
 
     logger.info(f"Detecting license for GitHub repo: {owner}/{repo}")
 
@@ -269,6 +287,26 @@ def detect_license_from_github(github_url: str) -> Optional[str]:
                     if spdx_id and spdx_id != "NOASSERTION":
                         logger.info(f"Found license via API: {spdx_id}")
                         return spdx_id
+
+                # Fallback: Check content if spdx_id is missing or NOASSERTION
+                content = license_data.get("content")
+                encoding = license_data.get("encoding")
+                if content and encoding == "base64":
+                    import base64
+
+                    try:
+                        decoded_content = (
+                            base64.b64decode(content).decode("utf-8").lower()
+                        )
+                        for pattern, license_name in LICENSE_PATTERNS:
+                            if re.search(pattern, decoded_content):
+                                logger.info(
+                                    f"Found license '{license_name}' in license file content"
+                                )
+                                return license_name
+                    except Exception as e:
+                        logger.debug(f"Failed to decode license content: {e}")
+
         except Exception as e:
             logger.debug(f"GitHub license API failed: {e}")
 
@@ -289,27 +327,17 @@ def detect_license_from_github(github_url: str) -> Optional[str]:
                 logger.debug(f"Failed to get repo data: {e}")
 
         # Method 3: Parse README for license info
+        logger.info(f"Checking README for {owner}/{repo}")
         readme = gh_client.get_readme_markdown(owner, repo)
         if readme:
             readme_lower = readme.lower()
 
-            # Common license patterns in README
-            patterns = [
-                (r"apache\s*(?:license)?(?:\s*version)?\s*2\.?0", "apache-2.0"),
-                (r"apache-2\.0", "apache-2.0"),
-                (r"\bmit\b(?:\s*license)?", "mit"),
-                (r"bsd\s*3-clause", "bsd-3-clause"),
-                (r"bsd\s*2-clause", "bsd-2-clause"),
-                (r"\bgpl\s*v?3", "gpl-3.0"),
-                (r"\blgpl", "lgpl-2.1"),
-                (r"cc0-1\.0", "cc0-1.0"),
-                (r"mpl-2\.0", "mpl-2.0"),
-            ]
-
-            for pattern, license_name in patterns:
+            for pattern, license_name in LICENSE_PATTERNS:
                 if re.search(pattern, readme_lower):
                     logger.info(f"Found license '{license_name}' in README")
                     return license_name
+        else:
+            logger.info(f"No README found for {owner}/{repo}")
 
         logger.warning(f"No license detected for {owner}/{repo}")
         return None

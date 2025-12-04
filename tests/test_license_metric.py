@@ -35,6 +35,8 @@ def make_ctx(
     ctx.model_index = model_index if model_index is not None else {}
     ctx.config_json = config_json if config_json is not None else {}
     ctx.readme_content = readme_content if readme_content is not None else ""
+    # For readme_text, also set it to the same value for HF models
+    ctx.readme_text = readme_content if readme_content is not None else ""
     ctx.linked_code = linked_code if linked_code is not None else []
     return ctx
 
@@ -78,15 +80,20 @@ class TestLicenseMetric:
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
     def test_license_hf_with_file(self):
-        """Test HF model with a LICENSE file."""
+        """Test HF model with a LICENSE file but no explicit license info."""
         metric = LicenseMetric()
+        # Disable AI to avoid interference
+        metric.use_ai = False
         ctx = make_ctx(hf_id="m", files=["LICENSE"])
-        # "present-file" is not a known compatible license
+        # "present-file" alone returns "unknown-present-file" which is not compatible = 0.0
+        # The function doesn't return default Apache 2.0 because it found slugs (just uncertain)
         assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
 
     def test_license_github_repo_readme(self):
         """Test GitHub repo with license in README."""
         metric = LicenseMetric()
+        # Disable AI to test rule-based logic
+        metric.use_ai = False
         ctx = make_ctx(gh_url="g", readme_content="Licensed under Apache 2.0")
         assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
@@ -94,14 +101,19 @@ class TestLicenseMetric:
         assert metric.evaluate({"_ctx_obj": ctx_gpl}) == 0.0
 
     def test_license_github_repo_file(self):
-        """Test GitHub repo with LICENSE file."""
+        """Test GitHub repo with LICENSE file but no text match."""
         metric = LicenseMetric()
+        # Disable AI to avoid interference
+        metric.use_ai = False
         ctx = make_ctx(gh_url="g", files=["LICENSE.md"])
+        # Just a file with no readme license info = 0.0
         assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
 
     def test_license_github_readme_and_file(self):
         """Test GitHub repo with license in README and file."""
         metric = LicenseMetric()
+        # Disable AI to test rule-based logic
+        metric.use_ai = False
         ctx = make_ctx(
             gh_url="g", files=["LICENSE"], readme_content="We use the MIT license."
         )
@@ -110,6 +122,8 @@ class TestLicenseMetric:
     def test_license_hf_linked_github(self):
         """Test HF model with license found in linked GitHub repo."""
         metric = LicenseMetric()
+        # Disable AI to test rule-based logic
+        metric.use_ai = False
         linked_ctx = make_ctx(gh_url="g", readme_content="Licensed under MIT")
         base_ctx = make_ctx(hf_id="m", linked_code=[linked_ctx])
         assert metric.evaluate({"_ctx_obj": base_ctx}) == 1.0
@@ -124,10 +138,11 @@ class TestLicenseMetric:
         assert metric.evaluate({"_ctx_obj": base_ctx}) == 0.0
 
     def test_license_hf_no_license(self):
-        """Test HF model with no license info returns 0.0."""
+        """Test HF model with no license info returns 1.0 (Apache 2.0 default)."""
         metric = LicenseMetric()
         ctx = make_ctx(hf_id="m")
-        assert metric.evaluate({"_ctx_obj": ctx}) == 0.0
+        # New behavior: HF models default to Apache 2.0 if no license specified
+        assert metric.evaluate({"_ctx_obj": ctx}) == 1.0
 
     def test_license_get_description(self):
         """Test description method."""

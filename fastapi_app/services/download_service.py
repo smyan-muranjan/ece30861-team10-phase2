@@ -26,34 +26,9 @@ if USE_LOCAL_STORAGE:
 
 else:
     # Production mode - download to S3
-    import importlib.util
-    import sys
-
     S3_BUCKET = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
 
-    # Import download_to_s3_streaming directly from file to avoid __init__.py import issues
-    download_helper_path = os.path.join(
-        os.path.dirname(__file__),
-        "..",
-        "..",
-        "lambdas",
-        "artifactUpload",
-        "download_helper.py",
-    )
-
-    # Add the lambda directory to sys.path so download_helper can import s3_streaming
-    lambda_dir = os.path.dirname(download_helper_path)
-    if lambda_dir not in sys.path:
-        sys.path.insert(0, lambda_dir)
-
-    spec = importlib.util.spec_from_file_location(
-        "download_helper", download_helper_path
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load module from {download_helper_path}")
-    download_helper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(download_helper)
-    download_to_s3_streaming = download_helper.download_to_s3_streaming
+    from fastapi_app.services.download_helper import download_to_s3_streaming
 
     async def download_artifact_to_storage(
         url: str, storage_prefix: str

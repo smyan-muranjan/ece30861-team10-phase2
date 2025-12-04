@@ -73,7 +73,6 @@ jobs:
           mkdir -p deployment
           cp -r fastapi_app deployment/
           cp -r src deployment/
-          cp -r lambdas deployment/
           cp -r frontend deployment/
           cp requirements.txt deployment/
           tar -czf deployment-package.tar.gz -C deployment .
@@ -352,6 +351,13 @@ jobs:
               \"echo 'Environment=USE_LOCAL_STORAGE=false' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Environment=AWS_REGION=us-east-1' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Environment=DB_DIR=${PREVIEW_DIR}/fastapi_app/data' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=AWS_BUCKET=ece461-p2-registry' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=GITHUB_TOKEN=${{ secrets.GH_TOKEN }}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=HF_TOKEN=${{ secrets.HF_TOKEN }}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=ENABLE_CLOUDWATCH=true' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=AWS_LOG_GROUP=fastapi-app-logs' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=AWS_LOG_STREAM=app-stream' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=GEN_AI_STUDIO_API_KEY=${{ secrets.GEN_AI_STUDIO_API_KEY }}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Restart=always' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo '[Install]' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'WantedBy=multi-user.target' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",

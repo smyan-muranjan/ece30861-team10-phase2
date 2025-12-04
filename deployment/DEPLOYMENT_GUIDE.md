@@ -584,12 +584,8 @@ Environment="AWS_REGION=us-east-1"
 # Environment="USE_LOCAL_STORAGE=true"
 # Environment="LOCAL_STORAGE_DIR=/opt/ece461-api/fastapi_app/local_storage"
 
-# ZIP Compression Performance
-# 0 = No compression (fastest, largest files)
-# 1 = Fastest compression (best for development)
-# 6 = Balanced (recommended for production)
-# 9 = Best compression (slowest, smallest files)
-Environment="ZIP_COMPRESSION_LEVEL=6"
+# Hugging Face API token (for dataset/model retrieval)
+Environment="HF_TOKEN=your_hf_token_here"
 
 # GitHub API (for metrics evaluation)
 # Get token from: https://github.com/settings/tokens
@@ -597,10 +593,6 @@ Environment="GITHUB_TOKEN=your_github_token_here"
 
 # Logging
 Environment="LOG_LEVEL=INFO"
-
-# Server
-Environment="HOST=0.0.0.0"
-Environment="PORT=8000"
 
 Restart=always
 RestartSec=10
@@ -630,7 +622,7 @@ sudo systemctl restart ece461-api
 sudo systemctl status ece461-api
 ```
 
-**Option 2: Use .env file (Local Development Only)**
+# Option 2: Use .env file (Local Development Only)
 
 For local development, create a `.env` file in `fastapi_app/`:
 
@@ -639,13 +631,11 @@ For local development, create a `.env` file in `fastapi_app/`:
 DB_DIR=./data
 USE_LOCAL_STORAGE=true
 LOCAL_STORAGE_DIR=./local_storage
-ZIP_COMPRESSION_LEVEL=1
 AWS_BUCKET=ece461-p2-registry
 AWS_REGION=us-east-1
 GITHUB_TOKEN=your_token_here
+HF_TOKEN=your_hf_token_here
 LOG_LEVEL=INFO
-HOST=0.0.0.0
-PORT=8000
 ```
 
 > **Security Note**: Never commit `.env` files with secrets to git! The `.env` file should be in `.gitignore`.
@@ -675,11 +665,9 @@ ExecStartPre=/bin/bash -c 'export GITHUB_TOKEN=$(aws ssm get-parameter --name /e
 | `LOCAL_STORAGE_DIR` | If local | `./local_storage` | Local storage directory |
 | `AWS_BUCKET` | If S3 | - | S3 bucket name for artifacts |
 | `AWS_REGION` | Yes | `us-east-1` | AWS region |
-| `ZIP_COMPRESSION_LEVEL` | No | `6` | 0-9, compression level for ZIP artifacts |
+| `HF_TOKEN` | If needed | - | Hugging Face API token for dataset/model retrieval |
 | `GITHUB_TOKEN` | Yes | - | GitHub API token for metrics |
 | `LOG_LEVEL` | No | `INFO` | Logging level (DEBUG/INFO/WARNING/ERROR) |
-| `HOST` | No | `0.0.0.0` | Server bind address |
-| `PORT` | No | `8000` | Server port |
 
 #### Storage Mode Selection
 

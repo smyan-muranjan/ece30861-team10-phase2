@@ -26,6 +26,7 @@ class RepoContext:
     # Source
     url: Optional[str] = None
     hf_id: Optional[str] = None
+    kaggle_id: Optional[str] = None
     gh_url: Optional[str] = None
     host: Optional[str] = None
 
