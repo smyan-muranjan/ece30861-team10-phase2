@@ -267,9 +267,9 @@ class TestAPIClientErrorHandling:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         global HFClient, GHClient, LLMClient, _retry, normalize_and_verify_github
         try:
-            from api.gh_client import GHClient, normalize_and_verify_github
-            from api.hf_client import HFClient, _retry
-            from api.llm_client import LLMClient
+            from src.api import GHClient, normalize_and_verify_github
+            from src.api import HFClient, _retry
+            from src.api import LLMClient
         except ImportError:
             pass
 
@@ -278,7 +278,7 @@ class TestAPIClientErrorHandling:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from huggingface_hub.utils import HfHubHTTPError
 
-        from api.hf_client import HFClient
+        from src.api import HFClient
 
         mock_api_instance = MagicMock()
         mock_response = MagicMock()
@@ -306,7 +306,7 @@ class TestAPIClientErrorHandling:
     @patch("api.hf_client.requests.Session")
     def test_hf_client_invalid_json_response(self, mock_session_class) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.hf_client import HFClient
+        from src.api import HFClient
 
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
@@ -330,7 +330,7 @@ class TestAPIClientErrorHandling:
         # GHClient doesn't raise SystemExit on repo not found, just returns None
         # So we test that it doesn't crash
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.gh_client import GHClient
+        from src.api import GHClient
 
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
@@ -354,7 +354,7 @@ class TestAPIClientErrorHandling:
     ) -> None:
         # Test that bad auth doesn't crash - GHClient may log but not exit
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.gh_client import GHClient
+        from src.api import GHClient
 
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
@@ -375,7 +375,7 @@ class TestAPIClientErrorHandling:
         self, mock_getenv, mock_session_class
     ) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.gh_client import GHClient
+        from src.api import GHClient
 
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
@@ -397,7 +397,7 @@ class TestAPIClientErrorHandling:
     @patch("api.hf_client.HfApi")
     def test_hf_client_api_initialization_failure(self, mock_hf_api) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.hf_client import HFClient
+        from src.api import HFClient
 
         mock_hf_api.side_effect = Exception("API initialization failed")
 
@@ -405,7 +405,7 @@ class TestAPIClientErrorHandling:
             HFClient()
 
     def test_hf_client_retry_logic_exhaustion(self) -> None:
-        from api.hf_client import _retry
+        from src.api import _retry
 
         def failing_operation():
             raise ConnectionError("Persistent failure")
@@ -415,7 +415,7 @@ class TestAPIClientErrorHandling:
 
     def test_hf_client_retry_logic_eventual_success(self) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.hf_client import _retry
+        from src.api import _retry
 
         call_count = 0
 
@@ -434,7 +434,7 @@ class TestAPIClientErrorHandling:
     @patch("api.llm_client.os.getenv")
     def test_llm_client_service_unavailable(self, mock_getenv, mock_post) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.llm_client import LLMClient
+        from src.api import LLMClient
 
         def mock_getenv_side_effect(key, default=None):
             if key == "GEN_AI_STUDIO_API_KEY":
@@ -466,7 +466,7 @@ class TestAPIClientErrorHandling:
     @patch("api.llm_client.os.getenv")
     def test_llm_client_malformed_json_response(self, mock_getenv, mock_post) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.llm_client import LLMClient
+        from src.api import LLMClient
 
         def mock_getenv_side_effect(key, default=None):
             if key == "GEN_AI_STUDIO_API_KEY":
