@@ -1,7 +1,7 @@
 import os
 import io
 import pytest
-from unittest.mock import patch, MagicMock, mock_open, ANY
+from unittest.mock import patch, MagicMock, mock_open, ANY, Mock
 from fastapi_app.services import s3_streaming
 
 # === Fixtures ===
@@ -12,6 +12,15 @@ def mock_boto3():
         client = MagicMock()
         mock.client.return_value = client
         yield client
+
+@pytest.fixture
+def mock_s3_client():
+    with patch('boto3.client') as mock_client:
+        s3_mock = Mock()
+        s3_mock.put_object.return_value = {'ETag': 'test-etag'}
+        s3_mock.create_multipart_upload.return_value = {'UploadId': 'test-upload'}
+        mock_client.return_value = s3_mock
+        yield s3_mock
 
 @pytest.fixture
 def uploader(mock_boto3):

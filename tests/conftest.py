@@ -2,7 +2,7 @@ import os
 import sys
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock, patch
 
 # Force local storage mode for tests
 os.environ["USE_LOCAL_STORAGE"] = "true"
@@ -25,3 +25,13 @@ def client():
         yield c
     
     app.dependency_overrides.clear()
+
+@pytest.fixture
+def mock_requests():
+    with patch('requests.get') as mock_get:
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.iter_content = lambda chunk_size: [b'test data']
+        mock_response.json.return_value = {}
+        mock_get.return_value = mock_response
+        yield mock_get
