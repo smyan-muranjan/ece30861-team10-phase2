@@ -358,6 +358,7 @@ jobs:
               \"echo 'Environment=AWS_LOG_GROUP=fastapi-app-logs' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Environment=AWS_LOG_STREAM=app-stream' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Environment=GEN_AI_STUDIO_API_KEY=${{ secrets.GEN_AI_STUDIO_API_KEY }}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
+              \"echo 'Environment=DB_TYPE=${{ sqlite }}' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'Restart=always' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo '[Install]' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
               \"echo 'WantedBy=multi-user.target' | sudo tee -a /etc/systemd/system/ece461-api-pr-${PR_NUMBER}.service\",
