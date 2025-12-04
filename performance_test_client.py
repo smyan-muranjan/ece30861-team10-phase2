@@ -98,11 +98,56 @@ def simulate_client(client_id, base_url, artifact_ids, headers):
         "total_latency": total_latency
     }
 
+def run_load_test(base_url, clients, artifact_ids, headers):
+    """Run a single iteration of the load test."""
+    logger.info(f"Starting load test iteration with {clients} clients...")
+    
+    start_time = time.time()
+    
+    with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as executor:
+        futures = [
+            executor.submit(simulate_client, i, base_url, artifact_ids, headers)
+            for i in range(clients)
+        ]
+        
+        results = []
+        for future in concurrent.futures.as_completed(futures):
+            results.append(future.result())
+            
+    total_duration = time.time() - start_time
+    
+    successful_requests = [r for r in results if r["success"]]
+    failed_requests = [r for r in results if not r["success"]]
+    
+    metrics = {
+        "total_requests": clients,
+        "successful": len(successful_requests),
+        "failed": len(failed_requests),
+        "duration": total_duration,
+        "throughput": len(successful_requests) / total_duration if total_duration > 0 else 0,
+        "mean_latency": 0,
+        "median_latency": 0,
+        "p99_latency": 0
+    }
+    
+    if successful_requests:
+        latencies = [r["total_latency"] for r in successful_requests]
+        metrics["mean_latency"] = statistics.mean(latencies)
+        metrics["median_latency"] = statistics.median(latencies)
+        # Handle small sample sizes for quantiles
+        if len(latencies) >= 100:
+            metrics["p99_latency"] = statistics.quantiles(latencies, n=100)[98]
+        else:
+            metrics["p99_latency"] = max(latencies)
+            
+    return metrics
+
 def main():
     parser = argparse.ArgumentParser(description="Performance Test Client")
     parser.add_argument("--url", default="http://localhost:8000", help="Base URL of the API")
     parser.add_argument("--clients", type=int, default=100, help="Number of concurrent clients")
     parser.add_argument("--setup", action="store_true", help="Run setup first")
+    parser.add_argument("--iterations", type=int, default=5, help="Number of test iterations to average")
     args = parser.parse_args()
     
     base_url = args.url
@@ -119,10 +164,7 @@ def main():
             sys.exit(1)
             
     # 2. Discover Artifacts
-    # We need to know which IDs to request. We can list them or assume a range.
-    # Let's list them to be safe.
     logger.info("Fetching artifact list...")
-    # We'll search for all artifacts
     query = [{"name": "*"}]
     response = requests.post(f"{base_url}/artifacts", json=query, headers=headers)
     
@@ -141,51 +183,33 @@ def main():
     if len(artifact_ids) < args.clients:
         logger.warning(f"Number of artifacts ({len(artifact_ids)}) is less than clients ({args.clients}). Some will be reused.")
 
-    # 3. Run Load Test
-    logger.info(f"Starting load test with {args.clients} clients...")
+    # 3. Run Load Test Iterations
+    all_metrics = []
     
-    start_time = time.time()
+    print(f"\nRunning {args.iterations} iterations with {args.clients} clients each...")
     
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.clients) as executor:
-        futures = [
-            executor.submit(simulate_client, i, base_url, artifact_ids, headers)
-            for i in range(args.clients)
-        ]
+    for i in range(args.iterations):
+        print(f"Iteration {i+1}/{args.iterations}...", end=" ", flush=True)
+        metrics = run_load_test(base_url, args.clients, artifact_ids, headers)
+        all_metrics.append(metrics)
+        print(f"Done. Throughput: {metrics['throughput']:.2f} req/s")
+        # Small delay between iterations to let system settle
+        time.sleep(1)
         
-        results = []
-        for future in concurrent.futures.as_completed(futures):
-            results.append(future.result())
-            
-    total_duration = time.time() - start_time
+    # 4. Average Results
+    avg_throughput = statistics.mean([m["throughput"] for m in all_metrics])
+    avg_mean_latency = statistics.mean([m["mean_latency"] for m in all_metrics])
+    avg_median_latency = statistics.mean([m["median_latency"] for m in all_metrics])
+    avg_p99_latency = statistics.mean([m["p99_latency"] for m in all_metrics])
     
-    # 4. Analyze Results
-    successful_requests = [r for r in results if r["success"]]
-    failed_requests = [r for r in results if not r["success"]]
-    
-    logger.info(f"Test completed in {total_duration:.2f} seconds")
-    logger.info(f"Successful requests: {len(successful_requests)}")
-    logger.info(f"Failed requests: {len(failed_requests)}")
-    
-    if successful_requests:
-        latencies = [r["total_latency"] for r in successful_requests]
-        mean_latency = statistics.mean(latencies)
-        median_latency = statistics.median(latencies)
-        p99_latency = statistics.quantiles(latencies, n=100)[98] # 99th percentile
-        
-        throughput = len(successful_requests) / total_duration
-        
-        print("\n=== Performance Results ===")
-        print(f"Total Requests: {args.clients}")
-        print(f"Successful: {len(successful_requests)}")
-        print(f"Failed: {len(failed_requests)}")
-        print(f"Total Duration: {total_duration:.2f} s")
-        print(f"Throughput: {throughput:.2f} req/s")
-        print(f"Mean Latency: {mean_latency:.4f} s")
-        print(f"Median Latency: {median_latency:.4f} s")
-        print(f"99th Percentile Latency: {p99_latency:.4f} s")
-        print("===========================\n")
-    else:
-        logger.error("No successful requests.")
+    print("\n=== Average Performance Results ===")
+    print(f"Iterations: {args.iterations}")
+    print(f"Clients per Iteration: {args.clients}")
+    print(f"Avg Throughput: {avg_throughput:.2f} req/s")
+    print(f"Avg Mean Latency: {avg_mean_latency:.4f} s")
+    print(f"Avg Median Latency: {avg_median_latency:.4f} s")
+    print(f"Avg 99th Percentile Latency: {avg_p99_latency:.4f} s")
+    print("===================================\n")
 
 if __name__ == "__main__":
     main()

@@ -187,42 +187,29 @@ async def get_artifact(
         # )
 
     try:
-        # Query database for artifact
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, name, version, type, url, s3_prefix, zip_key
-                FROM artifacts
-                WHERE id = ?
-            """,
-                (id_int,),
-            )
-            row = cursor.fetchone()
+        # Use service to get artifact (supports both SQLite and DynamoDB)
+        from ..services.artifact_service import get_artifact_by_id
+        from ..services import storage_adapter
 
-        if not row:
+        artifact_data = await get_artifact_by_id(id_int)
+        
+        if not artifact_data:
             logger.warning(f"Artifact not found: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        # Unpack row
-        artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
-
-        # Validate artifact type matches the requested type
-        if stored_type.lower() != artifact_type.value.lower():
+        # Verify artifact type matches
+        if artifact_data["type"].lower() != artifact_type.value.lower():
             logger.warning(
-                f"Artifact type mismatch: requested={artifact_type.value}, "
-                f"stored={stored_type} for id={id}"
+                f"Type mismatch: requested={artifact_type.value}, stored={artifact_data['type']}"
             )
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        # Generate download URL if ZIP is available
+        # Generate download URL
+        zip_key = artifact_data.get("zip_key")
         download_url = None
         if zip_key:
             try:
-                # Use storage adapter to support both S3 and local storage
-                from ..services.storage_adapter import generate_download_url
-
-                download_url = generate_download_url(zip_key)
+                download_url = await storage_adapter.generate_download_url(zip_key)
                 logger.info(f"Generated download URL for artifact {id}")
             except Exception as e:
                 logger.error(
@@ -231,7 +218,6 @@ async def get_artifact(
                 )
                 # Don't fail the request if URL generation fails
                 download_url = None
-        else:
             logger.warning(
                 f"No zip_key for artifact {id} - background upload may still be in progress"
             )

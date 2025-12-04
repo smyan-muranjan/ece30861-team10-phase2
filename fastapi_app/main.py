@@ -185,7 +185,16 @@ app.include_router(performance_test.router, tags=["Performance Test"])
 @app.on_event("startup")
 async def startup_event():
     logger.info("Starting up FastAPI application...")
-    init_db()
+    
+    db_type = os.environ.get("DB_TYPE", "sqlite").lower()
+    if db_type == "dynamodb":
+        logger.info("Using DynamoDB backend")
+        from fastapi_app.db_dynamo import init_dynamodb
+        init_dynamodb()
+    else:
+        logger.info("Using SQLite backend")
+        init_db()
+        
     logger.info("Database initialized")
 
 

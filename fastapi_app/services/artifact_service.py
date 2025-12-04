@@ -11,6 +11,9 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..database import get_db
+from .. import db_dynamo
+
+DB_TYPE = os.environ.get("DB_TYPE", "sqlite").lower()
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -46,6 +49,12 @@ async def create_artifact(
     Returns:
         Artifact ID (primary key)
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.create_artifact(
+            url, category, name, version, s3_prefix, zip_key,
+            content_size_bytes, file_count, uploaded_keys
+        )
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -82,6 +91,9 @@ async def get_artifact_by_id(artifact_id: int) -> Optional[Dict]:
     Returns:
         Dictionary with artifact data, or None if not found
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.get_artifact_by_id(artifact_id)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -406,6 +418,9 @@ async def check_artifact_exists(name: str, version: str, type_: str) -> Optional
     Returns:
         Artifact ID if exists, None otherwise
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.check_artifact_exists(name, version, type_)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -443,6 +458,9 @@ async def search_artifacts(
     Returns:
         Tuple of (list of artifact dictionaries, total count)
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.search_artifacts(name, types, limit, offset)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
