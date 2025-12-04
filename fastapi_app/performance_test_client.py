@@ -165,7 +165,8 @@ def main():
             
     # 2. Discover Artifacts
     logger.info("Fetching artifact list...")
-    query = [{"name": "*"}]
+    # Search specifically for Tiny-LLM
+    query = [{"name": "Tiny-LLM"}]
     response = requests.post(f"{base_url}/artifacts", json=query, headers=headers)
     
     if response.status_code != 200:
@@ -174,14 +175,13 @@ def main():
         
     artifacts = response.json()
     if not artifacts:
-        logger.error("No artifacts found. Did you run --setup?")
+        logger.error("Tiny-LLM artifact not found. Did you run --setup?")
         sys.exit(1)
         
-    artifact_ids = [a["id"] for a in artifacts]
-    logger.info(f"Found {len(artifact_ids)} artifacts for testing.")
-    
-    if len(artifact_ids) < args.clients:
-        logger.warning(f"Number of artifacts ({len(artifact_ids)}) is less than clients ({args.clients}). Some will be reused.")
+    # Use only the first matching artifact (should be unique or we pick one)
+    target_artifact_id = artifacts[0]["id"]
+    artifact_ids = [target_artifact_id]
+    logger.info(f"Targeting artifact: {artifacts[0]['name']} (ID: {target_artifact_id})")
 
     # 3. Run Load Test Iterations
     all_metrics = []
