@@ -218,7 +218,7 @@ export async function searchByRegex(
 // Ingest from HuggingFace
 export async function ingestFromHuggingFace(
   modelId: string,
-  timeout: number = 300000 // 5 minutes for ingestion
+  timeout: number = 1200000 // 20 minutes for large model downloads
 ): Promise<any> {
   try {
     const response = await client.post('/artifact/model/ingestFromHuggingFace', {

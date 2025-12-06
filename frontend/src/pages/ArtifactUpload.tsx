@@ -52,6 +52,13 @@ export default function ArtifactUpload() {
         navigate(`/artifacts/${artifact.metadata.type}/${artifact.metadata.id}`)
       }, 2000)
     } catch (err: any) {
+      // Check for timeout errors
+      if (err.name === 'TimeoutError' || err.message?.includes('timeout') || err.code === 'ECONNABORTED') {
+        setError('The upload is taking longer than expected. The download may still be in progress on the server. Please check the artifact list in a few minutes or try again later.')
+        setIsLoading(false)
+        return
+      }
+      
       // Check for 409 Conflict (artifact already exists)
       const statusCode = err.response?.status
       const errorDetail = err.response?.data?.detail || ''
@@ -97,6 +104,13 @@ export default function ArtifactUpload() {
         setError(result.reason || 'Ingest failed')
       }
     } catch (err: any) {
+      // Check for timeout errors
+      if (err.name === 'TimeoutError' || err.message?.includes('timeout') || err.code === 'ECONNABORTED') {
+        setError('The ingestion is taking longer than expected. The download may still be in progress on the server. Please check the artifact list in a few minutes or try again later.')
+        setIsLoading(false)
+        return
+      }
+      
       // Check for 409 Conflict (artifact already exists)
       const statusCode = err.response?.status
       const errorDetail = err.response?.data?.detail || ''
@@ -160,6 +174,11 @@ export default function ArtifactUpload() {
             {error && (
               <div className="error-message" role="alert">
                 {error}
+                {error.includes('taking longer') && (
+                  <div style={{ marginTop: '10px', fontSize: '0.9em', color: 'var(--color-text-muted)' }}>
+                    💡 Tip: Large models can take 10-20 minutes to download. You can check the Artifacts page to see if the upload completed.
+                  </div>
+                )}
               </div>
             )}
 

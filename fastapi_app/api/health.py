@@ -22,19 +22,26 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+@router.get("/api/health", status_code=200)
+async def health_check_api():
+    """
+    Lightweight liveness probe (BASELINE) - API endpoint
+    Returns HTTP 200 when the registry API is reachable
+    
+    Use this endpoint for API health checks. The frontend /health route
+    is served by React and can call this endpoint for data.
+    """
+    return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
+
+# Legacy /health endpoint - kept for backward compatibility
+# Note: This will block the frontend /health route. For frontend, use /health
+# which will be served by the catch-all route (but this API route matches first).
+# To fix: Use /api/health for API calls, or move this to a different path.
 @router.get("/health", status_code=200)
 async def health_check():
     """
-    Lightweight liveness probe (BASELINE)
-    Returns HTTP 200 when the registry API is reachable
-    
-    Note: This endpoint always returns JSON. For the frontend health dashboard,
-    navigate to /health in the browser - the frontend will be served by the
-    catch-all route, and the React app will make API calls as needed.
-    
-    However, since this route matches first, browser requests will get JSON.
-    To fix this properly, move API health to /api/health or use middleware.
-    For now, API clients and browser both get the same JSON response.
+    Legacy health endpoint - use /api/health for API calls
+    This endpoint conflicts with frontend /health route.
     """
     return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
 

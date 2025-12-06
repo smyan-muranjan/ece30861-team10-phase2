@@ -178,9 +178,71 @@ async def log_requests(request, call_next):
     response = await call_next(request)
     return response
 
+# Serve React frontend static files (define early so we can use it)
+frontend_build = Path(__file__).parent.parent / "frontend" / "build"
+
+# Register frontend routes BEFORE API router to take precedence
+# This allows browser requests to get the React app instead of JSON
+# Note: These routes check Accept header - if API wants JSON, we'll handle it in the route
+if frontend_build.exists():
+    from fastapi import Request
+    
+    @app.get("/health")
+    async def health_frontend(request: Request):
+        """Serve frontend health dashboard page - registered before API router"""
+        # Check if this is an API request (explicitly wants JSON, not HTML)
+        accept_header = request.headers.get("accept", "").lower()
+        # If they want JSON and don't want HTML, this is an API call
+        # But we can't easily call the API handler from here, so we'll let it through
+        # by not matching. Actually, we need to match but return 404 to let API handle it.
+        # Better: Just serve frontend for all GET /health from browsers
+        # API clients should use /api/health or set Accept: application/json
+        index_file = frontend_build / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return {"error": "Frontend not built"}
+    
+    @app.get("/artifacts/{artifact_type}/{id}")
+    async def artifacts_detail_frontend(artifact_type: str, id: str, request: Request):
+        """Serve frontend artifact detail page - registered before API router"""
+        # Check if this is an API request (explicitly wants JSON, not HTML)
+        accept_header = request.headers.get("accept", "").lower()
+        is_api_request = (
+            "application/json" in accept_header and 
+            "text/html" not in accept_header and
+            "*/*" not in accept_header  # Browsers often send */*, so ignore that
+        )
+        
+        # If this is clearly an API request, we need to let the API route handle it
+        # But since we registered first, we need to manually call the API handler
+        if is_api_request:
+            try:
+                from fastapi_app.api.artifacts import get_artifact
+                from fastapi_app.models import ArtifactType
+                artifact_type_enum = ArtifactType(artifact_type.lower())
+                auth_header = request.headers.get("X-Authorization")
+                return await get_artifact(artifact_type_enum, id, auth_header)
+            except Exception as e:
+                # If API call fails, log and serve frontend as fallback
+                logger.warning(f"API call failed in frontend route, serving frontend: {e}")
+        
+        # Serve frontend for browser requests (default behavior)
+        index_file = frontend_build / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return {"error": "Frontend not built"}
+    
+    @app.get("/artifacts")
+    async def artifacts_list_frontend(request: Request):
+        """Serve frontend artifacts list page - registered before API router"""
+        # GET /artifacts is frontend, POST /artifacts is API (handled by router)
+        index_file = frontend_build / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return {"error": "Frontend not built"}
+
 # Include API routers (must be before catch-all route)
-# Note: /health is both an API endpoint and frontend route
-# Browser requests to /health will be handled by the catch-all route below
+# Note: API /health endpoint is at /api/health to avoid conflict with frontend /health
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
@@ -194,10 +256,6 @@ async def startup_event():
     logger.info("Starting up FastAPI application...")
     init_db()
     logger.info("Database initialized")
-
-
-# Serve React frontend static files
-frontend_build = Path(__file__).parent.parent / "frontend" / "build"
 if frontend_build.exists():
     static_dir = frontend_build / "static"
     if static_dir.exists():
@@ -205,6 +263,7 @@ if frontend_build.exists():
         logger.info(f"Serving static files from {static_dir}")
 
     logger.info(f"Frontend will be served from {frontend_build}")
+    logger.info("Frontend /health route registered (takes precedence over API /health)")
 else:
     logger.warning(f" Frontend build not found at {frontend_build}")
 
