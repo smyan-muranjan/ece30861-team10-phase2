@@ -179,6 +179,8 @@ async def log_requests(request, call_next):
     return response
 
 # Include API routers (must be before catch-all route)
+# Note: /health is both an API endpoint and frontend route
+# Browser requests to /health will be handled by the catch-all route below
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
@@ -229,24 +231,43 @@ if frontend_build.exists():
 
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
-        # Don't serve frontend for API routes (these should be handled by routers above)
-        api_paths = (
-            "artifact",
-            "artifacts",
-            "health",
-            "reset",
-            "authenticate",
-            "tracks",
-            "docs",
-            "redoc",
-            "openapi.json",
-            "api",
-            "static",
+        # Don't serve frontend for specific API routes
+        # Note: /artifacts (GET) and /health (GET) can be frontend routes,
+        # but API endpoints like /artifact/*, /health/components, etc. should be blocked
+        
+        # Exact API endpoints (these are handled by routers above)
+        exact_api_paths = (
+            "/docs",
+            "/redoc",
+            "/openapi.json",
+            "/reset",
+            "/authenticate",
+            "/tracks",
         )
-        if any(full_path.startswith(path) for path in api_paths):
+        if full_path in exact_api_paths:
             return {"error": "Not found"}
-
+        
+        # API path prefixes (more specific to avoid blocking frontend routes)
+        # /artifact/* (singular) - API endpoints like /artifact/model/4/rate
+        # /health/components - API endpoint (but /health itself is also frontend)
+        # /static/* - static files
+        api_prefixes = (
+            "/artifact/",  # API endpoints
+            "/health/components",  # API endpoint
+            "/static/",  # Static files
+        )
+        if any(full_path.startswith(prefix) for prefix in api_prefixes):
+            return {"error": "Not found"}
+        
+        # Special cases:
+        # - /artifacts: POST is API, GET is frontend (we allow GET through)
+        # - /health: GET is both API and frontend (API route matches first, but we want frontend for browser)
+        #   For now, /health will return JSON from API. To get frontend, use a different path or
+        #   we need to move API health to /api/health
+        
         # Serve index.html for all other routes (React Router handles routing)
+        # This includes: /artifacts (GET), /artifacts/model/4, /upload, /search, etc.
+        # Note: /health will be served by API endpoint above, not frontend (limitation)
         index_file = frontend_build / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))

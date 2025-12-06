@@ -52,7 +52,15 @@ export default function ArtifactUpload() {
         navigate(`/artifacts/${artifact.metadata.type}/${artifact.metadata.id}`)
       }, 2000)
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to upload artifact')
+      // Check for 409 Conflict (artifact already exists)
+      const statusCode = err.response?.status
+      const errorDetail = err.response?.data?.detail || ''
+      
+      if (statusCode === 409 || errorDetail.includes('409') || errorDetail.toLowerCase().includes('conflict')) {
+        setError('This artifact already exists in the registry. Each artifact can only be uploaded once.')
+      } else {
+        setError(errorDetail || 'Failed to upload artifact')
+      }
     } finally {
       setIsLoading(false)
     }
@@ -89,7 +97,15 @@ export default function ArtifactUpload() {
         setError(result.reason || 'Ingest failed')
       }
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to ingest from HuggingFace')
+      // Check for 409 Conflict (artifact already exists)
+      const statusCode = err.response?.status
+      const errorDetail = err.response?.data?.detail || ''
+      
+      if (statusCode === 409 || errorDetail.includes('409') || errorDetail.toLowerCase().includes('conflict')) {
+        setError('This artifact already exists in the registry. Each artifact can only be uploaded once.')
+      } else {
+        setError(errorDetail || 'Failed to ingest from HuggingFace')
+      }
     } finally {
       setIsLoading(false)
     }

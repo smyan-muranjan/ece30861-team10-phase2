@@ -85,14 +85,6 @@ export default function LineageGraph({ graph }: LineageGraphProps) {
     }
   })
 
-  // Find root nodes (nodes with no parents) - these are the base models
-  const rootNodes = Array.from(nodeMap.values()).filter(node => node.parents.length === 0)
-
-  // If no root found, use the first node or a node with the most children
-  const rootNode = rootNodes.length > 0 
-    ? rootNodes[0] 
-    : Array.from(nodeMap.values())[0]
-
   // Calculate hierarchical layout (tree layout)
   const calculateLayout = () => {
     const nodeWidth = 180

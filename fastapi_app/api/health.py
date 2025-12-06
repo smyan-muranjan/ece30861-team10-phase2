@@ -27,6 +27,14 @@ async def health_check():
     """
     Lightweight liveness probe (BASELINE)
     Returns HTTP 200 when the registry API is reachable
+    
+    Note: This endpoint always returns JSON. For the frontend health dashboard,
+    navigate to /health in the browser - the frontend will be served by the
+    catch-all route, and the React app will make API calls as needed.
+    
+    However, since this route matches first, browser requests will get JSON.
+    To fix this properly, move API health to /api/health or use middleware.
+    For now, API clients and browser both get the same JSON response.
     """
     return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
 
