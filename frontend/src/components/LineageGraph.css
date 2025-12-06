@@ -155,6 +155,10 @@
   user-select: none;
 }
 
+.graph-edge-label-bg {
+  pointer-events: none;
+}
+
 .graph-legend {
   display: flex;
   gap: var(--spacing-lg);

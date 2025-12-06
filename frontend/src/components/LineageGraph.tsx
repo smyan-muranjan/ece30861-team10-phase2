@@ -235,96 +235,116 @@ export default function LineageGraph({ graph }: LineageGraphProps) {
               </filter>
             </defs>
 
-            {/* Draw edges first (so they appear behind nodes) */}
-            {edges.map((edge, index) => {
-              const fromNode = nodeMap.get(edge.from)
-              const toNode = nodeMap.get(edge.to)
-              if (!fromNode || !toNode) return null
-
-              const dx = toNode.x - fromNode.x
-              const dy = toNode.y - fromNode.y
-              const distance = Math.sqrt(dx * dx + dy * dy)
-              const angle = Math.atan2(dy, dx)
-              const nodeRadius = 40
-
-              // Calculate edge start/end points (on node circumference)
-              const startX = fromNode.x + Math.cos(angle) * nodeRadius
-              const startY = fromNode.y + Math.sin(angle) * nodeRadius
-              const endX = toNode.x - Math.cos(angle) * nodeRadius
-              const endY = toNode.y - Math.sin(angle) * nodeRadius
-
-              // Find edges that share the same from/to nodes to offset labels
-              const parallelEdges = edges.filter(e => {
-                const eFrom = nodeMap.get(e.from)
-                const eTo = nodeMap.get(e.to)
-                if (!eFrom || !eTo) return false
-                // Check if edges are roughly parallel (same direction)
-                const eDx = eTo.x - eFrom.x
-                const eDy = eTo.y - eFrom.y
-                const eAngle = Math.atan2(eDy, eDx)
-                const angleDiff = Math.abs(angle - eAngle)
-                return angleDiff < 0.3 || angleDiff > Math.PI - 0.3
+            {/* Group edges by target node to handle overlapping labels */}
+            {(() => {
+              // Group edges by their target node
+              const edgesByTarget = new Map<number, typeof edges>()
+              edges.forEach(edge => {
+                if (!edgesByTarget.has(edge.to)) {
+                  edgesByTarget.set(edge.to, [])
+                }
+                edgesByTarget.get(edge.to)!.push(edge)
               })
-              const parallelIndex = parallelEdges.findIndex(e => e === edge)
 
-              // Control points for curved edge - offset based on parallel edges
-              const curveOffset = -30 - (parallelIndex * 15) // Offset each parallel edge
-              const t = 0.5 // Position along curve (0 to 1)
-              const midX = startX + (endX - startX) * t
-              const midY = startY + (endY - startY) * t + curveOffset
+              return edges.map((edge, index) => {
+                const fromNode = nodeMap.get(edge.from)
+                const toNode = nodeMap.get(edge.to)
+                if (!fromNode || !toNode) return null
 
-              // Calculate perpendicular offset for label to avoid overlap
-              const perpAngle = angle + Math.PI / 2
-              const labelOffsetX = Math.cos(perpAngle) * (parallelIndex * 8)
-              const labelOffsetY = Math.sin(perpAngle) * (parallelIndex * 8)
-              const labelX = midX + labelOffsetX
-              const labelY = midY - 8 + labelOffsetY
+                const dx = toNode.x - fromNode.x
+                const dy = toNode.y - fromNode.y
+                const angle = Math.atan2(dy, dx)
+                const nodeRadius = 40
 
-              // Format relationship name for display
-              const formatRelationship = (rel: string): string => {
-                // Convert snake_case to Title Case
-                return rel
-                  .split('_')
-                  .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-                  .join(' ')
-              }
+                // Calculate edge start/end points (on node circumference)
+                const startX = fromNode.x + Math.cos(angle) * nodeRadius
+                const startY = fromNode.y + Math.sin(angle) * nodeRadius
+                const endX = toNode.x - Math.cos(angle) * nodeRadius
+                const endY = toNode.y - Math.sin(angle) * nodeRadius
 
-              return (
-                <g key={`edge-${index}`}>
-                  <path
-                    d={`M ${startX} ${startY} Q ${midX} ${midY} ${endX} ${endY}`}
-                    stroke="var(--color-accent)"
-                    strokeWidth="2"
-                    fill="none"
-                    markerEnd="url(#arrowhead)"
-                    opacity={hoveredNode === edge.from || hoveredNode === edge.to ? 1 : 0.5}
-                    className="graph-edge-line"
-                  />
-                  {/* Label background for readability */}
-                  <rect
-                    x={labelX - 35}
-                    y={labelY - 8}
-                    width={70}
-                    height={14}
-                    fill="var(--color-bg-primary)"
-                    fillOpacity="0.9"
-                    rx="3"
-                    className="graph-edge-label-bg"
-                  />
-                  <text
-                    x={labelX}
-                    y={labelY}
-                    textAnchor="middle"
-                    fontSize="10"
-                    fill="var(--color-text-secondary)"
-                    className="graph-edge-label"
-                    pointerEvents="none"
-                  >
-                    {formatRelationship(edge.relationship)}
-                  </text>
-                </g>
-              )
-            })}
+                // Find index of this edge among edges pointing to the same target
+                const edgesToSameTarget = edgesByTarget.get(edge.to) || []
+                // Sort edges by from node ID for consistent ordering
+                const sortedEdges = [...edgesToSameTarget].sort((a, b) => a.from - b.from)
+                const edgeIndexInGroup = sortedEdges.findIndex(e => 
+                  e.from === edge.from && e.to === edge.to && e.relationship === edge.relationship
+                )
+
+                // Offset label position to avoid overlaps
+                // For edges pointing to the same node, offset them vertically
+                const labelOffsetY = edgeIndexInGroup * 12 - (edgesToSameTarget.length - 1) * 6
+
+                // Control points for curved edge
+                const t = 0.5 // Position along curve (0 to 1)
+                const midX = startX + (endX - startX) * t
+                const midY = startY + (endY - startY) * t - 25 + labelOffsetY
+
+                // Calculate perpendicular offset for label
+                const perpAngle = angle + Math.PI / 2
+                const labelOffsetX = Math.cos(perpAngle) * 5
+                const labelX = midX + labelOffsetX
+                const labelY = midY - 5
+
+                // Format relationship name for display
+                const formatRelationship = (rel: string): string => {
+                  // Convert snake_case to Title Case, but keep common abbreviations
+                  const abbreviations: Record<string, string> = {
+                    'fine_tuning_dataset': 'Fine-tuning Dataset',
+                    'base_model': 'Base Model',
+                    'parent_model': 'Parent Model',
+                    'training_dataset': 'Training Dataset',
+                  }
+                  
+                  if (abbreviations[rel]) {
+                    return abbreviations[rel]
+                  }
+                  
+                  return rel
+                    .split('_')
+                    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+                    .join(' ')
+                }
+
+                return (
+                  <g key={`edge-${index}`}>
+                    <path
+                      d={`M ${startX} ${startY} Q ${midX} ${midY} ${endX} ${endY}`}
+                      stroke="var(--color-accent)"
+                      strokeWidth="2"
+                      fill="none"
+                      markerEnd="url(#arrowhead)"
+                      opacity={hoveredNode === edge.from || hoveredNode === edge.to ? 1 : 0.5}
+                      className="graph-edge-line"
+                    />
+                    {/* Label background for readability */}
+                    <rect
+                      x={labelX - 40}
+                      y={labelY - 7}
+                      width={80}
+                      height={14}
+                      fill="var(--color-bg-primary)"
+                      fillOpacity="0.95"
+                      rx="3"
+                      stroke="var(--color-border)"
+                      strokeWidth="0.5"
+                      className="graph-edge-label-bg"
+                    />
+                    <text
+                      x={labelX}
+                      y={labelY + 2}
+                      textAnchor="middle"
+                      fontSize="9"
+                      fill="var(--color-text-secondary)"
+                      fontWeight="500"
+                      className="graph-edge-label"
+                      pointerEvents="none"
+                    >
+                      {formatRelationship(edge.relationship)}
+                    </text>
+                  </g>
+                )
+              })
+            })()}
 
             {/* Draw nodes */}
             {nodes.map(node => {
