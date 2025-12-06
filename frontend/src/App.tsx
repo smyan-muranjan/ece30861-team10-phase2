@@ -6,6 +6,7 @@ import ArtifactDetail from './pages/ArtifactDetail'
 import ArtifactUpload from './pages/ArtifactUpload'
 import HealthDashboard from './pages/HealthDashboard'
 import Search from './pages/Search'
+import LineageTest from './pages/LineageTest'
 
 function App() {
   return (
@@ -17,6 +18,7 @@ function App() {
         <Route path="/upload" element={<ArtifactUpload />} />
         <Route path="/health" element={<HealthDashboard />} />
         <Route path="/search" element={<Search />} />
+        <Route path="/test/lineage" element={<LineageTest />} />
       </Routes>
     </Layout>
   )
