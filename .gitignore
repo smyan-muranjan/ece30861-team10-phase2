@@ -18,3 +18,5 @@ fastapi_app/local_storage/
 *.onnx
 *.ot
 *.h5
+local_storage/
+.coverage

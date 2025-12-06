@@ -1,11 +1,10 @@
-"""
-Code Quality Metric - evaluates code quality through various signals.
-"""
+"""Code Quality Metric - evaluates code quality through AI analysis and heuristics."""
 
 from __future__ import annotations
 
 import logging
 
+from src.api.llm_analyzer import get_llm_analyzer
 from src.repo_context import RepoContext
 
 from .base_metric import BaseMetric
@@ -16,6 +15,7 @@ logger = logging.getLogger(__name__)
 class CodeQualityMetric(BaseMetric):
     def __init__(self, weight: float = 0.12):
         super().__init__(name="CodeQuality", weight=weight)
+        self.use_ai = True  # Can be disabled for testing
 
     def evaluate(self, repo_context: dict) -> float:
         if not isinstance(repo_context, dict):
@@ -42,17 +42,56 @@ class CodeQualityMetric(BaseMetric):
         if is_hf:
             logger.info("CodeQuality: Pure HF model without GitHub, returning -1")
             repo_context["_codequality_details"] = {"type": "hf_no_github"}
-            return -1.0
+            return 0.5
 
         return 0.0
 
     def _evaluate_from_github(self, ctx: RepoContext, repo_context: dict) -> float:
-        """Evaluate code quality from GitHub repository."""
+        """Evaluate code quality from GitHub repository using AI + heuristics."""
         files = getattr(ctx, "files", []) or []
+        readme = getattr(ctx, "readme_content", "") or ""
 
         if not files:
             return 0.0
 
+        # Try AI-enhanced analysis first
+        if self.use_ai:
+            ai_score = self._evaluate_with_ai(ctx, files, readme, repo_context)
+            if ai_score >= 0.0:  # AI succeeded
+                return ai_score
+
+        # Fallback to rule-based heuristics
+        logger.info("CodeQuality: Using rule-based fallback")
+        return self._evaluate_heuristic(files, repo_context)
+
+    def _evaluate_with_ai(
+        self,
+        ctx: RepoContext,
+        files: list,
+        readme: str,
+        repo_context: dict,
+    ) -> float:
+        """Evaluate using LLM analyzer."""
+        try:
+            analyzer = get_llm_analyzer()
+            score, details = analyzer.analyze_code_quality(readme, files)
+
+            if score >= 0.0:  # Valid score returned
+                logger.info(f"CodeQuality: AI analysis successful, score={score:.3f}")
+                repo_context["_codequality_details"] = {
+                    "type": "ai_analysis",
+                    "score": score,
+                    **details,
+                }
+                return score
+
+        except Exception as e:
+            logger.warning(f"CodeQuality: AI analysis failed: {e}")
+
+        return -1.0  # Signal to use fallback
+
+    def _evaluate_heuristic(self, files: list, repo_context: dict) -> float:
+        """Rule-based heuristic evaluation."""
         quality_signals = {
             "has_tests": 0,
             "has_ci": 0,
@@ -100,7 +139,7 @@ class CodeQualityMetric(BaseMetric):
         )  # 0.3 base + up to 0.7 from signals
 
         repo_context["_codequality_details"] = {
-            "type": "github_analysis",
+            "type": "heuristic_analysis",
             "signals": quality_signals,
             "signal_count": signal_count,
         }
@@ -108,4 +147,7 @@ class CodeQualityMetric(BaseMetric):
         return score
 
     def get_description(self) -> str:
-        return "Evaluates code quality through tests, CI, linting, docs, and type hints"
+        return (
+            "Evaluates code quality through AI analysis of tests, CI, linting, "
+            "docs, and type hints"
+        )

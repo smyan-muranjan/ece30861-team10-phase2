@@ -225,8 +225,7 @@ async def health_components(
     windowMinutes: int = Query(
         60, ge=5, le=1440, description="Observation window in minutes"
     ),
-    includeTimeline: bool = Query(
-        False, description="Include activity timelines"),
+    includeTimeline: bool = Query(False, description="Include activity timelines"),
 ):
     """
     Get component health details (NON-BASELINE)
