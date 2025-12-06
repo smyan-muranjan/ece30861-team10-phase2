@@ -78,6 +78,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Metrics middleware (tracks API requests to CloudWatch)
+if os.environ.get("USE_CLOUDWATCH", "false").lower() == "true":
+    try:
+        from fastapi_app.middleware.metrics_middleware import MetricsMiddleware
+        app.add_middleware(MetricsMiddleware)
+        logger.info("✅ CloudWatch metrics middleware enabled")
+    except ImportError as e:
+        logger.warning(f"Failed to load metrics middleware: {e}")
+
 # Include API routers (must be before catch-all route)
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])

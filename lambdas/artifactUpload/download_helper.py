@@ -49,13 +49,31 @@ def download_to_s3_streaming(
 
     try:
         if is_huggingface:
-            # Extract repo_id from URL
-            repo_id = "/".join(urlparse(url).path.strip("/").split("/")[-2:])
+            # Detect if it's a dataset URL
+            path_parts = urlparse(url).path.strip("/").split("/")
+            is_dataset = "datasets" in path_parts
+            
+            if is_dataset:
+                # For datasets: extract just the dataset name(s)
+                # URL: https://huggingface.co/datasets/squad -> repo_id: "squad"
+                # URL: https://huggingface.co/datasets/org/name -> repo_id: "org/name"
+                dataset_index = path_parts.index("datasets")
+                repo_id = "/".join(path_parts[dataset_index + 1:])
+                repo_type = "dataset"
+            else:
+                # For models: extract org/name (last 2 parts)
+                # URL: https://huggingface.co/org/model -> repo_id: "org/model"
+                repo_id = "/".join(path_parts[-2:])
+                repo_type = "model"
+            
             logger.info(
-                f"Streaming HuggingFace repo {repo_id} directly to S3...")
+                f"Streaming HuggingFace {repo_type} {repo_id} directly to S3...")
 
             result = download_huggingface_to_s3_streaming(
-                repo_id=repo_id, s3_bucket=s3_bucket, s3_prefix=s3_prefix
+                repo_id=repo_id, 
+                s3_bucket=s3_bucket, 
+                s3_prefix=s3_prefix,
+                repo_type=repo_type
             )
 
             uploaded_keys = result["uploaded_keys"]

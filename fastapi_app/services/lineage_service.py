@@ -117,13 +117,20 @@ def parse_lineage_from_config(config: Dict, artifact_id: int, artifact_name: str
         'fine_tuned_from', 'fine_tuned_from_model',
         'training_dataset', 'dataset', 'train_dataset',
         'validation_dataset', 'eval_dataset',
+        '_name_or_path',  # HuggingFace transformers often use this
     ]
 
     # Look for parent references in config
+    found_fields = []
     for field in parent_fields:
         if field in config:
             parent_value = config[field]
+            found_fields.append(f"{field}={parent_value}")
             if isinstance(parent_value, str) and parent_value.strip():
+                logger.debug(
+                    f"Found potential parent reference: {field}='{parent_value}' "
+                    f"for artifact {artifact_id}"
+                )
                 # Try to find parent artifact in database
                 parent_artifact = find_artifact_by_name(parent_value)
                 if parent_artifact:
@@ -148,6 +155,25 @@ def parse_lineage_from_config(config: Dict, artifact_id: int, artifact_name: str
                         to_node_artifact_id=artifact_id,
                         relationship=relationship
                     ))
+                    logger.info(
+                        f"Found parent relationship: {parent_name} (id={parent_id}) -> "
+                        f"{artifact_name} (id={artifact_id}) via field '{field}'"
+                    )
+                else:
+                    logger.debug(
+                        f"Parent reference '{parent_value}' from field '{field}' "
+                        f"not found in database for artifact {artifact_id}"
+                    )
+
+    if found_fields:
+        logger.info(
+            f"Checked {len(found_fields)} potential parent fields for artifact {artifact_id}: "
+            f"{', '.join(found_fields[:5])}"  # Log first 5
+        )
+    else:
+        logger.info(
+            f"No parent reference fields found in config.json for artifact {artifact_id}"
+        )
 
     # Check for nested structures (e.g., model.config, training_args)
     if 'model' in config and isinstance(config['model'], dict):
@@ -473,10 +499,17 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
 
     # Try to get existing lineage from database first
     existing_lineage = await get_lineage_from_db(artifact_id)
-    if existing_lineage.edges:
+    if existing_lineage.edges or existing_lineage.nodes:
         logger.info(
-            f"Using existing lineage from database for artifact {artifact_id}"
+            f"Using existing lineage from database for artifact {artifact_id}, "
+            f"treescore: {existing_lineage.treescore}"
         )
+        # Ensure treescore is calculated (in case it wasn't before)
+        if existing_lineage.treescore is None:
+            logger.info(f"Recalculating treescore for artifact {artifact_id}")
+            existing_lineage.treescore = await calculate_treescore_from_lineage(
+                artifact_id, existing_lineage.edges
+            )
         return existing_lineage
 
     # Extract config.json
@@ -498,10 +531,27 @@ async def build_lineage_graph(artifact_id: int) -> ArtifactLineageGraph:
             treescore=treescore
         )
 
+    # Log config.json contents for debugging
+    logger.info(
+        f"Extracted config.json for artifact {artifact_id}: "
+        f"keys={list(config.keys())[:10]}"  # Log first 10 keys
+    )
+
     # Parse lineage
     nodes, edges = parse_lineage_from_config(
         config, artifact_id, artifact['name']
     )
+    
+    logger.info(
+        f"Parsed lineage for artifact {artifact_id}: "
+        f"{len(nodes)} nodes, {len(edges)} edges"
+    )
+    
+    if not edges:
+        logger.info(
+            f"No parent relationships found in config.json for artifact {artifact_id}. "
+            "This is a base model with no lineage connections."
+        )
 
     # Save to database
     if edges:

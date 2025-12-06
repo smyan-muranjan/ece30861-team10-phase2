@@ -108,7 +108,7 @@ class S3StreamUploader:
 
 
 def download_huggingface_to_s3_streaming(
-    repo_id: str, s3_bucket: str, s3_prefix: str
+    repo_id: str, s3_bucket: str, s3_prefix: str, repo_type: str = "model"
 ) -> Dict[str, Any]:
     """
     Download HuggingFace repo files directly to S3 with minimal memory usage.
@@ -119,9 +119,10 @@ def download_huggingface_to_s3_streaming(
     - Progress tracking for large downloads
 
     Args:
-        repo_id: HuggingFace repository ID (e.g., 'google-bert/bert-base-uncased')
+        repo_id: HuggingFace repository ID (e.g., 'google-bert/bert-base-uncased' or 'squad')
         s3_bucket: S3 bucket name
         s3_prefix: S3 prefix for uploaded files
+        repo_type: Type of repo - "model" or "dataset" (default: "model")
 
     Returns:
         Dict with download metadata
@@ -140,9 +141,9 @@ def download_huggingface_to_s3_streaming(
     uploader = S3StreamUploader(s3_bucket)
 
     try:
-        # Step 1: List all files
+        # Step 1: List all files - pass repo_type
         list_start = time.time()
-        files = list_repo_files(repo_id=repo_id)
+        files = list_repo_files(repo_id=repo_id, repo_type=repo_type)
         list_time = time.time() - list_start
         logger.info(
             f"Found {len(files)} files in {repo_id} ({list_time:.2f}s)")
@@ -151,7 +152,8 @@ def download_huggingface_to_s3_streaming(
         def download_file(file_path: str) -> tuple[str, int]:
             """Download a single file - used for parallel execution"""
             try:
-                file_url = hf_hub_url(repo_id=repo_id, filename=file_path)
+                # Pass repo_type to hf_hub_url
+                file_url = hf_hub_url(repo_id=repo_id, filename=file_path, repo_type=repo_type)
                 s3_key = f"{s3_prefix}/{file_path}"
 
                 # Stream directly to S3

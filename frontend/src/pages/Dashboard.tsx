@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import Card from '../components/Card'
 import Button from '../components/Button'
 import { enumerateArtifacts, ArtifactMetadata } from '../api/artifacts'
-import { getComponentHealth, HealthComponent } from '../api/health'
+import { getComponentHealthLegacy, HealthComponent } from '../api/health'
 import './Dashboard.css'
 
 export default function Dashboard() {
@@ -22,8 +22,8 @@ export default function Dashboard() {
       const artifactsResponse = await enumerateArtifacts([{ name: '*' }])
       setRecentArtifacts(artifactsResponse.artifacts.slice(0, 5))
 
-      // Get health status
-      const healthResponse = await getComponentHealth(60, false)
+      // Get health status (using legacy function for compatibility)
+      const healthResponse = await getComponentHealthLegacy(60, false)
       setHealthStatus(healthResponse.components || [])
     } catch (error) {
       console.error('Failed to load dashboard data:', error)
