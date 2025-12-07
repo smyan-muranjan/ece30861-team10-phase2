@@ -181,105 +181,31 @@ async def log_requests(request, call_next):
 # Serve React frontend static files (define early so we can use it)
 frontend_build = Path(__file__).parent.parent / "frontend" / "build"
 
-# Register frontend routes BEFORE API router to take precedence
-# This allows browser requests to get the React app instead of JSON
-# Note: These routes check Accept header - if API wants JSON, we'll handle it in the route
-if frontend_build.exists():
-    from fastapi import Request
-    
-    @app.get("/health")
-    async def health_frontend(request: Request):
-        """Serve frontend health dashboard page - registered before API router"""
-        # Default to serving frontend for all browser requests
-        # Only serve API if explicitly requested via query param or auth header
-        has_auth_header = request.headers.get("X-Authorization") is not None
-        is_json_format = request.query_params.get("format") == "json"
-        accept_header = request.headers.get("accept", "").lower()
-        
-        # Only treat as API if very explicit (auth header or format param)
-        # Don't rely on Accept header alone since browsers vary
-        if has_auth_header or is_json_format:
-            try:
-                from fastapi_app.api.health import health_check
-                return await health_check()
-            except Exception as e:
-                logger.warning(f"API call failed in frontend route, serving frontend: {e}")
-        
-        # Default: Serve frontend (browsers, Selenium, etc.)
-        index_file = frontend_build / "index.html"
-        if index_file.exists():
-            return FileResponse(str(index_file))
-        return {"error": "Frontend not built"}
-    
-    @app.get("/artifacts/{artifact_type}/{id}")
-    async def artifacts_detail_frontend(artifact_type: str, id: str, request: Request):
-        """Serve frontend artifact detail page - registered before API router"""
-        # Check if this is an API request (very explicit indicators only)
-        has_auth_header = request.headers.get("X-Authorization") is not None
-        is_json_format = request.query_params.get("format") == "json"
-        accept_header = request.headers.get("accept", "").lower()
-        user_agent = request.headers.get("user-agent", "")
-        
-        logger.info(f"🔵 Frontend route matched: /artifacts/{artifact_type}/{id}")
-        logger.info(f"   Accept: {accept_header[:100] if accept_header else 'None'}")
-        logger.info(f"   User-Agent: {user_agent[:80] if user_agent else 'None'}")
-        logger.info(f"   Has Auth: {has_auth_header}, Format param: {is_json_format}")
-        
-        # Check if this is an API request
-        # API requests from axios/fetch send Accept: application/json
-        # Browser requests send Accept: text/html or Accept: */*
-        wants_json = accept_header and "application/json" in accept_header
-        wants_html = accept_header and "text/html" in accept_header
-        
-        # Treat as API if:
-        # 1. Has auth header (API clients send this)
-        # 2. Has format=json param (explicit API request)
-        # 3. Explicitly wants JSON and NOT HTML (axios/fetch from frontend)
-        is_api_request = (
-            has_auth_header or
-            is_json_format or
-            (wants_json and not wants_html)
-        )
-        
-        if is_api_request:
-            logger.info("   → Detected as API request, calling API handler")
-            try:
-                from fastapi_app.api.artifacts import get_artifact
-                from fastapi_app.models import ArtifactType
-                artifact_type_enum = ArtifactType(artifact_type.lower())
-                auth_header = request.headers.get("X-Authorization")
-                result = await get_artifact(artifact_type_enum, id, auth_header)
-                logger.info("   → API handler returned successfully")
-                return result
-            except Exception as e:
-                logger.warning(f"   → API call failed, falling back to frontend: {e}")
-        
-        # Default: Serve frontend for ALL browser/Selenium requests
-        logger.info("   → Serving frontend React app")
-        index_file = frontend_build / "index.html"
-        if index_file.exists():
-            logger.info(f"   → Found index.html at {index_file}")
-            return FileResponse(str(index_file))
-        else:
-            logger.error(f"   → index.html NOT FOUND at {index_file}")
-        return {"error": "Frontend not built"}
-    
-    @app.get("/artifacts")
-    async def artifacts_list_frontend(request: Request):
-        """Serve frontend artifacts list page - registered before API router"""
-        # GET /artifacts is frontend, POST /artifacts is API (handled by router)
-        index_file = frontend_build / "index.html"
-        if index_file.exists():
-            return FileResponse(str(index_file))
-        return {"error": "Frontend not built"}
-
-# Include API routers (must be before catch-all route)
-# Note: API /health endpoint is at /api/health to avoid conflict with frontend /health
+# IMPORTANT: Register API routers FIRST so they take precedence over frontend routes
+# This ensures API requests (from autograder, curl, etc.) go directly to the API handlers
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
 app.include_router(tracks.router, tags=["Tracks"])
 app.include_router(reset.router, tags=["Reset"])
+
+# Now register frontend routes for browser requests
+# These will only match if the API routers didn't match (different HTTP methods or paths)
+# NOTE: We don't register /health here because the API router handles it
+# Frontend can use /api/health or /health/components for health data
+if frontend_build.exists():
+    from fastapi import Request
+    
+    @app.get("/artifacts")
+    async def artifacts_list_frontend(request: Request):
+        """
+        Serve frontend artifacts list page
+        GET /artifacts is frontend, POST /artifacts is API (handled by router above)
+        """
+        index_file = frontend_build / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return {"error": "Frontend not built"}
 
 
 # Initialize database on startup
@@ -295,7 +221,7 @@ if frontend_build.exists():
         logger.info(f"Serving static files from {static_dir}")
 
     logger.info(f"Frontend will be served from {frontend_build}")
-    logger.info("Frontend /health route registered (takes precedence over API /health)")
+    logger.info("API routers registered FIRST - they take precedence over frontend routes")
 else:
     logger.warning(f" Frontend build not found at {frontend_build}")
 
@@ -318,47 +244,41 @@ async def root():
 
 # Serve React app for all non-API routes (must be last route)
 # This catch-all route handles client-side routing
+# NOTE: API routes are registered FIRST, so they take precedence
+# This route only matches if no API route matched
 if frontend_build.exists():
 
     @app.get("/{full_path:path}")
-    async def serve_frontend(full_path: str):
-        # Don't serve frontend for specific API routes
-        # Note: /artifacts (GET) and /health (GET) can be frontend routes,
-        # but API endpoints like /artifact/*, /health/components, etc. should be blocked
-        
-        # Exact API endpoints (these are handled by routers above)
-        exact_api_paths = (
+    async def serve_frontend(full_path: str, request: Request):
+        """
+        Catch-all route for frontend - only matches if API routes didn't match.
+        This handles React Router client-side routing.
+        """
+        # Double-check: Don't serve frontend for known API paths
+        # (This shouldn't be needed since API routes are registered first, but safety check)
+        api_paths = (
             "/docs",
-            "/redoc",
+            "/redoc", 
             "/openapi.json",
             "/reset",
             "/authenticate",
             "/tracks",
         )
-        if full_path in exact_api_paths:
-            return {"error": "Not found"}
-        
-        # API path prefixes (more specific to avoid blocking frontend routes)
-        # /artifact/* (singular) - API endpoints like /artifact/model/4/rate
-        # /health/components - API endpoint (but /health itself is also frontend)
-        # /static/* - static files
         api_prefixes = (
-            "/artifact/",  # API endpoints
+            "/artifact/",  # All /artifact/* routes are API
+            "/artifacts/",  # /artifacts/{type}/{id} is API (GET method)
             "/health/components",  # API endpoint
             "/static/",  # Static files
         )
-        if any(full_path.startswith(prefix) for prefix in api_prefixes):
-            return {"error": "Not found"}
         
-        # Special cases:
-        # - /artifacts: POST is API, GET is frontend (we allow GET through)
-        # - /health: GET is both API and frontend (API route matches first, but we want frontend for browser)
-        #   For now, /health will return JSON from API. To get frontend, use a different path or
-        #   we need to move API health to /api/health
+        if full_path in api_paths or any(full_path.startswith(prefix) for prefix in api_prefixes):
+            # This shouldn't happen since API routes are registered first
+            # But if it does, return 404 to let the API router handle it
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Not found")
         
-        # Serve index.html for all other routes (React Router handles routing)
-        # This includes: /artifacts (GET), /artifacts/model/4, /upload, /search, etc.
-        # Note: /health will be served by API endpoint above, not frontend (limitation)
+        # Serve frontend for all other routes (React Router handles routing)
+        # Examples: /upload, /search, /artifacts (GET - but this is handled by specific route above)
         index_file = frontend_build / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))
