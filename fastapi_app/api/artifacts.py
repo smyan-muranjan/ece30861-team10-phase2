@@ -403,8 +403,25 @@ async def get_artifact(
             logger.warning(f"Artifact not found: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        # Unpack row
+        # Unpack row - ensure all required fields are present
         artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
+
+        # Validate required fields are not None
+        if not name:
+            logger.error(f"Artifact {id} has no name in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing name)"
+            )
+        if not url:
+            logger.error(f"Artifact {id} has no URL in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing URL)"
+            )
+        if not stored_type:
+            logger.error(f"Artifact {id} has no type in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing type)"
+            )
 
         # Validate artifact type matches the requested type
         if stored_type.lower() != artifact_type.value.lower():
@@ -435,20 +452,31 @@ async def get_artifact(
                 f"No zip_key for artifact {id} - background upload may still be in progress"
             )
 
-        # Build response
+        # Build response - ensure all required fields are valid
         logger.info(
             f"Successfully retrieved artifact: name={name}, id={id}, "
             f"has_download_url={download_url is not None}"
         )
 
-        return Artifact(
-            metadata=ArtifactMetadata(
-                name=name, id=int(id), type=ArtifactType(artifact_type.value)
-            ),
-            data=ArtifactData(
-                url=url, download_url=download_url, JSProgram=None, name=name
-            ),
-        )
+        try:
+            artifact_response = Artifact(
+                metadata=ArtifactMetadata(
+                    name=str(name), id=int(artifact_id), type=ArtifactType(artifact_type.value)
+                ),
+                data=ArtifactData(
+                    url=str(url), download_url=download_url, JSProgram=None, name=str(name)
+                ),
+            )
+            return artifact_response
+        except Exception as e:
+            logger.error(
+                f"Failed to construct Artifact response object: {e}",
+                exc_info=True,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to construct response: {str(e)}"
+            )
 
     except HTTPException:
         # Re-raise HTTP exceptions as-is
@@ -1296,6 +1324,18 @@ async def download_artifact(
             raise HTTPException(status_code=404, detail="Artifact does not exist")
         
         artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
+        
+        # Validate required fields
+        if not name:
+            logger.error(f"Artifact {id} has no name in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing name)"
+            )
+        if not stored_type:
+            logger.error(f"Artifact {id} has no type in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing type)"
+            )
         
         # Validate artifact type matches
         if stored_type.lower() != artifact_type.value.lower():
