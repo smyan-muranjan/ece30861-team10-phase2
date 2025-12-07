@@ -6,6 +6,10 @@ __pycache__/
 *.pyo
 *.pyd
 get_auth_token.ps1
+# Environment variables (never commit secrets)
+.env
+.env.local
+.env.*.local
 # Runtime model storage (never commit)
 fastapi_app/local_storage/
 *.safetensors
