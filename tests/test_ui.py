@@ -1389,3 +1389,4 @@ def test_metrics_display(driver, base_url, wait):
 
 if __name__ == '__main__':
     pytest.main([__file__, "-v"])
+

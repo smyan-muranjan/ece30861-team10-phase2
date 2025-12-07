@@ -103,7 +103,12 @@ async def search_by_regex(
 
         # Convert to ArtifactMetadata response model
         artifacts = [
-            ArtifactMetadata(name=r["name"], id=r["id"], type=ArtifactType(r["type"]))
+            ArtifactMetadata(
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
+                version=r.get("version")
+            )
             for r in results
         ]
 
@@ -787,7 +792,12 @@ async def list_artifacts(
 
         # Convert to ArtifactMetadata response model
         artifacts = [
-            ArtifactMetadata(name=r["name"], id=r["id"], type=ArtifactType(r["type"]))
+            ArtifactMetadata(
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
+                version=r.get("version")
+            )
             for r in all_results
         ]
 
