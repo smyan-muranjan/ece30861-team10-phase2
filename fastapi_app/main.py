@@ -190,13 +190,22 @@ if frontend_build.exists():
     @app.get("/health")
     async def health_frontend(request: Request):
         """Serve frontend health dashboard page - registered before API router"""
-        # Check if this is an API request (explicitly wants JSON, not HTML)
+        # Default to serving frontend for all browser requests
+        # Only serve API if explicitly requested via query param or auth header
+        has_auth_header = request.headers.get("X-Authorization") is not None
+        is_json_format = request.query_params.get("format") == "json"
         accept_header = request.headers.get("accept", "").lower()
-        # If they want JSON and don't want HTML, this is an API call
-        # But we can't easily call the API handler from here, so we'll let it through
-        # by not matching. Actually, we need to match but return 404 to let API handle it.
-        # Better: Just serve frontend for all GET /health from browsers
-        # API clients should use /api/health or set Accept: application/json
+        
+        # Only treat as API if very explicit (auth header or format param)
+        # Don't rely on Accept header alone since browsers vary
+        if has_auth_header or is_json_format:
+            try:
+                from fastapi_app.api.health import health_check
+                return await health_check()
+            except Exception as e:
+                logger.warning(f"API call failed in frontend route, serving frontend: {e}")
+        
+        # Default: Serve frontend (browsers, Selenium, etc.)
         index_file = frontend_build / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))
@@ -205,31 +214,54 @@ if frontend_build.exists():
     @app.get("/artifacts/{artifact_type}/{id}")
     async def artifacts_detail_frontend(artifact_type: str, id: str, request: Request):
         """Serve frontend artifact detail page - registered before API router"""
-        # Check if this is an API request (explicitly wants JSON, not HTML)
+        # Check if this is an API request (very explicit indicators only)
+        has_auth_header = request.headers.get("X-Authorization") is not None
+        is_json_format = request.query_params.get("format") == "json"
         accept_header = request.headers.get("accept", "").lower()
+        user_agent = request.headers.get("user-agent", "")
+        
+        logger.info(f"🔵 Frontend route matched: /artifacts/{artifact_type}/{id}")
+        logger.info(f"   Accept: {accept_header[:100] if accept_header else 'None'}")
+        logger.info(f"   User-Agent: {user_agent[:80] if user_agent else 'None'}")
+        logger.info(f"   Has Auth: {has_auth_header}, Format param: {is_json_format}")
+        
+        # Check if this is an API request
+        # API requests from axios/fetch send Accept: application/json
+        # Browser requests send Accept: text/html or Accept: */*
+        wants_json = accept_header and "application/json" in accept_header
+        wants_html = accept_header and "text/html" in accept_header
+        
+        # Treat as API if:
+        # 1. Has auth header (API clients send this)
+        # 2. Has format=json param (explicit API request)
+        # 3. Explicitly wants JSON and NOT HTML (axios/fetch from frontend)
         is_api_request = (
-            "application/json" in accept_header and 
-            "text/html" not in accept_header and
-            "*/*" not in accept_header  # Browsers often send */*, so ignore that
+            has_auth_header or
+            is_json_format or
+            (wants_json and not wants_html)
         )
         
-        # If this is clearly an API request, we need to let the API route handle it
-        # But since we registered first, we need to manually call the API handler
         if is_api_request:
+            logger.info("   → Detected as API request, calling API handler")
             try:
                 from fastapi_app.api.artifacts import get_artifact
                 from fastapi_app.models import ArtifactType
                 artifact_type_enum = ArtifactType(artifact_type.lower())
                 auth_header = request.headers.get("X-Authorization")
-                return await get_artifact(artifact_type_enum, id, auth_header)
+                result = await get_artifact(artifact_type_enum, id, auth_header)
+                logger.info("   → API handler returned successfully")
+                return result
             except Exception as e:
-                # If API call fails, log and serve frontend as fallback
-                logger.warning(f"API call failed in frontend route, serving frontend: {e}")
+                logger.warning(f"   → API call failed, falling back to frontend: {e}")
         
-        # Serve frontend for browser requests (default behavior)
+        # Default: Serve frontend for ALL browser/Selenium requests
+        logger.info("   → Serving frontend React app")
         index_file = frontend_build / "index.html"
         if index_file.exists():
+            logger.info(f"   → Found index.html at {index_file}")
             return FileResponse(str(index_file))
+        else:
+            logger.error(f"   → index.html NOT FOUND at {index_file}")
         return {"error": "Frontend not built"}
     
     @app.get("/artifacts")

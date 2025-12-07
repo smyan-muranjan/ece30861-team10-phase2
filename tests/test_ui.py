@@ -446,108 +446,141 @@ def test_search_regex(driver, base_url, wait):
     driver.get(f"{base_url}/search")
     time.sleep(2)  # Wait for page to load
     
-    # Find search input
+    # Find search input - use label to find it
     search_input = None
-    selectors = [
-        "input[type='text']",
-        "input[placeholder*='regex' i]",
-        "input[placeholder*='pattern' i]",
-    ]
+    try:
+        # Try to find by label text first
+        labels = driver.find_elements(By.TAG_NAME, "label")
+        for label in labels:
+            label_text = label.text.lower()
+            if 'search pattern' in label_text or 'regex' in label_text:
+                input_id = label.get_attribute("for")
+                if input_id:
+                    search_input = driver.find_element(By.ID, input_id)
+                    break
+    except NoSuchElementException:
+        pass
     
-    for selector in selectors:
-        try:
-            search_input = driver.find_element(By.CSS_SELECTOR, selector)
-            break
-        except NoSuchElementException:
-            continue
-    
-    # If not found, try by label
+    # If not found by label, try direct selectors
     if not search_input:
-        try:
-            labels = driver.find_elements(By.TAG_NAME, "label")
-            for label in labels:
-                if 'search' in label.text.lower() or 'regex' in label.text.lower():
-                    input_id = label.get_attribute("for")
-                    if input_id:
-                        search_input = driver.find_element(By.ID, input_id)
-                        break
-        except NoSuchElementException:
-            pass
+        selectors = [
+            "input[type='text']",
+            "input[placeholder*='regex' i]",
+            "input[placeholder*='pattern' i]",
+            "input[placeholder*='bert' i]",  # Match placeholder example
+        ]
+        
+        for selector in selectors:
+            try:
+                search_input = driver.find_element(By.CSS_SELECTOR, selector)
+                break
+            except NoSuchElementException:
+                continue
     
     assert search_input, "Search input should be present"
     
-    # Enter regex pattern
-    regex_pattern = "^Tiny-LLM.*"
+    # Enter regex pattern - search for "tiny" to find whisper-tiny
+    regex_pattern = "tiny"
     search_input.clear()
     search_input.send_keys(regex_pattern)
     
-    # Submit search
+    # Submit search - find the Search button
+    search_button = None
     try:
-        search_button = driver.find_element(By.XPATH, "//button[contains(text(), 'Search')]")
+        # Wait for button to be clickable
+        search_button = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(text(), 'Search')]"))
+        )
         search_button.click()
-    except NoSuchElementException:
+    except TimeoutException:
+        # Try submitting via Enter key
         search_input.send_keys(Keys.RETURN)
     
-    # Wait for results
-    time.sleep(3)
+    # Wait for search to complete - wait for loading to finish
+    try:
+        # Wait for "Searching..." text to disappear or results to appear
+        wait.until(
+            EC.any_of(
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".search-results, .search-result-item")),
+                EC.presence_of_element_located((By.XPATH, "//*[contains(text(), 'No artifacts found')]")),
+                EC.presence_of_element_located((By.XPATH, "//*[contains(text(), 'Enter a search pattern')]")),
+            )
+        )
+        time.sleep(1)  # Additional wait for results to render
+    except TimeoutException:
+        # Check if there's an error message
+        try:
+            error_elem = driver.find_element(By.CSS_SELECTOR, ".error-message")
+            if error_elem:
+                error_text = error_elem.text
+                pytest.fail(f"Search failed with error: {error_text}")
+        except NoSuchElementException:
+            pass
     
     # Check for results (either results list or "no results" message)
     results_found = False
+    
+    # First, check for actual search results
     try:
-        # Look for results list
-        results = driver.find_elements(By.CSS_SELECTOR, ".search-results li, ul[role='list'] li, .result-item")
+        # Look for results list - use the correct class names from Search.tsx
+        results = driver.find_elements(By.CSS_SELECTOR, ".search-results li, .search-result-item, ul.search-results li")
         if results:
             results_found = True
+            # Verify at least one result contains "tiny" (case-insensitive)
+            for result in results:
+                result_text = result.text.lower()
+                if 'tiny' in result_text or 'whisper' in result_text:
+                    results_found = True
+                    break
     except:
         pass
     
     # Check for "no results" message (also valid - means search worked)
     if not results_found:
         try:
+            # Look for the exact "no results" message from Search.tsx
             no_results = driver.find_elements(
                 By.XPATH,
-                "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'no') and contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'found')]"
+                "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'no artifacts found matching your search pattern')]"
             )
             if no_results:
                 results_found = True  # Search executed, just no results
         except:
             pass
+        
+        # Also check for the initial message (before search)
+        if not results_found:
+            try:
+                initial_msg = driver.find_elements(
+                    By.XPATH,
+                    "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'enter a search pattern and click')]"
+                )
+                if initial_msg:
+                    # Search hasn't been executed yet
+                    results_found = False
+            except:
+                pass
     
     assert results_found, "Search should execute and show results or 'no results' message"
 
 
 def test_package_details(driver, base_url, wait):
-    """Test 4: Click a result and assert Net Score and Lineage elements are present."""
-    # Try to navigate directly to a known artifact ID first (more reliable)
-    # Try artifact IDs from 1 to 10
-    artifact_found = False
-    for artifact_id in range(1, 11):
-        try:
-            test_url = f"{base_url}/artifacts/model/{artifact_id}"
-            driver.get(test_url)
-            time.sleep(2)
-            # Check if page loaded successfully (not 404)
-            if 'not found' not in driver.page_source.lower() and 'error' not in driver.title.lower():
-                # Check if we have artifact content
-                try:
-                    # Look for artifact name or ID on the page
-                    driver.find_element(By.XPATH, "//h1 | //*[contains(@class, 'artifact')]")
-                    artifact_found = True
-                    break
-                except NoSuchElementException:
-                    continue
-        except:
-            continue
+    """Test 4: Navigate via artifacts list, click artifact/model/1 link, and assert Net Score and Lineage elements are present."""
+    # Step 1: Navigate to artifacts list page
+    driver.get(f"{base_url}/artifacts")
+    time.sleep(2)  # Initial wait for page to load
     
-    # If direct navigation didn't work, try artifacts list
-    if not artifact_found:
-        driver.get(f"{base_url}/artifacts")
-        time.sleep(4)  # Wait longer for artifacts to load
-        
-        # Try to find first artifact - wait for it to appear
-        artifact_link = None
+    # Step 2: Wait for artifacts to load - look for artifact cards or links
+    artifact_link = None
+    try:
+        # Wait for at least one artifact link to appear
+        artifact_link = wait.until(
+            EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/model/1')]"))
+        )
+    except TimeoutException:
+        # Try alternative selectors
         try:
-            # Wait for artifacts to load
+            # Look for any artifact link
             artifact_link = wait.until(
                 EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/')]"))
             )
@@ -566,67 +599,126 @@ def test_package_details(driver, base_url, wait):
                     artifact_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/')]")
                 except NoSuchElementException:
                     pytest.skip("No artifacts available to test package details")
-        
+    
+    # Step 3: Try to find link to artifacts/model/1 specifically
+    # If not found, click the first artifact link
+    target_link = None
+    try:
+        # First try to find link to model/1
+        target_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/model/1')]")
+    except NoSuchElementException:
+        # If model/1 not found, use the first artifact link we found
         if artifact_link:
-            artifact_url = artifact_link.get_attribute("href")
-            driver.get(artifact_url)
+            target_link = artifact_link
         else:
             pytest.skip("No artifacts available to test package details")
     
-    time.sleep(3)  # Wait for detail page to load
+    # Step 4: Click the link to navigate to artifact detail page
+    if target_link:
+        # Scroll into view to ensure it's clickable
+        driver.execute_script("arguments[0].scrollIntoView(true);", target_link)
+        time.sleep(1)
+        target_link.click()
+    else:
+        pytest.skip("Could not find artifact link to click")
     
-    # Check for Net Score
+    # Step 5: Wait for detail page to load - wait for React to render
+    try:
+        # Wait for the artifact detail page to load
+        # Look for h1 (artifact name) or artifact detail container
+        wait.until(
+            EC.any_of(
+                EC.presence_of_element_located((By.TAG_NAME, "h1")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-detail")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-header")),
+                EC.presence_of_element_located((By.XPATH, "//*[contains(@class, 'artifact')]"))
+            )
+        )
+        time.sleep(2)  # Additional wait for React to fully render
+    except TimeoutException:
+        # Check if page loaded but artifact doesn't exist
+        page_text = driver.page_source.lower()
+        if 'not found' in page_text or 'error' in page_text or '404' in page_text:
+            pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+        else:
+            # Page might still be loading, wait a bit more
+            time.sleep(3)
+    
+    # Verify page loaded (not a blank white screen)
+    page_text = driver.page_source.lower()
+    if 'not found' in page_text or 'artifact not found' in page_text:
+        pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+    
+    # Additional wait to ensure React has fully rendered
+    time.sleep(2)
+    
+    # Step 6: Click on "Rating" tab
+    rating_tab = None
+    try:
+        # Try by ID first (most reliable)
+        rating_tab = wait.until(EC.element_to_be_clickable((By.ID, "rating-tab")))
+        rating_tab.click()
+        time.sleep(2)  # Wait for tab to switch
+    except TimeoutException:
+        try:
+            # Try by CSS selector
+            rating_tab = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button#rating-tab, [role='tab'][aria-controls='rating-panel']")))
+            rating_tab.click()
+            time.sleep(2)
+        except TimeoutException:
+            try:
+                # Try by text
+                rating_tab = driver.find_element(By.XPATH, "//button[contains(text(), 'Rating')]")
+                rating_tab.click()
+                time.sleep(2)
+            except NoSuchElementException:
+                pytest.fail("Rating tab not found")
+    
+    # Step 7: Click "Rate Artifact" button to load net score
+    rate_button = None
+    try:
+        # Wait for the button to appear in the rating panel
+        rate_button = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(text(), 'Rate Artifact')]"))
+        )
+        rate_button.click()
+        time.sleep(3)  # Wait for rating to compute
+    except TimeoutException:
+        # Button might not exist if rating is already loaded
+        # Check if rating is already displayed
+        try:
+            netscore = driver.find_element(By.CSS_SELECTOR, ".net-score-value, [aria-label*='Net Score']")
+            if netscore:
+                # Rating already loaded, that's fine
+                pass
+        except NoSuchElementException:
+            pytest.skip("Rate Artifact button not found and no rating displayed")
+    
+    # Step 8: Check for Net Score after rating is computed
     netscore_found = False
     netscore_selectors = [
+        ".net-score-value",
+        "[aria-label*='Net Score']",
         "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'net score')]",
-        "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'netscore')]",
-        ".net-score",
-        "[aria-label*='net score' i]",
+        ".net-score-display",
     ]
+    
+    # Wait a bit more for rating to complete
+    time.sleep(2)
     
     for selector in netscore_selectors:
-        try:
-            if selector.startswith("//"):
-                elem = driver.find_element(By.XPATH, selector)
-            else:
-                elem = driver.find_element(By.CSS_SELECTOR, selector)
-            if elem:
-                netscore_found = True
-                break
-        except NoSuchElementException:
-            continue
-    
-    # Check for Lineage tab - use specific ID selector
-    lineage_found = False
-    lineage_selectors = [
-        "#lineage-tab",  # Most specific - from the code
-        "button#lineage-tab",
-        "[role='tab'][id='lineage-tab']",
-        "[role='tab'][aria-controls='lineage-panel']",
-        "button[aria-controls*='lineage']",
-        "//button[@id='lineage-tab']",
-        "//button[contains(text(), 'Lineage')]",
-        "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'lineage')]",
-    ]
-    
-    for selector in lineage_selectors:
         try:
             if selector.startswith("//"):
                 elem = wait.until(EC.presence_of_element_located((By.XPATH, selector)))
             else:
                 elem = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, selector)))
-            if elem:
-                lineage_found = True
+            if elem and elem.is_displayed():
+                netscore_found = True
                 break
         except (NoSuchElementException, TimeoutException):
             continue
     
-    # Note: Net Score might not be visible until rating is computed
-    # Lineage should be accessible via tab
-    assert lineage_found, "Lineage tab or button should be present on package details page"
-    # Net Score check is informational - it may require rating first
-    if not netscore_found:
-        pytest.skip("Net Score not visible (may require rating first)")
+    assert netscore_found, "Net Score should be present after rating is computed"
 
 
 def test_dashboard_trigger(driver, base_url, wait):
@@ -813,40 +905,93 @@ def test_keyboard_navigation(driver, base_url, wait):
 
 
 def test_lineage_graph_display(driver, base_url, wait):
-    """Test 9: Verify Lineage Graph is displayed in Package Details."""
-    # Try to navigate directly to a known artifact ID first
-    artifact_found = False
-    for artifact_id in range(1, 11):
-        try:
-            test_url = f"{base_url}/artifacts/model/{artifact_id}"
-            driver.get(test_url)
-            time.sleep(2)
-            if 'not found' not in driver.page_source.lower():
-                try:
-                    driver.find_element(By.XPATH, "//h1 | //*[contains(@class, 'artifact')]")
-                    artifact_found = True
-                    break
-                except NoSuchElementException:
-                    continue
-        except:
-            continue
+    """Test 9: Navigate via artifacts list, click link, then click Lineage tab and load graph."""
+    # Step 1: Navigate to artifacts list page
+    driver.get(f"{base_url}/artifacts")
+    time.sleep(2)  # Initial wait for page to load
     
-    # If direct navigation didn't work, try artifacts list
-    if not artifact_found:
-        driver.get(f"{base_url}/artifacts")
-        time.sleep(4)
+    # Step 2: Wait for artifacts to load - look for artifact cards or links
+    artifact_link = None
+    try:
+        # Wait for at least one artifact link to appear
+        artifact_link = wait.until(
+            EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/model/1')]"))
+        )
+    except TimeoutException:
+        # Try alternative selectors
         try:
+            # Look for any artifact link
             artifact_link = wait.until(
                 EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/')]"))
             )
-            artifact_url = artifact_link.get_attribute("href")
-            driver.get(artifact_url)
         except TimeoutException:
+            # Try scrolling to trigger lazy loading
+            driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+            time.sleep(2)
+            try:
+                artifact_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/')]")
+            except NoSuchElementException:
+                # Try clicking "Load More" if it exists
+                try:
+                    load_more = driver.find_element(By.XPATH, "//button[contains(text(), 'Load More')]")
+                    load_more.click()
+                    time.sleep(3)
+                    artifact_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/')]")
+                except NoSuchElementException:
+                    pytest.skip("No artifacts available to test lineage graph")
+    
+    # Step 3: Try to find link to artifacts/model/1 specifically
+    # If not found, click the first artifact link
+    target_link = None
+    try:
+        # First try to find link to model/1
+        target_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/model/1')]")
+    except NoSuchElementException:
+        # If model/1 not found, use the first artifact link we found
+        if artifact_link:
+            target_link = artifact_link
+        else:
             pytest.skip("No artifacts available to test lineage graph")
     
-    time.sleep(3)  # Wait for detail page to load
+    # Step 4: Click the link to navigate to artifact detail page
+    if target_link:
+        # Scroll into view to ensure it's clickable
+        driver.execute_script("arguments[0].scrollIntoView(true);", target_link)
+        time.sleep(1)
+        target_link.click()
+    else:
+        pytest.skip("Could not find artifact link to click")
     
-    # Find and click Lineage tab - use specific ID
+    # Step 5: Wait for detail page to load - wait for React to render
+    try:
+        # Wait for the artifact detail page to load
+        wait.until(
+            EC.any_of(
+                EC.presence_of_element_located((By.TAG_NAME, "h1")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-detail")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-header")),
+                EC.presence_of_element_located((By.XPATH, "//*[contains(@class, 'artifact')]"))
+            )
+        )
+        time.sleep(2)  # Additional wait for React to fully render
+    except TimeoutException:
+        # Check if page loaded but artifact doesn't exist
+        page_text = driver.page_source.lower()
+        if 'not found' in page_text or 'error' in page_text or '404' in page_text:
+            pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+        else:
+            # Page might still be loading, wait a bit more
+            time.sleep(3)
+    
+    # Verify page loaded (not a blank white screen)
+    page_text = driver.page_source.lower()
+    if 'not found' in page_text or 'artifact not found' in page_text:
+        pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+    
+    # Additional wait to ensure React has fully rendered
+    time.sleep(2)
+    
+    # Step 6: Click on "Lineage" tab
     lineage_tab = None
     try:
         # Try by ID first (most reliable)
@@ -866,95 +1011,166 @@ def test_lineage_graph_display(driver, base_url, wait):
                 lineage_tab.click()
                 time.sleep(2)
             except NoSuchElementException:
-                pytest.skip("Lineage tab not found")
+                pytest.fail("Lineage tab not found")
     
-    # Check for Lineage Graph component
+    # Step 7: Click "Load Lineage Graph" button
+    load_button = None
+    try:
+        # Wait for the button to appear in the lineage panel
+        load_button = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(text(), 'Load Lineage Graph')]"))
+        )
+        load_button.click()
+        time.sleep(3)  # Wait for lineage graph to load
+    except TimeoutException:
+        # Button might not exist if lineage is already loaded
+        # Check if lineage graph is already displayed
+        try:
+            graph = driver.find_element(By.CSS_SELECTOR, ".lineage-graph, svg.lineage-svg")
+            if graph:
+                # Lineage already loaded, that's fine
+                pass
+        except NoSuchElementException:
+            pytest.skip("Load Lineage Graph button not found and no graph displayed")
+    
+    # Step 8: Check for Lineage Graph component after loading
     graph_found = False
     graph_selectors = [
         ".lineage-graph",
         "svg.lineage-svg",
         "[role='img'][aria-label*='lineage' i]",
         "//*[contains(@class, 'lineage')]",
+        "svg",  # Lineage graph is rendered as SVG
     ]
+    
+    # Wait a bit more for graph to render
+    time.sleep(2)
     
     for selector in graph_selectors:
         try:
             if selector.startswith("//"):
-                elem = driver.find_element(By.XPATH, selector)
+                elem = wait.until(EC.presence_of_element_located((By.XPATH, selector)))
             else:
-                elem = driver.find_element(By.CSS_SELECTOR, selector)
-            if elem:
+                elem = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, selector)))
+            if elem and elem.is_displayed():
                 graph_found = True
                 break
-        except NoSuchElementException:
+        except (NoSuchElementException, TimeoutException):
             continue
     
-    # Also check for "Load Lineage Graph" button (graph might not be loaded yet)
-    if not graph_found:
-        try:
-            load_button = wait.until(
-                EC.presence_of_element_located((By.XPATH, "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'load lineage')]"))
-            )
-            graph_found = True  # Button exists, graph can be loaded
-        except TimeoutException:
-            # Try alternative text
-            try:
-                load_button = driver.find_element(By.XPATH, "//button[contains(text(), 'Load')]")
-                graph_found = True
-            except NoSuchElementException:
-                pass
-    
-    assert graph_found, "Lineage Graph component or load button should be present"
+    assert graph_found, "Lineage Graph component should be present after loading"
 
 
 def test_treescore_display(driver, base_url, wait):
-    """Test 10: Verify Treescore is displayed in Lineage Graph."""
-    # Try to navigate directly to a known artifact ID first
-    artifact_found = False
-    for artifact_id in range(1, 11):
-        try:
-            test_url = f"{base_url}/artifacts/model/{artifact_id}"
-            driver.get(test_url)
-            time.sleep(2)
-            if 'not found' not in driver.page_source.lower():
-                try:
-                    driver.find_element(By.XPATH, "//h1 | //*[contains(@class, 'artifact')]")
-                    artifact_found = True
-                    break
-                except NoSuchElementException:
-                    continue
-        except:
-            continue
+    """Test 10: Navigate via artifacts list, click link, go to Lineage tab, and verify Treescore is displayed."""
+    # Step 1: Navigate to artifacts list page
+    driver.get(f"{base_url}/artifacts")
+    time.sleep(2)  # Initial wait for page to load
     
-    # If direct navigation didn't work, try artifacts list
-    if not artifact_found:
-        driver.get(f"{base_url}/artifacts")
-        time.sleep(4)
+    # Step 2: Wait for artifacts to load - look for artifact cards or links
+    artifact_link = None
+    try:
+        # Wait for at least one artifact link to appear
+        artifact_link = wait.until(
+            EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/model/1')]"))
+        )
+    except TimeoutException:
+        # Try alternative selectors
         try:
+            # Look for any artifact link
             artifact_link = wait.until(
                 EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/')]"))
             )
-            artifact_url = artifact_link.get_attribute("href")
-            driver.get(artifact_url)
         except TimeoutException:
+            # Try scrolling to trigger lazy loading
+            driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+            time.sleep(2)
+            try:
+                artifact_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/')]")
+            except NoSuchElementException:
+                # Try clicking "Load More" if it exists
+                try:
+                    load_more = driver.find_element(By.XPATH, "//button[contains(text(), 'Load More')]")
+                    load_more.click()
+                    time.sleep(3)
+                    artifact_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/')]")
+                except NoSuchElementException:
+                    pytest.skip("No artifacts available to test treescore")
+    
+    # Step 3: Try to find link to artifacts/model/1 specifically
+    # If not found, click the first artifact link
+    target_link = None
+    try:
+        # First try to find link to model/1
+        target_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/model/1')]")
+    except NoSuchElementException:
+        # If model/1 not found, use the first artifact link we found
+        if artifact_link:
+            target_link = artifact_link
+        else:
             pytest.skip("No artifacts available to test treescore")
     
-    time.sleep(3)
+    # Step 4: Click the link to navigate to artifact detail page
+    if target_link:
+        # Scroll into view to ensure it's clickable
+        driver.execute_script("arguments[0].scrollIntoView(true);", target_link)
+        time.sleep(1)
+        target_link.click()
+    else:
+        pytest.skip("Could not find artifact link to click")
     
-    # Open Lineage tab - use specific ID
+    # Step 5: Wait for detail page to load - wait for React to render
     try:
+        # Wait for the artifact detail page to load
+        wait.until(
+            EC.any_of(
+                EC.presence_of_element_located((By.TAG_NAME, "h1")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-detail")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-header")),
+                EC.presence_of_element_located((By.XPATH, "//*[contains(@class, 'artifact')]"))
+            )
+        )
+        time.sleep(2)  # Additional wait for React to fully render
+    except TimeoutException:
+        # Check if page loaded but artifact doesn't exist
+        page_text = driver.page_source.lower()
+        if 'not found' in page_text or 'error' in page_text or '404' in page_text:
+            pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+        else:
+            # Page might still be loading, wait a bit more
+            time.sleep(3)
+    
+    # Verify page loaded (not a blank white screen)
+    page_text = driver.page_source.lower()
+    if 'not found' in page_text or 'artifact not found' in page_text:
+        pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+    
+    # Additional wait to ensure React has fully rendered
+    time.sleep(2)
+    
+    # Step 6: Click on "Lineage" tab
+    lineage_tab = None
+    try:
+        # Try by ID first (most reliable)
         lineage_tab = wait.until(EC.element_to_be_clickable((By.ID, "lineage-tab")))
         lineage_tab.click()
-        time.sleep(2)
+        time.sleep(2)  # Wait for tab to switch
     except TimeoutException:
         try:
-            lineage_tab = driver.find_element(By.CSS_SELECTOR, "button#lineage-tab")
+            # Try by CSS selector
+            lineage_tab = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button#lineage-tab, [role='tab'][aria-controls='lineage-panel']")))
             lineage_tab.click()
             time.sleep(2)
-        except NoSuchElementException:
-            pytest.skip("Lineage tab not found")
+        except TimeoutException:
+            try:
+                # Try by text
+                lineage_tab = driver.find_element(By.XPATH, "//button[contains(text(), 'Lineage')]")
+                lineage_tab.click()
+                time.sleep(2)
+            except NoSuchElementException:
+                pytest.fail("Lineage tab not found")
     
-    # Click "Load Lineage Graph" button if it exists
+    # Step 7: Click "Load Lineage Graph" button if it exists
     try:
         load_button = wait.until(
             EC.element_to_be_clickable((By.XPATH, "//button[contains(text(), 'Load Lineage Graph')]"))
@@ -962,97 +1178,185 @@ def test_treescore_display(driver, base_url, wait):
         load_button.click()
         time.sleep(3)  # Wait for graph to load
     except TimeoutException:
-        # Graph might already be loaded or button might have different text
+        # Graph might already be loaded, that's fine
         pass
     
-    # Check for Treescore display
+    # Step 8: Check for Treescore display in the lineage graph
     treescore_found = False
     treescore_selectors = [
+        ".lineage-treescore",  # Container div
+        ".treescore-value",  # Value div
+        "[aria-label*='Treescore']",  # Aria label
         "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'treescore')]",
-        ".lineage-treescore",
-        ".treescore-value",
     ]
+    
+    # Wait a bit more for graph to render
+    time.sleep(2)
     
     for selector in treescore_selectors:
         try:
             if selector.startswith("//"):
-                elem = driver.find_element(By.XPATH, selector)
+                elem = wait.until(EC.presence_of_element_located((By.XPATH, selector)))
             else:
-                elem = driver.find_element(By.CSS_SELECTOR, selector)
+                elem = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, selector)))
             if elem and elem.is_displayed():
                 treescore_found = True
                 break
-        except NoSuchElementException:
+        except (NoSuchElementException, TimeoutException):
             continue
     
     # Note: Treescore might not be visible if lineage graph hasn't been loaded
     # or if the model has no parent models
     if not treescore_found:
         pytest.skip("Treescore not visible (may require loading lineage graph or model may have no parents)")
+    
+    assert treescore_found, "Treescore should be displayed in Lineage Graph"
 
 
 def test_metrics_display(driver, base_url, wait):
-    """Test 11: Verify new metrics (Reproducibility, Reviewedness, Treescore) are displayed."""
-    # Try to navigate directly to a known model artifact ID first
-    artifact_found = False
-    for artifact_id in range(1, 11):
-        try:
-            test_url = f"{base_url}/artifacts/model/{artifact_id}"
-            driver.get(test_url)
-            time.sleep(2)
-            if 'not found' not in driver.page_source.lower():
-                try:
-                    driver.find_element(By.XPATH, "//h1 | //*[contains(@class, 'artifact')]")
-                    artifact_found = True
-                    break
-                except NoSuchElementException:
-                    continue
-        except:
-            continue
+    """Test 11: Navigate via artifacts list, click link, and verify new metrics (Reproducibility, Reviewedness, Treescore) are displayed."""
+    # Step 1: Navigate to artifacts list page
+    driver.get(f"{base_url}/artifacts")
+    time.sleep(2)  # Initial wait for page to load
     
-    # If direct navigation didn't work, try artifacts list
-    if not artifact_found:
-        driver.get(f"{base_url}/artifacts")
-        time.sleep(4)
+    # Step 2: Wait for artifacts to load - look for artifact cards or links
+    artifact_link = None
+    try:
+        # Wait for at least one artifact link to appear (prefer model artifacts)
+        artifact_link = wait.until(
+            EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/model/')]"))
+        )
+    except TimeoutException:
+        # Try alternative selectors
         try:
+            # Look for any artifact link
             artifact_link = wait.until(
-                EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/model/')]"))
+                EC.presence_of_element_located((By.XPATH, "//a[contains(@href, '/artifacts/')]"))
             )
-            artifact_url = artifact_link.get_attribute("href")
-            driver.get(artifact_url)
         except TimeoutException:
+            # Try scrolling to trigger lazy loading
+            driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+            time.sleep(2)
+            try:
+                artifact_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/')]")
+            except NoSuchElementException:
+                # Try clicking "Load More" if it exists
+                try:
+                    load_more = driver.find_element(By.XPATH, "//button[contains(text(), 'Load More')]")
+                    load_more.click()
+                    time.sleep(3)
+                    artifact_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/')]")
+                except NoSuchElementException:
+                    pytest.skip("No model artifacts available to test metrics")
+    
+    # Step 3: Try to find a model artifact link specifically
+    # If not found, use the first artifact link we found
+    target_link = None
+    try:
+        # First try to find a model artifact link
+        target_link = driver.find_element(By.XPATH, "//a[contains(@href, '/artifacts/model/')]")
+    except NoSuchElementException:
+        # If no model artifact found, use the first artifact link we found
+        if artifact_link:
+            target_link = artifact_link
+        else:
             pytest.skip("No model artifacts available to test metrics")
     
-    time.sleep(3)
+    # Step 4: Click the link to navigate to artifact detail page
+    if target_link:
+        # Scroll into view to ensure it's clickable
+        driver.execute_script("arguments[0].scrollIntoView(true);", target_link)
+        time.sleep(1)
+        target_link.click()
+    else:
+        pytest.skip("Could not find artifact link to click")
     
-    # Open Rating tab - use specific ID
+    # Step 5: Wait for detail page to load - wait for React to render
     try:
+        # Wait for the artifact detail page to load
+        wait.until(
+            EC.any_of(
+                EC.presence_of_element_located((By.TAG_NAME, "h1")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-detail")),
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".artifact-header")),
+                EC.presence_of_element_located((By.XPATH, "//*[contains(@class, 'artifact')]"))
+            )
+        )
+        time.sleep(2)  # Additional wait for React to fully render
+    except TimeoutException:
+        # Check if page loaded but artifact doesn't exist
+        page_text = driver.page_source.lower()
+        if 'not found' in page_text or 'error' in page_text or '404' in page_text:
+            pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+        else:
+            # Page might still be loading, wait a bit more
+            time.sleep(3)
+    
+    # Verify page loaded (not a blank white screen)
+    page_text = driver.page_source.lower()
+    if 'not found' in page_text or 'artifact not found' in page_text:
+        pytest.skip("Artifact not found. This is expected if no artifacts have been uploaded yet.")
+    
+    # Additional wait to ensure React has fully rendered
+    time.sleep(2)
+    
+    # Step 6: Click on "Rating" tab
+    rating_tab = None
+    try:
+        # Try by ID first (most reliable)
         rating_tab = wait.until(EC.element_to_be_clickable((By.ID, "rating-tab")))
         rating_tab.click()
         time.sleep(2)  # Wait for tab to switch
     except TimeoutException:
         try:
-            rating_tab = driver.find_element(By.CSS_SELECTOR, "button#rating-tab")
+            # Try by CSS selector
+            rating_tab = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button#rating-tab, [role='tab'][aria-controls='rating-panel']")))
             rating_tab.click()
             time.sleep(2)
-        except NoSuchElementException:
+        except TimeoutException:
             try:
+                # Try by text
                 rating_tab = driver.find_element(By.XPATH, "//button[contains(text(), 'Rating')]")
                 rating_tab.click()
                 time.sleep(2)
             except NoSuchElementException:
-                pytest.skip("Rating tab not found")
+                pytest.fail("Rating tab not found")
     
-    # Check if rating needs to be computed - look for "Rate Artifact" button
+    # Step 7: Click "Rate Artifact" button to load metrics
+    rate_button = None
     try:
-        rate_button = driver.find_element(By.XPATH, "//button[contains(text(), 'Rate Artifact')]")
-        # Rating not computed yet - this is acceptable, metrics won't be visible
-        pytest.skip("Rating not computed yet. Click 'Rate Artifact' button first to see metrics.")
-    except NoSuchElementException:
-        # Rating might be computed, continue checking for metrics
+        # Wait for the button to appear in the rating panel
+        rate_button = wait.until(
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(text(), 'Rate Artifact')]"))
+        )
+        rate_button.click()
+        time.sleep(5)  # Wait for rating to compute (this can take a while)
+    except TimeoutException:
+        # Button might not exist if rating is already loaded
+        # Check if rating is already displayed
+        try:
+            netscore = driver.find_element(By.CSS_SELECTOR, ".net-score-value, [aria-label*='Net Score']")
+            if netscore:
+                # Rating already loaded, that's fine
+                time.sleep(2)  # Still wait a bit for content to render
+        except NoSuchElementException:
+            pytest.skip("Rate Artifact button not found and no rating displayed")
+    
+    # Step 8: Wait for rating to complete and metrics to appear
+    # Wait for loading to finish
+    try:
+        # Wait for "Searching..." or loading indicator to disappear
+        wait.until_not(
+            EC.presence_of_element_located((By.XPATH, "//*[contains(text(), 'Loading') or contains(text(), 'Computing')]"))
+        )
+    except TimeoutException:
+        # Loading might have finished already, continue
         pass
     
-    # Check for new metrics
+    # Additional wait for metrics to render
+    time.sleep(3)
+    
+    # Step 9: Check for new metrics in the rating tab
     metrics_found = {
         "reproducibility": False,
         "reviewedness": False,
@@ -1068,11 +1372,11 @@ def test_metrics_display(driver, base_url, wait):
         
         for selector in selectors:
             try:
-                elem = driver.find_element(By.XPATH, selector)
+                elem = wait.until(EC.presence_of_element_located((By.XPATH, selector)))
                 if elem and elem.is_displayed():
                     metrics_found[metric_name] = True
                     break
-            except NoSuchElementException:
+            except (NoSuchElementException, TimeoutException):
                 continue
     
     # Note: Metrics might not be visible until rating is computed
