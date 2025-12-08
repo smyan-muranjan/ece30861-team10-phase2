@@ -20,7 +20,8 @@ def test_create_artifact_success(client):
          patch("fastapi_app.services.zip_service.create_zip_from_storage", new_callable=AsyncMock) as mock_zip, \
          patch("fastapi_app.database.get_db") as mock_db, \
          patch("fastapi_app.services.storage_adapter.generate_download_url", return_value="http://dl"), \
-         patch("fastapi_app.services.storage_adapter.list_objects", new_callable=AsyncMock, return_value=[]):
+         patch("fastapi_app.services.storage_adapter.list_objects", new_callable=AsyncMock, return_value=[]), \
+         patch("fastapi_app.services.storage_adapter.object_exists", return_value=False):
         
         # Setup returns
         mock_meta.return_value = ("model", "my-model", "1.0", MagicMock())
@@ -48,13 +49,15 @@ def test_create_artifact_dataset_no_rating(client):
          patch("fastapi_app.services.zip_service.create_zip_from_storage", new_callable=AsyncMock) as mock_zip, \
          patch("fastapi_app.database.get_db") as mock_db, \
          patch("fastapi_app.services.storage_adapter.generate_download_url", return_value="http://dl"), \
-         patch("fastapi_app.services.storage_adapter.list_objects", new_callable=AsyncMock, return_value=[]):
+         patch("fastapi_app.services.storage_adapter.list_objects", new_callable=AsyncMock, return_value=[]), \
+         patch("fastapi_app.services.storage_adapter.object_exists", return_value=False):
 
         mock_meta.return_value = ("dataset", "my-data", "1.0", None)
         mock_exists.return_value = None
         mock_create_db.return_value = 1
         mock_dl.return_value = {"file_count": 1}
-        mock_zip.return_value = {"file_count": 1}
+        # Fixed: Added zip_size_bytes to return value
+        mock_zip.return_value = {"file_count": 1, "zip_size_bytes": 1024}
 
         mock_conn = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
@@ -153,7 +156,8 @@ def test_update_artifact_success(client):
         
         mock_meta.return_value = ("model", "name", "2.0", None)
         mock_dl.return_value = {"file_count": 1}
-        mock_zip.return_value = {"file_count": 1}
+        # Fixed: added zip_size_bytes just in case
+        mock_zip.return_value = {"file_count": 1, "zip_size_bytes": 1024}
         mock_update.return_value = True
         
         response = client.put("/artifacts/model/1", json={
