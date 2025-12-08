@@ -25,12 +25,11 @@ from src.api.hf_client import (  # noqa: E402
 
 def test_hfclient_parse_tree_html_and_resolve_url():
     """Test HFClient _parse_tree_html and _resolve_url methods."""
-    from src.api import hf_client as hfc
 
     client = HFClient()
     # Patch _text_get to return HTML with two files
     html = '/id/blob/main/foo.py" /id/blob/main/bar.txt"'
-    
+
     with patch("src.api.hf_client._text_get", return_value=html):
         out = client._parse_tree_html("id", revision="main")
         paths = [f.path for f in out]
@@ -43,7 +42,6 @@ def test_hfclient_parse_tree_html_and_resolve_url():
 
 def test_hfclient_get_readme_and_model_index_json_fallbacks():
     """Test HFClient get_readme and get_model_index_json fallback behavior."""
-    from src.api import hf_client as hfc
 
     client = HFClient()
     # Patch _text_get to return None for all
