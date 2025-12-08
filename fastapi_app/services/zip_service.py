@@ -180,7 +180,7 @@ else:
 
         def _flush_part(self, last_part: bool = False):
             size = self.buffer.tell()
-            if size == 0 and not last_part:
+            if size == 0:
                 return
 
             self.buffer.seek(0)

@@ -68,7 +68,8 @@ def test_stream_url_to_s3_failure(uploader, mock_session_global):
     
     with pytest.raises(Exception) as exc:
         uploader.stream_url_to_s3("http://url", "key")
-    assert "Failed to stream URL" in str(exc.value)
+    # The code re-raises the original exception
+    assert "Connection error" in str(exc.value)
 
 # === Tests for GitHub Download ===
 

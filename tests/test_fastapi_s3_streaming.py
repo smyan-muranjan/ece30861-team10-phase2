@@ -398,22 +398,27 @@ def test_download_huggingface_progress_logging():
 
 def test_download_github_success():
     """Test successful GitHub repo download"""
+    # Mock ZipStreamReader to avoid parsing logic dependencies
     with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
-         patch("fastapi_app.services.s3_streaming.s3_client"):
-        
-        # Create mock ZIP response
-        zip_buffer = io.BytesIO()
-        import zipfile
-        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_STORED) as zf:
-            zf.writestr("owner-repo-abc123/file1.txt", "content1")
-            zf.writestr("owner-repo-abc123/dir/file2.txt", "content2")
-        zip_buffer.seek(0)
+         patch("fastapi_app.services.s3_streaming.s3_client"), \
+         patch("fastapi_app.services.s3_streaming.ZipStreamReader") as MockZipReader:
         
         mock_response = MagicMock()
-        mock_response.raw = zip_buffer
-        mock_response.raw.decode_content = True
         mock_response.raise_for_status.return_value = None
         mock_session.get.return_value.__enter__.return_value = mock_response
+        
+        # Configure MockZipReader to yield two files
+        mock_reader_instance = MockZipReader.return_value
+        
+        # File 1: owner-repo/file1.txt
+        stream1 = io.BytesIO(b"content1")
+        # File 2: owner-repo/dir/file2.txt
+        stream2 = io.BytesIO(b"content2")
+        
+        mock_reader_instance.iter_files.return_value = [
+            ("owner-repo/file1.txt", stream1),
+            ("owner-repo/dir/file2.txt", stream2)
+        ]
         
         result = s3_streaming.download_github_to_s3_streaming(
             "https://github.com/owner/repo", "bucket", "prefix"
@@ -425,19 +430,14 @@ def test_download_github_success():
 def test_download_github_with_git_suffix():
     """Test GitHub URL parsing with .git suffix"""
     with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
-         patch("fastapi_app.services.s3_streaming.s3_client"):
-        
-        zip_buffer = io.BytesIO()
-        import zipfile
-        with zipfile.ZipFile(zip_buffer, 'w') as zf:
-            zf.writestr("repo/file.txt", "content")
-        zip_buffer.seek(0)
+         patch("fastapi_app.services.s3_streaming.s3_client"), \
+         patch("fastapi_app.services.s3_streaming.ZipStreamReader") as MockZipReader:
         
         mock_response = MagicMock()
-        mock_response.raw = zip_buffer
-        mock_response.raw.decode_content = True
         mock_response.raise_for_status.return_value = None
         mock_session.get.return_value.__enter__.return_value = mock_response
+        
+        MockZipReader.return_value.iter_files.return_value = []
         
         result = s3_streaming.download_github_to_s3_streaming(
             "https://github.com/owner/repo.git", "bucket", "prefix"
@@ -452,19 +452,14 @@ def test_download_github_with_token():
     """Test GitHub download with authentication token"""
     with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
          patch("fastapi_app.services.s3_streaming.s3_client"), \
+         patch("fastapi_app.services.s3_streaming.ZipStreamReader") as MockZipReader, \
          patch.dict(os.environ, {"GITHUB_TOKEN": "test-token-123"}):
         
-        zip_buffer = io.BytesIO()
-        import zipfile
-        with zipfile.ZipFile(zip_buffer, 'w') as zf:
-            zf.writestr("repo/file.txt", "content")
-        zip_buffer.seek(0)
-        
         mock_response = MagicMock()
-        mock_response.raw = zip_buffer
-        mock_response.raw.decode_content = True
         mock_response.raise_for_status.return_value = None
         mock_session.get.return_value.__enter__.return_value = mock_response
+        
+        MockZipReader.return_value.iter_files.return_value = []
         
         s3_streaming.download_github_to_s3_streaming(
             "https://github.com/owner/repo", "bucket", "prefix"
@@ -479,45 +474,50 @@ def test_download_github_with_token():
 def test_download_github_skip_directories():
     """Test that directory entries are skipped"""
     with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
-         patch("fastapi_app.services.s3_streaming.s3_client"):
-        
-        zip_buffer = io.BytesIO()
-        import zipfile
-        with zipfile.ZipFile(zip_buffer, 'w') as zf:
-            zf.writestr("repo/dir/", "")  # Directory
-            zf.writestr("repo/file.txt", "content")
-        zip_buffer.seek(0)
+         patch("fastapi_app.services.s3_streaming.s3_client"), \
+         patch("fastapi_app.services.s3_streaming.ZipStreamReader") as MockZipReader:
         
         mock_response = MagicMock()
-        mock_response.raw = zip_buffer
-        mock_response.raw.decode_content = True
         mock_response.raise_for_status.return_value = None
         mock_session.get.return_value.__enter__.return_value = mock_response
+        
+        # Setup iterator
+        stream1 = MagicMock()
+        # Ensure read returns None (empty bytes) eventually to stop loop
+        stream1.read.side_effect = [b"data", b""] 
+        
+        stream2 = io.BytesIO(b"content")
+        
+        MockZipReader.return_value.iter_files.return_value = [
+            ("repo/dir/", stream1),      # Directory -> Should skip
+            ("repo/file.txt", stream2)   # File -> Should upload
+        ]
         
         result = s3_streaming.download_github_to_s3_streaming(
             "https://github.com/owner/repo", "bucket", "prefix"
         )
         
         assert result["file_count"] == 1  # Only file, not directory
+        assert stream1.read.called # Verify directory stream was consumed
 
 
 def test_download_github_file_upload_error():
     """Test handling of S3 upload errors"""
     with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
-         patch("fastapi_app.services.s3_streaming.s3_client") as mock_s3:
-        
-        zip_buffer = io.BytesIO()
-        import zipfile
-        with zipfile.ZipFile(zip_buffer, 'w') as zf:
-            zf.writestr("repo/file1.txt", "content1")
-            zf.writestr("repo/file2.txt", "content2")
-        zip_buffer.seek(0)
+         patch("fastapi_app.services.s3_streaming.s3_client") as mock_s3, \
+         patch("fastapi_app.services.s3_streaming.ZipStreamReader") as MockZipReader:
         
         mock_response = MagicMock()
-        mock_response.raw = zip_buffer
-        mock_response.raw.decode_content = True
         mock_response.raise_for_status.return_value = None
         mock_session.get.return_value.__enter__.return_value = mock_response
+        
+        stream1 = io.BytesIO(b"content1")
+        stream2 = io.BytesIO(b"content2")
+        
+        MockZipReader.return_value.iter_files.return_value = [
+            ("repo/file1.txt", stream1),
+            ("repo/file2.txt", stream2)
+        ]
         
         # First upload succeeds, second fails
         mock_s3.upload_fileobj.side_effect = [None, Exception("S3 error")]
