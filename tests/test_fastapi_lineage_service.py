@@ -3,7 +3,7 @@ Comprehensive tests for lineage_service.py
 Targets 80%+ coverage including README parsing, lineage extraction, and database operations
 """
 
-from unittest.mock import MagicMock, Mock, patch, AsyncMock
+from unittest.mock import MagicMock, Mock, patch, AsyncMock, call
 
 import pytest
 import yaml
@@ -146,9 +146,10 @@ Content
 @pytest.mark.asyncio
 async def test_extract_metadata_no_closing_delimiter():
     """Test README with only opening --- delimiter"""
+    # Note: Ensure the content inside doesn't contain '---' or find() will match it
     readme = """---
 base_model: test
-# No closing ---
+# No closing delimiter here
 Content continues
 """
     artifact = {"id": 1}
@@ -444,12 +445,23 @@ async def test_get_lineage_bfs_traversal():
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         
-        # Simulate multi-level lineage
-        def mock_fetchall(*args):
-            query_artifact = args[0][0]
-            if query_artifact == 1:
+        # Track which ID is being queried in execute call
+        # Then return appropriate data in fetchall
+        
+        current_query_id = [None]
+        
+        def mock_execute(query, params):
+            # Capture the parameter passed to execute (the artifact ID)
+            if params and len(params) > 0:
+                current_query_id[0] = params[0]
+            
+        mock_cursor.execute.side_effect = mock_execute
+        
+        def mock_fetchall():
+            query_id = current_query_id[0]
+            if query_id == 1:
                 return [(2, 1, "base_model", "meta", "parent", "child")]
-            elif query_artifact == 2:
+            elif query_id == 2:
                 return [(3, 2, "base_model", "meta", "grandparent", "parent")]
             else:
                 return []
@@ -458,8 +470,8 @@ async def test_get_lineage_bfs_traversal():
         
         result = await lineage_service.get_lineage_from_db(1)
         
-        # Should traverse up to grandparent
-        assert len(result.nodes) >= 2
+        # Should traverse up to grandparent (3 nodes: 1, 2, 3)
+        assert len(result.nodes) >= 3
 
 
 @pytest.mark.asyncio
@@ -522,7 +534,9 @@ async def test_build_lineage_graph_success():
 @pytest.mark.asyncio
 async def test_build_lineage_artifact_not_found():
     """Test when artifact doesn't exist"""
-    with patch("fastapi_app.services.lineage_service.get_db") as mock_db:
+    with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+        
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
@@ -530,14 +544,19 @@ async def test_build_lineage_artifact_not_found():
         
         mock_cursor.fetchone.return_value = None
         
-        with pytest.raises(ValueError, match="not found"):
-            await lineage_service.build_lineage_graph(999)
+        # The service catches Exception and calls get_lineage_from_db fallback
+        await lineage_service.build_lineage_graph(999)
+        
+        # Verify fallback was called
+        mock_get.assert_called_with(999)
 
 
 @pytest.mark.asyncio
 async def test_build_lineage_not_a_model():
     """Test when artifact is not a model"""
-    with patch("fastapi_app.services.lineage_service.get_db") as mock_db:
+    with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+        
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
@@ -545,8 +564,11 @@ async def test_build_lineage_not_a_model():
         
         mock_cursor.fetchone.return_value = (1, "data", "dataset", "p", "k", "url")
         
-        with pytest.raises(ValueError, match="only supported for models"):
-            await lineage_service.build_lineage_graph(1)
+        # The service catches Exception (ValueError) and calls get_lineage_from_db fallback
+        await lineage_service.build_lineage_graph(1)
+        
+        # Verify fallback was called
+        mock_get.assert_called_with(1)
 
 
 @pytest.mark.asyncio
