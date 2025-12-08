@@ -82,8 +82,11 @@ async def test_create_zip_from_storage_local(tmp_path):
 async def test_local_download_github(tmp_path):
     # Mock git clone
     with patch("fastapi_app.services.local_download_service.LOCAL_STORAGE_DIR", str(tmp_path)), \
-         patch("subprocess.run") as mock_run:
+         patch("subprocess.run") as mock_run, \
+         patch("fastapi_app.services.local_download_service.requests.get") as mock_get:
         
+        # Mock requests.get raising exception to force git clone path
+        mock_get.side_effect = Exception("No zipball")
         mock_run.return_value = MagicMock(returncode=0)
         
         # Test logic
@@ -94,15 +97,17 @@ async def test_local_download_github(tmp_path):
 
 # === Lineage Service ===
 def test_parse_lineage():
-    config = {
+    # Use metadata dict instead of config, and call correct function
+    metadata = {
         "base_model": "bert",
         "dataset": "squad"
     }
     with patch("fastapi_app.services.lineage_service.find_artifact_by_name") as mock_find:
         mock_find.side_effect = lambda n: {"id": 1, "name": n, "type": "model"}
-        nodes, edges = lineage_service.parse_lineage_from_config(config, 10, "me")
-        assert len(nodes) == 2 # me, bert/squad (mocked to same id)
-        assert len(edges) == 2
+        # Ensure we call parse_lineage_from_metadata
+        nodes, edges = lineage_service.parse_lineage_from_metadata(metadata, 10, "me")
+        assert len(nodes) == 2 # me, bert
+        assert len(edges) == 1 # me -> bert
 
 # === License Service ===
 def test_license_logic():
