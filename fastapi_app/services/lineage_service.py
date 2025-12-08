@@ -4,7 +4,10 @@ Extracts and builds lineage graphs from artifact README.md metadata
 """
 
 import logging
+import os
 from typing import Dict, List, Optional, Tuple
+
+DB_TYPE = os.environ.get("DB_TYPE", "sqlite").lower()
 
 import yaml  # type: ignore
 
@@ -312,6 +315,10 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
     Returns:
         ArtifactLineageGraph with nodes and edges
     """
+    if DB_TYPE == "dynamodb":
+         # Lineage not supported in DynamoDB yet
+         return ArtifactLineageGraph(nodes=[], edges=[], treescore=0.0)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -537,6 +544,10 @@ async def build_lineage_graph(
     Returns:
         ArtifactLineageGraph
     """
+    if DB_TYPE == "dynamodb":
+        logger.warning(f"Lineage graph generation skipped for artifact {artifact_id} (DynamoDB not supported)")
+        return ArtifactLineageGraph(nodes=[], edges=[], treescore=0.0)
+
     try:
         # Get artifact from DB
         with get_db() as conn:

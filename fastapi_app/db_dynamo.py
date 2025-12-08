@@ -268,3 +268,126 @@ async def delete_artifact(artifact_id: int) -> bool:
     except ClientError as e:
         logger.error(f"Failed to delete artifact {artifact_id} from DynamoDB: {e}")
         return False
+
+
+async def save_rating(
+    artifact_id: int,
+    scores: Dict[str, float],
+    net_score: float,
+    name: str = "Unknown",
+    category: str = "Unknown",
+):
+    """Save rating to DynamoDB (updates artifact item)"""
+    table = get_table()
+    try:
+        # We store ratings as a map attribute "ratings" within the artifact item
+        
+        # Helper to recursively convert floats to Decimal (handled by boto3 mostly, but good to be safe)
+        # Boto3 handles float -> Decimal conversion automatically now in recent versions
+        
+        rating_data = {
+            "net_score": str(net_score),  # storing scores as strings/numbers
+            "name": name,
+            "category": category,
+            "computed_at": int(time.time()),
+            **{k: str(v) for k, v in scores.items()}
+        }
+        
+        table.update_item(
+            Key={"id": artifact_id},
+            UpdateExpression="SET ratings = :r",
+            ExpressionAttributeValues={":r": rating_data}
+        )
+        logger.info(f"Saved rating for artifact {artifact_id} in DynamoDB")
+        
+    except ClientError as e:
+        logger.error(f"Failed to save rating to DynamoDB: {e}")
+        raise
+
+
+async def get_rating(artifact_id: int) -> Optional[Dict]:
+    """Get rating from DynamoDB"""
+    table = get_table()
+    try:
+        response = table.get_item(Key={"id": artifact_id}, ProjectionExpression="ratings")
+        item = response.get("Item")
+        
+        if not item or "ratings" not in item:
+            return None
+            
+        r = item["ratings"]
+        
+        # Convert back to expected format
+        # Note: stored as strings/decimals, need to convert back to float/structure
+        
+        # Handle size_score special case (if it was flattened or nested)
+        # In save_rating we flattened everything to str(v).
+        # But wait, artifact_service passes a dict for size_score_json sometimes? 
+        # No, artifact_service.save_rating takes `scores` dict where values are floats, 
+        # EXCEPT `size_score` is separate in SQL but might be in `scores`?
+        # In artifact_service:
+        # size_score = scores.get("size_score", default_dict)
+        # And it saves `json.dumps(size_score)` to `size_score_json` column.
+        
+        # In my simple save_rating above, I did `{k: str(v)}`. 
+        # If `scores` contains a dict (size_score), `str(dict)` will be stringified dict.
+        
+        # Let's verify what `scores` contains in `ingest_artifact`.
+        # rating_service returns `scores` (dict of floats). 
+        # It usually does NOT contain `size_score` dict, that's constructed in `save_rating`.
+        
+        # So `scores` is flat.
+        
+        # But wait, `artifact_service.save_rating` logic:
+        # size_val = scores.get("Size", 0.0)
+        # size_score = scores.get("size_score", {...default...})
+        
+        # So I should replicate that logic to reconstruct the return value.
+        
+        result = {
+            "name": r.get("name"),
+            "category": r.get("category"),
+            "net_score": float(r.get("net_score", 0)),
+            "computed_at": r.get("computed_at"),
+            
+            # Reconstruct standard metrics
+            "ramp_up_time": float(r.get("RampUpTime", 0)),
+            "bus_factor": float(r.get("BusFactor", 0)),
+            "performance_claims": float(r.get("PerformanceClaims", 0)),
+            "license": float(r.get("License", 0)),
+            "dataset_and_code_score": float(r.get("DatasetAvailability", 0)), # Map correctly?
+            "dataset_quality": float(r.get("DatasetQuality", 0)),
+            "code_quality": float(r.get("CodeQuality", 0)),
+            "reproducibility": float(r.get("Reproducibility", 0)),
+            "reviewedness": float(r.get("Reviewedness", 0)),
+            "tree_score": float(r.get("Treescore", 0)),
+            
+            # Latencies
+            "net_score_latency": float(r.get("net_score_latency", 0)),
+            "ramp_up_time_latency": float(r.get("ramp_up_time_latency", 0)),
+            "bus_factor_latency": float(r.get("bus_factor_latency", 0)),
+            "performance_claims_latency": float(r.get("performance_claims_latency", 0)),
+            "license_latency": float(r.get("license_latency", 0)),
+            "dataset_and_code_score_latency": float(r.get("dataset_and_code_score_latency", 0)),
+            "dataset_quality_latency": float(r.get("dataset_quality_latency", 0)),
+            "code_quality_latency": float(r.get("code_quality_latency", 0)),
+            "reproducibility_latency": float(r.get("reproducibility_latency", 0)),
+            "reviewedness_latency": float(r.get("reviewedness_latency", 0)),
+            "tree_score_latency": float(r.get("tree_score_latency", 0)),
+            "size_score_latency": float(r.get("size_score_latency", 0)),
+        }
+        
+        # Construct size_score
+        size_val = float(r.get("Size", 0))
+        result["size_score"] = {
+            "raspberry_pi": size_val,
+            "jetson_nano": size_val,
+            "desktop_pc": size_val,
+            "aws_server": size_val,
+        }
+        
+        return result
+        
+    except ClientError as e:
+        logger.error(f"Failed to get rating from DynamoDB: {e}")
+        return None

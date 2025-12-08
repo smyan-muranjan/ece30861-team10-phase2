@@ -266,7 +266,7 @@ async def update_artifact(
     The artifact source (from artifact_data.url) will replace the previous contents.
     Does not re-rate the artifact, only updates the stored files.
     """
-    from ..database import get_db
+    from ..services.artifact_service import get_artifact_by_id
     from ..services import storage_adapter
     from ..services.artifact_service import update_artifact as update_artifact_db
     from ..services.download_service import download_artifact_to_storage
@@ -296,33 +296,24 @@ async def update_artifact(
             )
 
         # Step 2: Check if artifact exists and verify type
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, name, type, s3_prefix, zip_key
-                FROM artifacts
-                WHERE id = ?
-            """,
-                (id,),
-            )
-            row = cursor.fetchone()
-
-        if not row:
-            logger.warning(f"Artifact not found: id={id}")
+        existing_artifact = await get_artifact_by_id(id)
+        if not existing_artifact:
             raise HTTPException(status_code=404, detail="Artifact does not exist")
-
-        artifact_id, db_name, db_type, old_s3_prefix, old_zip_key = row
-
-        # Verify artifact type matches
-        if db_type.lower() != artifact_type.value.lower():
+            
+        stored_type = existing_artifact["type"]
+        if stored_type.lower() != artifact_type.value.lower():
             logger.warning(
-                f"Type mismatch: requested={artifact_type.value}, stored={db_type}"
+                f"Type mismatch: requested={artifact_type.value}, stored={stored_type}"
             )
             raise HTTPException(
                 status_code=400,
-                detail=f"Artifact type mismatch. Expected {db_type}, got {artifact_type.value}",
+                detail=f"Artifact exists but is of type {stored_type}, not {artifact_type.value}",
             )
+
+        artifact_id = existing_artifact["id"]
+        db_name = existing_artifact["name"]
+        old_s3_prefix = existing_artifact["s3_prefix"]
+        old_zip_key = existing_artifact["zip_key"]
 
         # Verify name matches
         if db_name != artifact.metadata.name:
@@ -430,8 +421,8 @@ async def delete_artifact(
     """
     Delete artifact (NON-BASELINE)
     """
-    from ..database import get_db
     from ..services.artifact_service import delete_artifact as delete_artifact_db
+    from ..services.artifact_service import get_artifact_by_id
 
     logger.info(f"Deleting artifact type={artifact_type}, id={id}")
 
@@ -452,23 +443,17 @@ async def delete_artifact(
 
     try:
         # Step 1: Check if artifact exists and get storage info
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, name, type, s3_prefix, zip_key
-                FROM artifacts
-                WHERE id = ?
-            """,
-                (id_int,),
-            )
-            row = cursor.fetchone()
+        artifact = await get_artifact_by_id(id_int)
 
-        if not row:
+        if not artifact:
             logger.warning(f"Artifact not found for deletion: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        artifact_id, name, stored_type, s3_prefix, zip_key = row
+        artifact_id = artifact["id"]
+        name = artifact["name"]
+        stored_type = artifact["type"]
+        s3_prefix = artifact["s3_prefix"]
+        zip_key = artifact["zip_key"]
 
         # Step 2: Verify artifact type matches
         if stored_type.lower() != artifact_type.value.lower():
@@ -1068,28 +1053,25 @@ async def download_artifact(
         raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
     
     # Authentication check (placeholder - not enforced yet)
+    # Authentication check (placeholder - not enforced yet)
     if not x_authorization:
         logger.warning(f"Missing X-Authorization header for download artifact {id}")
     
     try:
         # Query database for artifact
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, name, version, type, url, s3_prefix, zip_key
-                FROM artifacts
-                WHERE id = ?
-            """,
-                (id_int,),
-            )
-            row = cursor.fetchone()
+        artifact = await get_artifact_by_id(id_int)
         
-        if not row:
+        if not artifact:
             logger.warning(f"Artifact not found for download: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
         
-        artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
+        artifact_id = artifact["id"]
+        name = artifact["name"]
+        version = artifact["version"]
+        stored_type = artifact["type"]
+        url = artifact["url"]
+        s3_prefix = artifact["s3_prefix"]
+        zip_key = artifact["zip_key"]
         
         # Validate required fields
         if not name:

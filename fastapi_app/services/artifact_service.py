@@ -146,6 +146,9 @@ async def save_rating(
         name: Artifact name
         category: Artifact category
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.save_rating(artifact_id, scores, net_score, name, category)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -263,6 +266,9 @@ async def get_rating(artifact_id: int) -> Optional[Dict]:
     Returns:
         Dictionary with rating scores and latencies, or None if not rated
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.get_rating(artifact_id)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
