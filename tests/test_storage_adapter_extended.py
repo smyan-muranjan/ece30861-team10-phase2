@@ -19,8 +19,8 @@ class TestStorageAdapterLocal:
 
     def test_save_to_storage_local(self, tmp_path):
         """Test saving file in local mode"""
-        # Patch on the module itself
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        # Patch the LOCAL_STORAGE_DIR in the local_storage_service module where it is defined
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             test_key = "test/file.txt"
             test_content = b"test content"
             
@@ -33,7 +33,7 @@ class TestStorageAdapterLocal:
 
     def test_get_from_storage_local(self, tmp_path):
         """Test retrieving file in local mode"""
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             # Create test file
             test_dir = tmp_path / "test"
             test_dir.mkdir()
@@ -47,7 +47,7 @@ class TestStorageAdapterLocal:
 
     def test_delete_from_storage_local(self, tmp_path):
         """Test deleting file in local mode"""
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             # Create test file
             test_dir = tmp_path / "test"
             test_dir.mkdir()
@@ -61,7 +61,7 @@ class TestStorageAdapterLocal:
     @pytest.mark.asyncio
     async def test_list_objects_local(self, tmp_path):
         """Test listing objects in local mode"""
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             # Create test files
             test_dir = tmp_path / "prefix"
             test_dir.mkdir()
@@ -79,7 +79,7 @@ class TestStorageAdapterLocal:
     @pytest.mark.asyncio
     async def test_delete_objects_local(self, tmp_path):
         """Test deleting multiple objects in local mode"""
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             # Create test files
             test_dir = tmp_path / "prefix"
             test_dir.mkdir()
@@ -95,7 +95,7 @@ class TestStorageAdapterLocal:
     @pytest.mark.asyncio
     async def test_calculate_size_local(self, tmp_path):
         """Test calculating size in local mode"""
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             # Create test files
             test_dir = tmp_path / "prefix"
             test_dir.mkdir()
@@ -110,7 +110,7 @@ class TestStorageAdapterLocal:
 
     def test_object_exists_local(self, tmp_path):
         """Test checking object existence in local mode"""
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             # Create test file
             test_dir = tmp_path / "test"
             test_dir.mkdir()
@@ -123,7 +123,7 @@ class TestStorageAdapterLocal:
 
     def test_generate_download_url_local(self, tmp_path):
         """Test generating download URL in local mode"""
-        with patch("fastapi_app.services.storage_adapter.LOCAL_STORAGE_DIR", str(tmp_path)):
+        with patch("fastapi_app.services.local_storage_service.LOCAL_STORAGE_DIR", str(tmp_path)):
             url = storage_adapter.generate_download_url("test/file.txt", expiration=3600)
             
             assert isinstance(url, str)
@@ -143,27 +143,27 @@ class TestStorageAdapterS3:
         importlib.reload(storage_adapter)
         
         # Ensure s3_service is also reloaded to pick up env vars
-        # and re-initialize s3_client if it does so at top level
         from fastapi_app.services import s3_service
         importlib.reload(s3_service)
 
     @pytest.fixture
     def mock_s3_client(self):
         """Mock boto3 S3 client"""
-        # Patch where s3_service uses it
-        with patch('fastapi_app.services.s3_service.boto3.client') as mock_client_factory:
-            s3_mock = Mock()
-            s3_mock.put_object.return_value = {'ETag': 'test-etag'}
-            s3_mock.get_object.return_value = {
-                'Body': Mock(read=lambda: b'test content')
-            }
-            s3_mock.delete_object.return_value = {}
-            s3_mock.head_object.return_value = {'ContentLength': 100}
-            mock_client_factory.return_value = s3_mock
+        s3_mock = Mock()
+        s3_mock.put_object.return_value = {'ETag': 'test-etag'}
+        s3_mock.get_object.return_value = {
+            'Body': Mock(read=lambda: b'test content')
+        }
+        s3_mock.delete_object.return_value = {}
+        s3_mock.head_object.return_value = {'ContentLength': 100}
+        
+        # Patch boto3.client in s3_service for indirect calls (list_objects, etc.)
+        with patch('fastapi_app.services.s3_service.boto3.client') as mock_s3_factory:
+            mock_s3_factory.return_value = s3_mock
             
-            # We also need to patch the global s3_client in s3_service if it exists
-            # This is critical if the module initializes it at load time
-            with patch('fastapi_app.services.s3_service.s3_client', s3_mock):
+            # Patch boto3.client in storage_adapter for direct calls (save_to_storage, etc.)
+            with patch('fastapi_app.services.storage_adapter.boto3.client') as mock_storage_factory:
+                mock_storage_factory.return_value = s3_mock
                 yield s3_mock
 
     def test_save_to_storage_s3(self, mock_s3_client):
