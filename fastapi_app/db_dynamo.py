@@ -218,3 +218,53 @@ async def search_artifacts(
     except ClientError as e:
         logger.error(f"Failed to search artifacts in DynamoDB: {e}")
         raise
+
+
+async def update_artifact(
+    artifact_id: int,
+    url: str,
+    s3_prefix: Optional[str] = None,
+    zip_key: Optional[str] = None,
+) -> bool:
+    """Update artifact in DynamoDB"""
+    table = get_table()
+    try:
+        # Build update expression dynamically
+        update_expr = "SET #u = :u, updated_at = :t"
+        expr_attr_names = {"#u": "url"}
+        expr_attr_values = {
+            ":u": url,
+            ":t": int(time.time())
+        }
+        
+        if s3_prefix:
+            update_expr += ", s3_prefix = :s"
+            expr_attr_values[":s"] = s3_prefix
+            
+        if zip_key:
+            update_expr += ", zip_key = :z"
+            expr_attr_values[":z"] = zip_key
+            
+        table.update_item(
+            Key={"id": artifact_id},
+            UpdateExpression=update_expr,
+            ExpressionAttributeNames=expr_attr_names,
+            ExpressionAttributeValues=expr_attr_values
+        )
+        logger.info(f"Updated artifact {artifact_id} in DynamoDB")
+        return True
+    except ClientError as e:
+        logger.error(f"Failed to update artifact {artifact_id} in DynamoDB: {e}")
+        return False
+
+
+async def delete_artifact(artifact_id: int) -> bool:
+    """Delete artifact from DynamoDB"""
+    table = get_table()
+    try:
+        table.delete_item(Key={"id": artifact_id})
+        logger.info(f"Deleted artifact {artifact_id} from DynamoDB")
+        return True
+    except ClientError as e:
+        logger.error(f"Failed to delete artifact {artifact_id} from DynamoDB: {e}")
+        return False

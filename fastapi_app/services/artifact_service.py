@@ -357,6 +357,9 @@ async def update_artifact(
     Returns:
         True if updated successfully, False if not found
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.update_artifact(artifact_id, url, s3_prefix, zip_key)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -390,6 +393,9 @@ async def delete_artifact(artifact_id: int) -> bool:
     Returns:
         True if deleted, False if not found
     """
+    if DB_TYPE == "dynamodb":
+        return await db_dynamo.delete_artifact(artifact_id)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
