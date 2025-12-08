@@ -8,13 +8,12 @@ import os
 import tarfile
 import zipfile
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch, mock_open, call
+from unittest.mock import MagicMock, Mock, call, mock_open, patch
 
 import pytest
 
 # Import the module to test
 from fastapi_app.services import zip_service
-
 
 # ========== LOCAL STORAGE TESTS ==========
 

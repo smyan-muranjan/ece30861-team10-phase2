@@ -1,12 +1,15 @@
-import pytest
+import asyncio
 import io
+import json
 import os
 import zipfile
-import json
-import asyncio
-from unittest.mock import patch, MagicMock, mock_open, ANY, AsyncMock
+from unittest.mock import ANY, AsyncMock, MagicMock, mock_open, patch
+
+import pytest
 from fastapi.testclient import TestClient
+
 from fastapi_app.main import app
+
 
 @pytest.fixture
 def client():
@@ -45,7 +48,7 @@ def test_search_by_regex_success(client):
 @pytest.mark.asyncio
 async def test_search_artifacts():
     from fastapi_app.services.artifact_service import search_artifacts
-    
+
     # Patch get_db specifically for the service
     with patch("fastapi_app.services.artifact_service.get_db") as mock_db:
         mock_conn = MagicMock()
@@ -63,7 +66,7 @@ async def test_search_artifacts():
 
 def test_local_download_github():
     from fastapi_app.services.local_download_service import download_github_repo_local
-    
+
     # Create a valid zip file in memory
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as zf:

@@ -267,10 +267,8 @@ class TestAPIClientErrorHandling:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         global HFClient, GHClient, LLMClient, _retry
         try:
-            from src.api import GHClient
-            from src.api import HFClient
-            from src.api.hf_client import _retry # Import directly to ensure we get it
-            from src.api import LLMClient
+            from src.api import GHClient, HFClient, LLMClient
+            from src.api.hf_client import _retry  # Import directly to ensure we get it
         except ImportError:
             pass
 

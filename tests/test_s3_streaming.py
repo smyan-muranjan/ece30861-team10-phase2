@@ -1,7 +1,9 @@
 import io
 import os
+from unittest.mock import MagicMock, Mock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock, Mock
+
 from fastapi_app.services import s3_streaming
 
 # === Fixtures ===

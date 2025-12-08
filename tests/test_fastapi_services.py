@@ -1,7 +1,9 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
+from fastapi_app.models import ArtifactLineageEdge, ArtifactLineageNode
 from fastapi_app.services import license_service, lineage_service, zip_service
-from fastapi_app.models import ArtifactLineageNode, ArtifactLineageEdge
 
 # === License Service Tests ===
 

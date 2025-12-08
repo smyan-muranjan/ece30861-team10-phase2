@@ -10,7 +10,6 @@ import pytest
 
 from fastapi_app.services import license_service
 
-
 # ========== Normalize License Tests ==========
 
 def test_normalize_license_basic():

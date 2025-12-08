@@ -1,10 +1,11 @@
-import pytest
+import asyncio
 import io
+import json
 import os
 import zipfile
-import json
-import asyncio
-from unittest.mock import patch, MagicMock, mock_open
+from unittest.mock import MagicMock, mock_open, patch
+
+import pytest
 from fastapi.testclient import TestClient
 
 # Import app

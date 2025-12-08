@@ -7,12 +7,11 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch, mock_open, call
+from unittest.mock import MagicMock, Mock, call, mock_open, patch
 
 import pytest
 
 from fastapi_app.services import artifact_service
-
 
 # ========== Create Artifact Tests ==========
 

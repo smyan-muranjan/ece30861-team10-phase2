@@ -7,16 +7,15 @@ import io
 import json
 import os
 import struct
-import zlib
 import zipfile
+import zlib
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch, mock_open
+from unittest.mock import MagicMock, Mock, mock_open, patch
 
 import pytest
 import requests
 
 from fastapi_app.services import local_download_service
-
 
 # ========== ZipStreamReader Tests ==========
 

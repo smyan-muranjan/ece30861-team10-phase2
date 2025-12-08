@@ -8,8 +8,8 @@ import logging
 import os
 import struct
 import time
-import zlib
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict

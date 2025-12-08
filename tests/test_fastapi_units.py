@@ -1,10 +1,18 @@
-import pytest
-import os
 import io
+import os
 import zipfile
-from unittest.mock import patch, MagicMock, AsyncMock, mock_open
-from fastapi_app.services import artifact_service, zip_service, lineage_service, license_service
-from fastapi_app.services import local_download_service
+from unittest.mock import AsyncMock, MagicMock, mock_open, patch
+
+import pytest
+
+from fastapi_app.services import (
+    artifact_service,
+    license_service,
+    lineage_service,
+    local_download_service,
+    zip_service,
+)
+
 
 # === Artifact Service (Mocked DB) ===
 @pytest.mark.asyncio

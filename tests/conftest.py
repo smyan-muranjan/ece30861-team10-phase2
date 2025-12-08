@@ -1,8 +1,9 @@
 import os
 import sys
+from unittest.mock import MagicMock, Mock, patch
+
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import MagicMock, Mock, patch
 
 # Force local storage mode for tests
 os.environ["USE_LOCAL_STORAGE"] = "true"
@@ -12,8 +13,9 @@ os.environ["AWS_BUCKET"] = "test-bucket"
 # Add project root to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from fastapi_app.main import app
 from fastapi_app.database import get_db
+from fastapi_app.main import app
+
 
 @pytest.fixture
 def client():

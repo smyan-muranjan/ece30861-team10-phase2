@@ -1,6 +1,8 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 from botocore.exceptions import ClientError
+
 from fastapi_app.services import s3_service
 
 # === S3 Service Tests (s3_service.py) ===

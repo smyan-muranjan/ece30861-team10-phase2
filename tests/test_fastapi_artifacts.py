@@ -4,7 +4,7 @@ Targets 80%+ coverage for all endpoints including error paths
 """
 
 import json
-from unittest.mock import MagicMock, Mock, patch, AsyncMock
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from fastapi_app.main import app
 from fastapi_app.models import ArtifactType
-
 
 client = TestClient(app)
 

@@ -3,14 +3,13 @@ Comprehensive tests for lineage_service.py
 Targets 80%+ coverage including README parsing, lineage extraction, and database operations
 """
 
-from unittest.mock import MagicMock, Mock, patch, AsyncMock, call
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 import pytest
 import yaml
 
-from fastapi_app.models import ArtifactLineageNode, ArtifactLineageEdge
+from fastapi_app.models import ArtifactLineageEdge, ArtifactLineageNode
 from fastapi_app.services import lineage_service
-
 
 # ========== Extract Metadata from README Tests ==========
 

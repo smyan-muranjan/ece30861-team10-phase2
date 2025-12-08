@@ -1,5 +1,7 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
 from fastapi_app.models import ArtifactType
 
 # === 1. Search by Regex (/artifact/byRegEx) ===

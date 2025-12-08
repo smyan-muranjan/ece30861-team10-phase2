@@ -1,6 +1,9 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
 from fastapi_app.services.artifact_service import calculate_artifact_cost
+
 
 @pytest.mark.asyncio
 async def test_calculate_artifact_cost_no_dependencies():

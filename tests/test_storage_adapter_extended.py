@@ -3,9 +3,12 @@ Extended tests for storage_adapter.py to improve coverage
 """
 
 import os
+from unittest.mock import MagicMock, Mock, patch
+
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+
 from fastapi_app.services import storage_adapter
+
 
 class TestStorageAdapterLocal:
     """Test storage adapter in local mode"""

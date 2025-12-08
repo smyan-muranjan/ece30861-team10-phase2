@@ -7,14 +7,13 @@ import io
 import json
 import os
 import struct
-import zlib
 import zipfile
-from unittest.mock import MagicMock, Mock, patch, mock_open
+import zlib
+from unittest.mock import MagicMock, Mock, mock_open, patch
 
 import pytest
 
 from fastapi_app.services import s3_streaming
-
 
 # ========== S3StreamUploader Tests ==========
 

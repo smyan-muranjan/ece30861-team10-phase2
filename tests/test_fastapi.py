@@ -3,8 +3,9 @@ Global fixtures for FastAPI tests.
 """
 import os
 import sys
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 from fastapi.testclient import TestClient
 
 # 1. SETUP ENVIRONMENT BEFORE IMPORTS
@@ -17,8 +18,9 @@ os.environ["LOG_LEVEL"] = "DEBUG"
 # Add project root to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from fastapi_app.main import app
 from fastapi_app.database import get_db, init_db
+from fastapi_app.main import app
+
 
 @pytest.fixture(scope="session")
 def test_db_connection():
