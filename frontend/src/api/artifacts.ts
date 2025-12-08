@@ -1,3 +1,4 @@
+import axios, { AxiosError } from 'axios'
 import client from './client'
 
 export interface ArtifactMetadata {
@@ -15,6 +16,59 @@ export interface ArtifactData {
 export interface Artifact {
   metadata: ArtifactMetadata
   data: ArtifactData
+}
+
+// Custom error types for better error handling
+export class APIError extends Error {
+  constructor(
+    message: string,
+    public statusCode?: number,
+    public response?: any
+  ) {
+    super(message)
+    this.name = 'APIError'
+  }
+}
+
+export class TimeoutError extends Error {
+  constructor(message: string = 'Request timed out. The Lambda function may have exceeded its timeout limit.') {
+    super(message)
+    this.name = 'TimeoutError'
+  }
+}
+
+export class NetworkError extends Error {
+  constructor(message: string = 'Network error. Please check your connection.') {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
+
+// Helper function to handle errors
+function handleError(error: unknown): never {
+  if (axios.isAxiosError(error)) {
+    const axiosError = error as AxiosError
+    
+    // Timeout detection
+    if (axiosError.code === 'ECONNABORTED' || axiosError.message.includes('timeout')) {
+      throw new TimeoutError()
+    }
+    
+    // Network errors
+    if (axiosError.code === 'ERR_NETWORK' || axiosError.code === 'ECONNREFUSED') {
+      throw new NetworkError()
+    }
+    
+    // API errors with response
+    if (axiosError.response) {
+      const statusCode = axiosError.response.status
+      const detail = (axiosError.response.data as any)?.detail || axiosError.message
+      throw new APIError(detail || `API error: ${statusCode}`, statusCode, axiosError.response.data)
+    }
+  }
+  
+  // Unknown error
+  throw new Error(error instanceof Error ? error.message : 'Unknown error occurred')
 }
 
 export interface ArtifactQuery {
@@ -66,6 +120,7 @@ export interface ArtifactLineageEdge {
 export interface ArtifactLineageGraph {
   nodes: ArtifactLineageNode[]
   edges: ArtifactLineageEdge[]
+  treescore?: number | null
 }
 
 export interface EnumerateResponse {
@@ -76,10 +131,17 @@ export interface EnumerateResponse {
 // Create artifact
 export async function createArtifact(
   artifactType: 'model' | 'dataset' | 'code',
-  data: ArtifactData
+  data: ArtifactData,
+  timeout: number = 300000 // 5 minutes for large uploads
 ): Promise<Artifact> {
-  const response = await client.post(`/artifact/${artifactType}`, data)
-  return response.data
+  try {
+    const response = await client.post(`/artifact/${artifactType}`, data, {
+      timeout,
+    })
+    return response.data
+  } catch (error) {
+    handleError(error)
+  }
 }
 
 // Get artifact by ID
@@ -87,8 +149,12 @@ export async function getArtifact(
   artifactType: 'model' | 'dataset' | 'code',
   artifactId: number
 ): Promise<Artifact> {
-  const response = await client.get(`/artifact/${artifactType}/${artifactId}`)
-  return response.data
+  try {
+    const response = await client.get(`/artifacts/${artifactType}/${artifactId}`)
+    return response.data
+  } catch (error) {
+    handleError(error)
+  }
 }
 
 // Enumerate artifacts
@@ -96,21 +162,32 @@ export async function enumerateArtifacts(
   queries: ArtifactQuery[],
   offset?: string
 ): Promise<EnumerateResponse> {
-  const params = offset ? { offset } : {}
-  const response = await client.post('/artifacts', queries, { params })
-  return {
-    artifacts: response.data,
-    offset: response.headers.offset,
+  try {
+    const params = offset ? { offset } : {}
+    const response = await client.post('/artifacts', queries, { params })
+    return {
+      artifacts: response.data,
+      offset: response.headers.offset,
+    }
+  } catch (error) {
+    handleError(error)
   }
 }
 
 // Rate artifact
 export async function rateArtifact(
   artifactType: 'model' | 'dataset' | 'code',
-  artifactId: number
+  artifactId: number,
+  timeout: number = 300000 // 5 minutes for rating computation
 ): Promise<ModelRating> {
-  const response = await client.get(`/artifact/${artifactType}/${artifactId}/rate`)
-  return response.data
+  try {
+    const response = await client.get(`/artifact/${artifactType}/${artifactId}/rate`, {
+      timeout,
+    })
+    return response.data
+  } catch (error) {
+    handleError(error)
+  }
 }
 
 // Get lineage graph
@@ -118,37 +195,67 @@ export async function getLineageGraph(
   artifactType: 'model' | 'dataset' | 'code',
   artifactId: number
 ): Promise<ArtifactLineageGraph> {
-  const response = await client.get(`/artifact/${artifactType}/${artifactId}/lineage`)
-  return response.data
+  try {
+    const response = await client.get(`/artifact/${artifactType}/${artifactId}/lineage`)
+    return response.data
+  } catch (error) {
+    handleError(error)
+  }
 }
 
 // Search by regex
 export async function searchByRegex(
   regex: string
 ): Promise<ArtifactMetadata[]> {
-  const response = await client.post('/artifact/byRegEx', { regex })
-  return response.data
+  try {
+    const response = await client.post('/artifact/byRegEx', { regex })
+    return response.data
+  } catch (error) {
+    handleError(error)
+  }
 }
 
 // Ingest from HuggingFace
-export async function ingestFromHuggingFace(modelId: string): Promise<any> {
-  const response = await client.post('/artifact/model/ingestFromHuggingFace', {
-    modelId,
-  })
-  return response.data
+export async function ingestFromHuggingFace(
+  modelId: string,
+  timeout: number = 1200000 // 20 minutes for large model downloads
+): Promise<any> {
+  try {
+    const response = await client.post('/artifact/model/ingestFromHuggingFace', {
+      modelId,
+    }, { timeout })
+    return response.data
+  } catch (error) {
+    handleError(error)
+  }
 }
 
 // Download artifact
 export async function downloadArtifact(
   artifactType: 'model' | 'dataset' | 'code',
   artifactId: number,
-  part?: 'weights' | 'datasets' | 'code'
+  part?: 'weights' | 'datasets' | 'code',
+  timeout: number = 600000 // 10 minutes for large downloads
 ): Promise<Blob> {
-  const params = part ? { part } : {}
-  const response = await client.get(`/artifact/${artifactType}/${artifactId}/download`, {
-    params,
-    responseType: 'blob',
-  })
-  return response.data
+  try {
+    const params = part ? { part } : {}
+    const response = await client.get(`/artifact/${artifactType}/${artifactId}/download`, {
+      params,
+      responseType: 'blob',
+      timeout,
+    })
+    return response.data
+  } catch (error) {
+    handleError(error)
+  }
+}
+
+// Reset registry (admin function)
+export async function resetRegistry(): Promise<void> {
+  try {
+    await client.delete('/reset')
+  } catch (error) {
+    handleError(error)
+  }
 }
 

@@ -106,15 +106,18 @@ export default function ArtifactsList() {
           ) : (
             <>
               <ul className="artifacts-grid" role="list">
-                {artifacts.map((artifact) => (
+                {artifacts.map((artifact) => {
+                  // Fallback to 'model' if type is missing (shouldn't happen)
+                  const artifactType = artifact.type || 'model'
+                  return (
                   <li key={artifact.id}>
                     <Link
-                      to={`/artifacts/${artifact.id}`}
+                      to={`/artifacts/${artifactType}/${artifact.id}`}
                       className="artifact-card"
                     >
                       <div className="artifact-card-header">
                         <h3 className="artifact-card-name">{artifact.name}</h3>
-                        <span className="artifact-card-type">{artifact.type}</span>
+                        <span className="artifact-card-type">{artifactType}</span>
                       </div>
                       <div className="artifact-card-footer">
                         <span className="artifact-card-id">ID: {artifact.id}</span>
@@ -122,7 +125,8 @@ export default function ArtifactsList() {
                       </div>
                     </Link>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
               {offset && (
                 <div className="load-more-container">

@@ -103,7 +103,12 @@ async def search_by_regex(
 
         # Convert to ArtifactMetadata response model
         artifacts = [
-            ArtifactMetadata(name=r["name"], id=r["id"], type=ArtifactType(r["type"]))
+            ArtifactMetadata(
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
+                version=r.get("version")
+            )
             for r in results
         ]
 
@@ -581,7 +586,12 @@ async def list_artifacts(
 
         # Convert to ArtifactMetadata response model
         artifacts = [
-            ArtifactMetadata(name=r["name"], id=r["id"], type=ArtifactType(r["type"]))
+            ArtifactMetadata(
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
+                version=r.get("version")
+            )
             for r in all_results
         ]
 
@@ -1014,6 +1024,135 @@ async def get_by_name(
         raise
     except Exception as e:
         logger.error(f"Failed to get artifacts by name {name}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
+@router.get("/artifact/{artifact_type}/{id}/download")
+async def download_artifact(
+    artifact_type: ArtifactType,
+    id: str,
+    part: Optional[str] = Query(None, description="Download specific part: weights, datasets, or code"),
+    x_authorization: str = Header(None, alias="X-Authorization"),
+):
+    """
+    Download artifact (BASELINE)
+    
+    Downloads the full artifact package or a specific part (weights, datasets, code).
+    The download path should be artifacts/download/{artifact_id} per user requirements.
+    
+    Args:
+        artifact_type: Type of artifact (model, dataset, code)
+        id: Artifact ID
+        part: Optional part to download (weights, datasets, code)
+        x_authorization: Authentication token
+    
+    Returns:
+        File download response with the artifact ZIP/TAR file
+    
+    Status codes:
+        200: File download started
+        404: Artifact not found
+        500: Download failed
+    """
+    from fastapi.responses import FileResponse, StreamingResponse
+    from ..database import get_db
+    from ..services.storage_adapter import get_from_storage, object_exists
+    import os
+    
+    logger.info(f"Download request: type={artifact_type.value}, id={id}, part={part}")
+    
+    # Validate ID is an integer
+    try:
+        id_int = int(id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
+    
+    # Authentication check (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for download artifact {id}")
+    
+    try:
+        # Query database for artifact
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, name, version, type, url, s3_prefix, zip_key
+                FROM artifacts
+                WHERE id = ?
+            """,
+                (id_int,),
+            )
+            row = cursor.fetchone()
+        
+        if not row:
+            logger.warning(f"Artifact not found for download: id={id}")
+            raise HTTPException(status_code=404, detail="Artifact does not exist")
+        
+        artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
+        
+        # Validate required fields
+        if not name:
+            logger.error(f"Artifact {id} has no name in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing name)"
+            )
+        if not stored_type:
+            logger.error(f"Artifact {id} has no type in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing type)"
+            )
+        
+        # Validate artifact type matches
+        if stored_type.lower() != artifact_type.value.lower():
+            logger.warning(
+                f"Type mismatch for download: requested={artifact_type.value}, "
+                f"stored={stored_type} for id={id}"
+            )
+            raise HTTPException(status_code=404, detail="Artifact does not exist")
+        
+        # Check if zip_key exists
+        if not zip_key:
+            raise HTTPException(
+                status_code=404,
+                detail="Artifact download not available. The artifact may still be processing."
+            )
+        
+        # Check if file exists in storage
+        if not object_exists(zip_key):
+            raise HTTPException(
+                status_code=404,
+                detail="Artifact file not found in storage. The download may still be in progress."
+            )
+        
+        # Get file from storage
+        try:
+            file_content = get_from_storage(zip_key)
+            
+            # Determine filename
+            filename = f"{name}.tar" if zip_key.endswith(".tar") else f"{name}.zip"
+            
+            # Return file as download
+            from fastapi.responses import Response
+            return Response(
+                content=file_content,
+                media_type="application/octet-stream",
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}"',
+                    "Content-Length": str(len(file_content))
+                }
+            )
+        except Exception as e:
+            logger.error(f"Failed to retrieve file from storage: {e}", exc_info=True)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to retrieve artifact file: {str(e)}"
+            )
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error downloading artifact {id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 

@@ -224,6 +224,11 @@ class ArtifactLineageGraph(BaseModel):
 
     nodes: List[ArtifactLineageNode]
     edges: List[ArtifactLineageEdge]
+    treescore: Optional[float] = Field(
+        None,
+        description="Treescore: average NetScore of all parent models. "
+        "0.7 for base models with no parents."
+    )
 
 
 class SimpleLicenseCheckRequest(BaseModel):
@@ -261,21 +266,61 @@ class ArtifactAuditEntry(BaseModel):
     action: Literal["CREATE", "UPDATE", "DOWNLOAD", "RATE", "DELETE"]
 
 
-class HealthComponentStatus(BaseModel):
-    """Health status for a component"""
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, Field
 
-    component: str
-    status: Literal["healthy", "degraded", "unhealthy"]
-    active_issues: List[str] = []
-    log_references: List[str] = []
+# Health component models matching OpenAPI spec
+
+class HealthIssue(BaseModel):
+    """Health issue details"""
+    code: str
+    severity: Literal["info", "warning", "error"]
+    summary: str
+    details: Optional[str] = None
+
+
+class HealthLogReference(BaseModel):
+    """Log reference"""
+    label: str
+    url: str
+    tail_available: Optional[bool] = None
+    last_updated_at: Optional[str] = None
+
+
+class HealthTimelineEntry(BaseModel):
+    """Timeline entry for metrics"""
+    bucket: str
+    value: float
+    unit: Optional[str] = None
+
+
+class HealthComponentDetail(BaseModel):
+    """Detailed health status for a component (matches OpenAPI spec)"""
+    id: str
+    status: Literal["ok", "degraded", "critical", "unknown"]
+    observed_at: str
+    display_name: Optional[str] = None
+    description: Optional[str] = None
+    metrics: Optional[Dict[str, Any]] = None
+    issues: Optional[List[HealthIssue]] = None
+    timeline: Optional[List[HealthTimelineEntry]] = None
+    logs: Optional[List[HealthLogReference]] = None
+
+
+class HealthRequestMetrics(BaseModel):
+    """Request metrics from CloudWatch"""
+    data: List[Dict[str, Any]]
+    window_start: str
+    window_end: str
+    period_minutes: int
 
 
 class HealthComponentCollection(BaseModel):
-    """Collection of component health statuses"""
-
-    components: List[HealthComponentStatus]
-    window_minutes: int = 60
-    timeline: Optional[Dict[str, Any]] = None
+    """Collection of component health statuses (matches OpenAPI spec)"""
+    components: List[HealthComponentDetail]
+    generated_at: str
+    window_minutes: Optional[int] = 60
+    request_metrics: Optional[HealthRequestMetrics] = None
 
 
 class TracksResponse(BaseModel):

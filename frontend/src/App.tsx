@@ -13,7 +13,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/artifacts" element={<ArtifactsList />} />
-        <Route path="/artifacts/:id" element={<ArtifactDetail />} />
+        <Route path="/artifacts/:type/:id" element={<ArtifactDetail />} />
         <Route path="/upload" element={<ArtifactUpload />} />
         <Route path="/health" element={<HealthDashboard />} />
         <Route path="/search" element={<Search />} />

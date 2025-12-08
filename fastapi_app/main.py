@@ -112,6 +112,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Metrics middleware (tracks API requests to CloudWatch)
+if os.environ.get("USE_CLOUDWATCH", "false").lower() == "true":
+    try:
+        from fastapi_app.middleware.metrics_middleware import MetricsMiddleware
+        app.add_middleware(MetricsMiddleware)
+        logger.info("✅ CloudWatch metrics middleware enabled")
+    except ImportError as e:
+        logger.warning(f"Failed to load metrics middleware: {e}")
+
 
 @app.middleware("http")
 async def log_requests(request, call_next):
@@ -169,8 +178,11 @@ async def log_requests(request, call_next):
     response = await call_next(request)
     return response
 
+# Serve React frontend static files (define early so we can use it)
+frontend_build = Path(__file__).parent.parent / "frontend" / "build"
 
-# Include API routers (must be before catch-all route)
+# IMPORTANT: Register API routers FIRST so they take precedence over frontend routes
+# This ensures API requests (from autograder, curl, etc.) go directly to the API handlers
 app.include_router(health.router, tags=["Health"])
 app.include_router(artifacts.router, tags=["Artifacts"])
 app.include_router(authentication.router, tags=["Authentication"])
@@ -179,6 +191,24 @@ app.include_router(reset.router, tags=["Reset"])
 # Performance Test Router (NON-BASELINE)
 from fastapi_app.api import performance_test
 app.include_router(performance_test.router, tags=["Performance Test"])
+
+# Now register frontend routes for browser requests
+# These will only match if the API routers didn't match (different HTTP methods or paths)
+# NOTE: We don't register /health here because the API router handles it
+# Frontend can use /api/health or /health/components for health data
+if frontend_build.exists():
+    from fastapi import Request
+    
+    @app.get("/artifacts")
+    async def artifacts_list_frontend(request: Request):
+        """
+        Serve frontend artifacts list page
+        GET /artifacts is frontend, POST /artifacts is API (handled by router above)
+        """
+        index_file = frontend_build / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return {"error": "Frontend not built"}
 
 
 # Initialize database on startup
@@ -196,10 +226,6 @@ async def startup_event():
         init_db()
         
     logger.info("Database initialized")
-
-
-# Serve React frontend static files
-frontend_build = Path(__file__).parent.parent / "frontend" / "build"
 if frontend_build.exists():
     static_dir = frontend_build / "static"
     if static_dir.exists():
@@ -207,6 +233,7 @@ if frontend_build.exists():
         logger.info(f"Serving static files from {static_dir}")
 
     logger.info(f"Frontend will be served from {frontend_build}")
+    logger.info("API routers registered FIRST - they take precedence over frontend routes")
 else:
     logger.warning(f" Frontend build not found at {frontend_build}")
 
@@ -229,28 +256,41 @@ async def root():
 
 # Serve React app for all non-API routes (must be last route)
 # This catch-all route handles client-side routing
+# NOTE: API routes are registered FIRST, so they take precedence
+# This route only matches if no API route matched
 if frontend_build.exists():
 
     @app.get("/{full_path:path}")
-    async def serve_frontend(full_path: str):
-        # Don't serve frontend for API routes (these should be handled by routers above)
+    async def serve_frontend(full_path: str, request: Request):
+        """
+        Catch-all route for frontend - only matches if API routes didn't match.
+        This handles React Router client-side routing.
+        """
+        # Double-check: Don't serve frontend for known API paths
+        # (This shouldn't be needed since API routes are registered first, but safety check)
         api_paths = (
-            "artifact",
-            "artifacts",
-            "health",
-            "reset",
-            "authenticate",
-            "tracks",
-            "docs",
-            "redoc",
-            "openapi.json",
-            "api",
-            "static",
+            "/docs",
+            "/redoc", 
+            "/openapi.json",
+            "/reset",
+            "/authenticate",
+            "/tracks",
         )
-        if any(full_path.startswith(path) for path in api_paths):
-            return {"error": "Not found"}
-
-        # Serve index.html for all other routes (React Router handles routing)
+        api_prefixes = (
+            "/artifact/",  # All /artifact/* routes are API
+            "/artifacts/",  # /artifacts/{type}/{id} is API (GET method)
+            "/health/components",  # API endpoint
+            "/static/",  # Static files
+        )
+        
+        if full_path in api_paths or any(full_path.startswith(prefix) for prefix in api_prefixes):
+            # This shouldn't happen since API routes are registered first
+            # But if it does, return 404 to let the API router handle it
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Not found")
+        
+        # Serve frontend for all other routes (React Router handles routing)
+        # Examples: /upload, /search, /artifacts (GET - but this is handled by specific route above)
         index_file = frontend_build / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))

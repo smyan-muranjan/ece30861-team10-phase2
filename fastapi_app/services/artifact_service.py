@@ -518,24 +518,32 @@ async def search_artifacts(
 
 def _regex_search_worker(
     regex_pattern: str,
-    artifacts: List[Tuple[int, str, str]],
+    artifacts: List[Tuple[int, str, str, str]],  # (id, name, type, readme_content)
     queue: "multiprocessing.Queue",
 ):
     """
     Worker function to run regex search in a separate process.
     This allows us to enforce a hard timeout to detect ReDoS attacks.
+    Searches both artifact names and README content.
     """
     import re
 
     try:
         # Use standard re module which is vulnerable to ReDoS (as required by the test cases)
-        # Wrap in ^(?:...)$ to enforce full string matching
-        compiled_regex = re.compile(f"^(?:{regex_pattern})$", flags=re.IGNORECASE)
+        # Don't wrap in ^(?:...)$ - allow partial matching for README content
+        compiled_regex = re.compile(regex_pattern, flags=re.IGNORECASE)
 
         results = []
-        for artifact_id, name, artifact_type in artifacts:
+        for artifact_id, name, artifact_type, readme_content in artifacts:
+            # Search in name
             if compiled_regex.search(name):
                 results.append({"id": artifact_id, "name": name, "type": artifact_type})
+                continue
+            
+            # Search in README content (if available)
+            if readme_content and compiled_regex.search(readme_content):
+                results.append({"id": artifact_id, "name": name, "type": artifact_type})
+        
         queue.put(results)
     except Exception as e:
         queue.put(e)
@@ -569,21 +577,32 @@ async def search_artifacts_by_regex(regex_pattern: str) -> List[Dict]:
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            # Fetch all artifacts to search against
+            # Fetch all artifacts to search against (including URL for README search)
             cursor.execute("""
-                SELECT id, name, type
+                SELECT id, name, type, url
                 FROM artifacts
                 ORDER BY created_at DESC
             """)
             rows = cursor.fetchall()
 
-            # Convert rows to list of tuples for pickling
-            artifacts = [(row[0], row[1], row[2]) for row in rows]
+        # Pre-fetch README content for each artifact (before multiprocessing)
+        # This avoids async issues in the worker process
+        artifacts_with_readme = []
+        for row in rows:
+            artifact_id, name, artifact_type, url = row
+            readme_content = ""
+            try:
+                # Fetch README synchronously (build_context_for_url is sync)
+                readme_content = await get_artifact_readme(url)
+            except Exception:
+                # If README fetch fails, use empty string (don't fail the search)
+                pass
+            artifacts_with_readme.append((artifact_id, name, artifact_type, readme_content or ""))
 
         # Run search in separate process
         queue: multiprocessing.Queue = multiprocessing.Queue()
         p = multiprocessing.Process(
-            target=_regex_search_worker, args=(regex_pattern, artifacts, queue)
+            target=_regex_search_worker, args=(regex_pattern, artifacts_with_readme, queue)
         )
 
         p.start()
