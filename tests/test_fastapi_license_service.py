@@ -516,7 +516,8 @@ def test_detect_license_exception_handling():
 
 def test_get_model_license_artifact_not_found():
     """Test when artifact doesn't exist in database"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db:
+    # Patch the source of get_db
+    with patch("fastapi_app.database.get_db") as mock_db:
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
@@ -530,7 +531,7 @@ def test_get_model_license_artifact_not_found():
 
 def test_get_model_license_not_a_model():
     """Test when artifact is not a model"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db:
+    with patch("fastapi_app.database.get_db") as mock_db:
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
@@ -544,8 +545,8 @@ def test_get_model_license_not_a_model():
 
 def test_get_model_license_from_context():
     """Test getting license from context _license_detected"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db, \
-         patch("fastapi_app.services.license_service.build_context_for_url") as mock_build:
+    with patch("fastapi_app.database.get_db") as mock_db, \
+         patch("src.core.build_context_for_url") as mock_build:
         
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -565,8 +566,8 @@ def test_get_model_license_from_context():
 
 def test_get_model_license_manual_classification_hf():
     """Test manual license extraction for HuggingFace"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db, \
-         patch("fastapi_app.services.license_service.build_context_for_url") as mock_build, \
+    with patch("fastapi_app.database.get_db") as mock_db, \
+         patch("src.core.build_context_for_url") as mock_build, \
          patch("fastapi_app.services.license_service._collect_candidates_hf") as mock_collect, \
          patch("fastapi_app.services.license_service._classify") as mock_classify:
         
@@ -576,7 +577,6 @@ def test_get_model_license_manual_classification_hf():
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://hf.co/model", "model")
         
-        # Mock context without _license_detected but with hf_id
         mock_ctx = MagicMock()
         mock_ctx._license_detected = None
         mock_ctx.hf_id = "owner/model"
@@ -592,8 +592,8 @@ def test_get_model_license_manual_classification_hf():
 
 def test_get_model_license_manual_classification_github():
     """Test manual license extraction for GitHub"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db, \
-         patch("fastapi_app.services.license_service.build_context_for_url") as mock_build, \
+    with patch("fastapi_app.database.get_db") as mock_db, \
+         patch("src.core.build_context_for_url") as mock_build, \
          patch("fastapi_app.services.license_service._collect_candidates_github") as mock_collect, \
          patch("fastapi_app.services.license_service._classify") as mock_classify:
         
@@ -603,7 +603,6 @@ def test_get_model_license_manual_classification_github():
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://github.com/owner/repo", "model")
         
-        # Mock GitHub context (no hf_id)
         mock_ctx = MagicMock()
         mock_ctx._license_detected = None
         mock_ctx.hf_id = None
@@ -619,8 +618,8 @@ def test_get_model_license_manual_classification_github():
 
 def test_get_model_license_unknown_classification():
     """Test when classification returns unknown"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db, \
-         patch("fastapi_app.services.license_service.build_context_for_url") as mock_build, \
+    with patch("fastapi_app.database.get_db") as mock_db, \
+         patch("src.core.build_context_for_url") as mock_build, \
          patch("fastapi_app.services.license_service._collect_candidates_hf") as mock_collect, \
          patch("fastapi_app.services.license_service._classify") as mock_classify:
         
@@ -645,8 +644,8 @@ def test_get_model_license_unknown_classification():
 
 def test_get_model_license_no_candidates():
     """Test when no license candidates are found"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db, \
-         patch("fastapi_app.services.license_service.build_context_for_url") as mock_build, \
+    with patch("fastapi_app.database.get_db") as mock_db, \
+         patch("src.core.build_context_for_url") as mock_build, \
          patch("fastapi_app.services.license_service._collect_candidates_github") as mock_collect:
         
         mock_conn = MagicMock()
@@ -669,7 +668,7 @@ def test_get_model_license_no_candidates():
 
 def test_get_model_license_exception():
     """Test exception handling in get_model_license_from_db"""
-    with patch("fastapi_app.services.license_service.get_db") as mock_db:
+    with patch("fastapi_app.database.get_db") as mock_db:
         mock_db.side_effect = Exception("Database error")
         
         result = license_service.get_model_license_from_db(1)

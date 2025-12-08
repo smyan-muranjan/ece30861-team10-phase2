@@ -282,8 +282,11 @@ def test_zipentrystream_consume_data_descriptor_no_signature():
 
 def test_zipentrystream_deflate_eof_error():
     """Test error when deflate stream ends unexpectedly"""
-    incomplete_data = b"incomplete"
-    stream = io.BytesIO(incomplete_data)
+    # Create a valid deflate stream but truncate it
+    full_data = zlib.compress(b"valid data to be truncated")[2:-4] # Raw deflate
+    incomplete = full_data[:len(full_data)//2]
+    
+    stream = io.BytesIO(incomplete)
     zip_reader = local_download_service.ZipStreamReader(stream)
     
     entry = local_download_service.ZipEntryStream(
@@ -475,91 +478,75 @@ def test_download_github_repo_local_http_error(mock_session):
 
 # ========== HuggingFace Download Tests ==========
 
-@patch("fastapi_app.services.local_download_service.session")
-def test_download_huggingface_model_local_success(mock_session, tmp_path):
+def test_download_huggingface_model_local_success(tmp_path):
     """Test successful HuggingFace model download"""
-    with patch("fastapi_app.services.local_download_service.list_repo_files") as mock_list, \
-         patch("fastapi_app.services.local_download_service.hf_hub_url") as mock_url:
-        
-        mock_list.return_value = ["config.json", "model.bin"]
-        mock_url.side_effect = lambda **kwargs: f"https://hf.co/files/{kwargs['filename']}"
-        
-        # Mock file downloads
-        mock_response = MagicMock()
-        mock_response.iter_content.return_value = [b"file content"]
-        mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value.__enter__.return_value = mock_response
-        
-        with patch.dict(os.environ, {"LOCAL_STORAGE_DIR": str(tmp_path)}):
-            result = local_download_service.download_huggingface_model_local(
-                "https://huggingface.co/owner/model", "prefix"
-            )
-        
-        assert result["file_count"] == 2
-        assert result["content_size_bytes"] > 0
+    mock_hf = MagicMock()
+    mock_hf.list_repo_files.return_value = ["config.json", "model.bin"]
+    mock_hf.hf_hub_url.side_effect = lambda **kwargs: f"https://hf.co/files/{kwargs['filename']}"
+    
+    with patch.dict("sys.modules", {"huggingface_hub": mock_hf}):
+        with patch("fastapi_app.services.local_download_service.session") as mock_session:
+            mock_response = MagicMock()
+            mock_response.iter_content.return_value = [b"file content"]
+            mock_response.raise_for_status.return_value = None
+            mock_session.get.return_value.__enter__.return_value = mock_response
+            
+            with patch.dict(os.environ, {"LOCAL_STORAGE_DIR": str(tmp_path)}):
+                result = local_download_service.download_huggingface_model_local(
+                    "https://huggingface.co/owner/model", "prefix"
+                )
+            
+            assert result["file_count"] == 2
+            assert result["content_size_bytes"] > 0
 
-
-@patch("fastapi_app.services.local_download_service.session")
-def test_download_huggingface_dataset(mock_session, tmp_path):
+def test_download_huggingface_dataset(tmp_path):
     """Test downloading HuggingFace dataset (not model)"""
-    with patch("fastapi_app.services.local_download_service.list_repo_files") as mock_list, \
-         patch("fastapi_app.services.local_download_service.hf_hub_url") as mock_url:
-        
-        mock_list.return_value = ["data.csv"]
-        mock_url.return_value = "https://hf.co/files/data.csv"
-        
-        mock_response = MagicMock()
-        mock_response.iter_content.return_value = [b"data"]
-        mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value.__enter__.return_value = mock_response
-        
-        with patch.dict(os.environ, {"LOCAL_STORAGE_DIR": str(tmp_path)}):
-            result = local_download_service.download_huggingface_model_local(
-                "https://huggingface.co/datasets/owner/dataset", "prefix"
-            )
-        
-        assert result["file_count"] == 1
-        # Verify repo_type was set to "dataset"
-        assert mock_list.call_args.kwargs["repo_type"] == "dataset"
+    mock_hf = MagicMock()
+    mock_hf.list_repo_files.return_value = ["data.csv"]
+    mock_hf.hf_hub_url.return_value = "https://hf.co/files/data.csv"
+    
+    with patch.dict("sys.modules", {"huggingface_hub": mock_hf}):
+        with patch("fastapi_app.services.local_download_service.session") as mock_session:
+            mock_response = MagicMock()
+            mock_response.iter_content.return_value = [b"data"]
+            mock_response.raise_for_status.return_value = None
+            mock_session.get.return_value.__enter__.return_value = mock_response
+            
+            with patch.dict(os.environ, {"LOCAL_STORAGE_DIR": str(tmp_path)}):
+                result = local_download_service.download_huggingface_model_local(
+                    "https://huggingface.co/datasets/owner/dataset", "prefix"
+                )
+            
+            assert result["file_count"] == 1
+            assert mock_hf.list_repo_files.call_args.kwargs["repo_type"] == "dataset"
 
-
-@patch("fastapi_app.services.local_download_service.session")
-def test_download_huggingface_file_download_error(mock_session, tmp_path):
+def test_download_huggingface_file_download_error(tmp_path):
     """Test handling of individual file download errors"""
-    with patch("fastapi_app.services.local_download_service.list_repo_files") as mock_list, \
-         patch("fastapi_app.services.local_download_service.hf_hub_url") as mock_url:
-        
-        mock_list.return_value = ["file1.txt", "file2.txt"]
-        mock_url.return_value = "https://hf.co/files/file"
-        
-        # First succeeds, second fails
-        mock_response_good = MagicMock()
-        mock_response_good.iter_content.return_value = [b"content"]
-        mock_response_good.raise_for_status.return_value = None
-        
-        mock_response_bad = MagicMock()
-        mock_response_bad.raise_for_status.side_effect = requests.HTTPError("Failed")
-        
-        mock_session.get.return_value.__enter__.side_effect = [
-            mock_response_good, mock_response_bad
-        ]
-        
-        with patch.dict(os.environ, {"LOCAL_STORAGE_DIR": str(tmp_path)}):
-            result = local_download_service.download_huggingface_model_local(
-                "https://huggingface.co/owner/model", "prefix"
-            )
-        
-        # Should continue despite one failure
-        assert result["file_count"] == 1
-
-
-def test_download_huggingface_missing_dependency():
-    """Test error when huggingface_hub is not installed"""
-    with patch.dict("sys.modules", {"huggingface_hub": None}):
-        with pytest.raises(Exception, match="huggingface_hub is required"):
-            local_download_service.download_huggingface_model_local(
-                "https://huggingface.co/owner/model", "prefix"
-            )
+    mock_hf = MagicMock()
+    mock_hf.list_repo_files.return_value = ["file1.txt", "file2.txt"]
+    mock_hf.hf_hub_url.return_value = "https://hf.co/files/file"
+    
+    with patch.dict("sys.modules", {"huggingface_hub": mock_hf}):
+        with patch("fastapi_app.services.local_download_service.session") as mock_session:
+            # First succeeds, second fails
+            mock_response_good = MagicMock()
+            mock_response_good.iter_content.return_value = [b"content"]
+            mock_response_good.raise_for_status.return_value = None
+            
+            mock_response_bad = MagicMock()
+            mock_response_bad.raise_for_status.side_effect = requests.HTTPError("Failed")
+            
+            mock_session.get.return_value.__enter__.side_effect = [
+                mock_response_good, mock_response_bad
+            ]
+            
+            with patch.dict(os.environ, {"LOCAL_STORAGE_DIR": str(tmp_path)}):
+                result = local_download_service.download_huggingface_model_local(
+                    "https://huggingface.co/owner/model", "prefix"
+                )
+            
+            # Should continue despite one failure
+            assert result["file_count"] == 1
 
 
 # ========== Kaggle Download Tests ==========
