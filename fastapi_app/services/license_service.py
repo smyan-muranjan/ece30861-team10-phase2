@@ -347,7 +347,7 @@ def detect_license_from_github(github_url: str) -> Optional[str]:
         return None
 
 
-def get_model_license_from_db(artifact_id: int) -> Optional[str]:
+async def get_model_license_from_db(artifact_id: int) -> Optional[str]:
     """
     Get license information for a model from database
 

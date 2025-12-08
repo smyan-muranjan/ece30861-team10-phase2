@@ -17,11 +17,25 @@ from fastapi.staticfiles import StaticFiles
 from watchtower import CloudWatchLogHandler
 
 if TYPE_CHECKING:
-    from fastapi_app.api import artifacts, authentication, health, reset, tracks
+    from fastapi_app.api import (
+        artifacts,
+        authentication,
+        health,
+        performance_test,
+        reset,
+        tracks,
+    )
     from fastapi_app.database import init_db
 else:
     try:
-        from fastapi_app.api import artifacts, authentication, health, reset, tracks
+        from fastapi_app.api import (
+            artifacts,
+            authentication,
+            health,
+            performance_test,
+            reset,
+            tracks,
+        )
         from fastapi_app.database import init_db
     except ImportError:
         try:
@@ -116,6 +130,7 @@ app.add_middleware(
 if os.environ.get("USE_CLOUDWATCH", "false").lower() == "true":
     try:
         from fastapi_app.middleware.metrics_middleware import MetricsMiddleware
+
         app.add_middleware(MetricsMiddleware)
         logger.info("✅ CloudWatch metrics middleware enabled")
     except ImportError as e:
@@ -178,6 +193,7 @@ async def log_requests(request, call_next):
     response = await call_next(request)
     return response
 
+
 # Serve React frontend static files (define early so we can use it)
 frontend_build = Path(__file__).parent.parent / "frontend" / "build"
 
@@ -189,7 +205,6 @@ app.include_router(authentication.router, tags=["Authentication"])
 app.include_router(tracks.router, tags=["Tracks"])
 app.include_router(reset.router, tags=["Reset"])
 # Performance Test Router (NON-BASELINE)
-from fastapi_app.api import performance_test
 app.include_router(performance_test.router, tags=["Performance Test"])
 
 # Now register frontend routes for browser requests
@@ -198,7 +213,7 @@ app.include_router(performance_test.router, tags=["Performance Test"])
 # Frontend can use /api/health or /health/components for health data
 if frontend_build.exists():
     from fastapi import Request
-    
+
     @app.get("/artifacts")
     async def artifacts_list_frontend(request: Request):
         """
@@ -215,17 +230,20 @@ if frontend_build.exists():
 @app.on_event("startup")
 async def startup_event():
     logger.info("Starting up FastAPI application...")
-    
+
     db_type = os.environ.get("DB_TYPE", "sqlite").lower()
     if db_type == "dynamodb":
         logger.info("Using DynamoDB backend")
         from fastapi_app.db_dynamo import init_dynamodb
+
         init_dynamodb()
     else:
         logger.info("Using SQLite backend")
         init_db()
-        
+
     logger.info("Database initialized")
+
+
 if frontend_build.exists():
     static_dir = frontend_build / "static"
     if static_dir.exists():
@@ -233,7 +251,9 @@ if frontend_build.exists():
         logger.info(f"Serving static files from {static_dir}")
 
     logger.info(f"Frontend will be served from {frontend_build}")
-    logger.info("API routers registered FIRST - they take precedence over frontend routes")
+    logger.info(
+        "API routers registered FIRST - they take precedence over frontend routes"
+    )
 else:
     logger.warning(f" Frontend build not found at {frontend_build}")
 
@@ -270,7 +290,7 @@ if frontend_build.exists():
         # (This shouldn't be needed since API routes are registered first, but safety check)
         api_paths = (
             "/docs",
-            "/redoc", 
+            "/redoc",
             "/openapi.json",
             "/reset",
             "/authenticate",
@@ -282,13 +302,16 @@ if frontend_build.exists():
             "/health/components",  # API endpoint
             "/static/",  # Static files
         )
-        
-        if full_path in api_paths or any(full_path.startswith(prefix) for prefix in api_prefixes):
+
+        if full_path in api_paths or any(
+            full_path.startswith(prefix) for prefix in api_prefixes
+        ):
             # This shouldn't happen since API routes are registered first
             # But if it does, return 404 to let the API router handle it
             from fastapi import HTTPException
+
             raise HTTPException(status_code=404, detail="Not found")
-        
+
         # Serve frontend for all other routes (React Router handles routing)
         # Examples: /upload, /search, /artifacts (GET - but this is handled by specific route above)
         index_file = frontend_build / "index.html"

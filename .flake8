@@ -1,5 +1,6 @@
 [flake8]
 max-line-length = 100
+extend-ignore = E722
 
 exclude =
     venv,
@@ -9,3 +10,4 @@ exclude =
     .mypy_cache,
     .pytest_cache
     local_storage/
+    fastapi_app/local_storage/

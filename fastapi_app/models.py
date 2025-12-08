@@ -68,6 +68,7 @@ class ArtifactMetadata(BaseModel):
     name: str
     id: int
     type: ArtifactType
+    version: Optional[str] = None
 
 
 class Artifact(BaseModel):
@@ -227,7 +228,7 @@ class ArtifactLineageGraph(BaseModel):
     treescore: Optional[float] = Field(
         None,
         description="Treescore: average NetScore of all parent models. "
-        "0.7 for base models with no parents."
+        "0.7 for base models with no parents.",
     )
 
 
@@ -265,14 +266,12 @@ class ArtifactAuditEntry(BaseModel):
     artifact: ArtifactMetadata
     action: Literal["CREATE", "UPDATE", "DOWNLOAD", "RATE", "DELETE"]
 
-
-from typing import Any, Dict, List, Literal, Optional
-from pydantic import BaseModel, Field
-
 # Health component models matching OpenAPI spec
+
 
 class HealthIssue(BaseModel):
     """Health issue details"""
+
     code: str
     severity: Literal["info", "warning", "error"]
     summary: str
@@ -281,6 +280,7 @@ class HealthIssue(BaseModel):
 
 class HealthLogReference(BaseModel):
     """Log reference"""
+
     label: str
     url: str
     tail_available: Optional[bool] = None
@@ -289,6 +289,7 @@ class HealthLogReference(BaseModel):
 
 class HealthTimelineEntry(BaseModel):
     """Timeline entry for metrics"""
+
     bucket: str
     value: float
     unit: Optional[str] = None
@@ -296,6 +297,7 @@ class HealthTimelineEntry(BaseModel):
 
 class HealthComponentDetail(BaseModel):
     """Detailed health status for a component (matches OpenAPI spec)"""
+
     id: str
     status: Literal["ok", "degraded", "critical", "unknown"]
     observed_at: str
@@ -309,6 +311,7 @@ class HealthComponentDetail(BaseModel):
 
 class HealthRequestMetrics(BaseModel):
     """Request metrics from CloudWatch"""
+
     data: List[Dict[str, Any]]
     window_start: str
     window_end: str
@@ -317,6 +320,7 @@ class HealthRequestMetrics(BaseModel):
 
 class HealthComponentCollection(BaseModel):
     """Collection of component health statuses (matches OpenAPI spec)"""
+
     components: List[HealthComponentDetail]
     generated_at: str
     window_minutes: Optional[int] = 60

@@ -2,18 +2,17 @@
 Lineage Service
 Extracts and builds lineage graphs from artifact README.md metadata
 """
-
 import logging
 import os
 from typing import Dict, List, Optional, Tuple
-
-DB_TYPE = os.environ.get("DB_TYPE", "sqlite").lower()
 
 import yaml  # type: ignore
 
 from ..database import get_db
 from ..models import ArtifactLineageEdge, ArtifactLineageGraph, ArtifactLineageNode
 from . import storage_adapter
+
+DB_TYPE = os.environ.get("DB_TYPE", "sqlite").lower()
 
 logger = logging.getLogger(__name__)
 
@@ -111,23 +110,30 @@ def parse_lineage_from_metadata(
 
     # Common fields in metadata that indicate parent models/datasets
     parent_fields = [
-        'base_model', 'base_model_name', 'parent_model',
-        'pretrained_model', 'pretrained_model_name',
-        'fine_tuned_from', 'fine_tuned_from_model',
-        'training_dataset', 'dataset', 'train_dataset',
-        'validation_dataset', 'eval_dataset',
-        '_name_or_path',  # HuggingFace transformers often use this
+        "base_model",
+        "base_model_name",
+        "parent_model",
+        "pretrained_model",
+        "pretrained_model_name",
+        "fine_tuned_from",
+        "fine_tuned_from_model",
+        "training_dataset",
+        "dataset",
+        "train_dataset",
+        "validation_dataset",
+        "eval_dataset",
+        "_name_or_path",  # HuggingFace transformers often use this
     ]
 
     # Collect all parent references from metadata
     parent_references = []
     found_fields = []
-    
+
     for field in parent_fields:
         if field in metadata:
             parent_value = metadata[field]
             found_fields.append(f"{field}={parent_value}")
-            
+
             # Handle list of models (e.g. for merges) or single string
             if isinstance(parent_value, str) and parent_value.strip():
                 parent_references.append((field, parent_value))
@@ -142,14 +148,14 @@ def parse_lineage_from_metadata(
             f"Found potential parent reference: {field}='{model_name}' "
             f"for artifact {artifact_id}"
         )
-        
+
         # Try to find parent artifact in database
         parent_artifact = find_artifact_by_name(model_name)
-        
+
         if parent_artifact:
             parent_id = parent_artifact["id"]
             parent_name = parent_artifact["name"]
-            
+
             # Add parent node if not already added
             if not any(n.artifact_id == parent_id for n in nodes):
                 nodes.append(
@@ -159,7 +165,7 @@ def parse_lineage_from_metadata(
                         source="readme_metadata",
                     )
                 )
-            
+
             # Add edge (parent -> current)
             relationship = "base_model" if "model" in field.lower() else field
             edges.append(
@@ -316,8 +322,8 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
         ArtifactLineageGraph with nodes and edges
     """
     if DB_TYPE == "dynamodb":
-         # Lineage not supported in DynamoDB yet
-         return ArtifactLineageGraph(nodes=[], edges=[], treescore=0.0)
+        # Lineage not supported in DynamoDB yet
+        return ArtifactLineageGraph(nodes=[], edges=[], treescore=0.0)
 
     try:
         with get_db() as conn:
@@ -421,13 +427,9 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
             edges.sort(key=lambda x: (x.from_node_artifact_id, x.to_node_artifact_id))
 
             # Calculate Treescore from lineage edges
-            treescore = await calculate_treescore_from_lineage(
-                artifact_id, edges
-            )
+            treescore = await calculate_treescore_from_lineage(artifact_id, edges)
 
-            return ArtifactLineageGraph(
-                nodes=nodes, edges=edges, treescore=treescore
-            )
+            return ArtifactLineageGraph(nodes=nodes, edges=edges, treescore=treescore)
 
     except Exception as e:
         logger.error(f"Failed to get lineage from database: {e}", exc_info=True)
@@ -465,17 +467,12 @@ async def calculate_treescore_from_lineage(
         try:
             with get_db() as conn:
                 cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT type FROM artifacts WHERE id = ?",
-                    (parent_id,)
-                )
+                cursor.execute("SELECT type FROM artifacts WHERE id = ?", (parent_id,))
                 row = cursor.fetchone()
                 if row and row[0].upper() == "MODEL":
                     parent_models.append(parent_id)
         except Exception as e:
-            logger.warning(
-                f"Failed to check parent artifact {parent_id} type: {e}"
-            )
+            logger.warning(f"Failed to check parent artifact {parent_id} type: {e}")
             continue
 
     # If no parent models, this is a base model - return 0.7
@@ -495,13 +492,9 @@ async def calculate_treescore_from_lineage(
                 net_score = float(rating["net_score"])
                 if net_score >= 0.0:  # Valid score
                     parent_scores.append(net_score)
-                    logger.debug(
-                        f"Parent model {parent_id} NetScore: {net_score:.3f}"
-                    )
+                    logger.debug(f"Parent model {parent_id} NetScore: {net_score:.3f}")
         except Exception as e:
-            logger.warning(
-                f"Failed to get rating for parent model {parent_id}: {e}"
-            )
+            logger.warning(f"Failed to get rating for parent model {parent_id}: {e}")
             continue
 
     # If no valid parent scores found, return 0.7 (base model default)
@@ -545,7 +538,9 @@ async def build_lineage_graph(
         ArtifactLineageGraph
     """
     if DB_TYPE == "dynamodb":
-        logger.warning(f"Lineage graph generation skipped for artifact {artifact_id} (DynamoDB not supported)")
+        logger.warning(
+            f"Lineage graph generation skipped for artifact {artifact_id} (DynamoDB not supported)"
+        )
         return ArtifactLineageGraph(nodes=[], edges=[], treescore=0.0)
 
     try:

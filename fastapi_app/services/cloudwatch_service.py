@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 # Check if CloudWatch is available
 try:
     import boto3
-    from botocore.exceptions import ClientError, BotoCoreError
+    from botocore.exceptions import BotoCoreError, ClientError
+
     CLOUDWATCH_AVAILABLE = True
 except ImportError:
     CLOUDWATCH_AVAILABLE = False
@@ -31,7 +32,9 @@ def get_cloudwatch_client():
     if not CLOUDWATCH_AVAILABLE:
         return None
     try:
-        return boto3.client("cloudwatch", region_name=os.environ.get("AWS_REGION", "us-east-1"))
+        return boto3.client(
+            "cloudwatch", region_name=os.environ.get("AWS_REGION", "us-east-1")
+        )
     except Exception as e:
         logger.error(f"Failed to create CloudWatch client: {e}")
         return None
@@ -46,46 +49,43 @@ def publish_metric(
 ) -> bool:
     """
     Publish a custom metric to CloudWatch
-    
+
     Args:
         metric_name: Name of the metric (e.g., "APIRequests", "ErrorRate")
         value: Metric value
         unit: Unit of measurement (Count, Seconds, Bytes, Percent, etc.)
         dimensions: Optional dimensions (e.g., {"Route": "/artifact/model"})
         namespace: CloudWatch namespace
-        
+
     Returns:
         True if published successfully, False otherwise
     """
     if not USE_CLOUDWATCH or not CLOUDWATCH_AVAILABLE:
         logger.debug(f"CloudWatch disabled, skipping metric: {metric_name}={value}")
         return False
-    
+
     try:
         client = get_cloudwatch_client()
         if not client:
             return False
-        
+
         metric_data = {
             "MetricName": metric_name,
             "Value": value,
             "Unit": unit,
             "Timestamp": datetime.utcnow(),
         }
-        
+
         if dimensions:
             metric_data["Dimensions"] = [
                 {"Name": k, "Value": v} for k, v in dimensions.items()
             ]
-        
-        client.put_metric_data(
-            Namespace=namespace,
-            MetricData=[metric_data]
-        )
-        
+
+        client.put_metric_data(Namespace=namespace, MetricData=[metric_data])
+
         logger.debug(f"Published metric: {metric_name}={value} {unit}")
         return True
-        
+
     except (ClientError, BotoCoreError) as e:
         logger.error(f"Failed to publish metric {metric_name}: {e}")
         return False
@@ -105,7 +105,7 @@ def get_metric_statistics(
 ) -> List[Dict]:
     """
     Query CloudWatch for metric statistics
-    
+
     Args:
         metric_name: Name of the metric
         start_time: Start of time range
@@ -114,19 +114,19 @@ def get_metric_statistics(
         statistics: List of statistics to retrieve (Average, Sum, Maximum, Minimum, SampleCount)
         dimensions: Optional dimensions to filter by
         namespace: CloudWatch namespace
-        
+
     Returns:
         List of datapoints, each with timestamp and statistics
     """
     if not USE_CLOUDWATCH or not CLOUDWATCH_AVAILABLE:
         logger.debug(f"CloudWatch disabled, returning empty data for: {metric_name}")
         return []
-    
+
     try:
         client = get_cloudwatch_client()
         if not client:
             return []
-        
+
         params = {
             "Namespace": namespace,
             "MetricName": metric_name,
@@ -135,20 +135,22 @@ def get_metric_statistics(
             "Period": period,
             "Statistics": statistics,
         }
-        
+
         if dimensions:
             params["Dimensions"] = [
                 {"Name": k, "Value": v} for k, v in dimensions.items()
             ]
-        
+
         response = client.get_metric_statistics(**params)
-        
+
         # Sort by timestamp
-        datapoints = sorted(response.get("Datapoints", []), key=lambda x: x["Timestamp"])
-        
+        datapoints = sorted(
+            response.get("Datapoints", []), key=lambda x: x["Timestamp"]
+        )
+
         logger.debug(f"Retrieved {len(datapoints)} datapoints for {metric_name}")
         return datapoints
-        
+
     except (ClientError, BotoCoreError) as e:
         logger.error(f"Failed to query metric {metric_name}: {e}")
         return []
@@ -163,14 +165,14 @@ def get_request_metrics(
 ) -> Dict:
     """
     Get request metrics for the health dashboard
-    
+
     Returns:
         Dictionary with time series data for requests, errors, and latency
     """
     end_time = datetime.utcnow()
     start_time = end_time - timedelta(minutes=window_minutes)
     period = period_minutes * 60  # Convert to seconds
-    
+
     # Get request count
     request_datapoints = get_metric_statistics(
         "APIRequests",
@@ -179,7 +181,7 @@ def get_request_metrics(
         period=period,
         statistics=["Sum"],
     )
-    
+
     # Get error count
     error_datapoints = get_metric_statistics(
         "APIErrors",
@@ -188,7 +190,7 @@ def get_request_metrics(
         period=period,
         statistics=["Sum"],
     )
-    
+
     # Get latency
     latency_datapoints = get_metric_statistics(
         "APILatency",
@@ -197,32 +199,32 @@ def get_request_metrics(
         period=period,
         statistics=["Average", "Maximum"],
     )
-    
+
     # Combine into time series
     # Create a map of timestamps to combine metrics
     time_series = {}
-    
+
     for dp in request_datapoints:
         ts = dp["Timestamp"].strftime("%H:%M")
         if ts not in time_series:
             time_series[ts] = {"time": ts, "requests": 0, "errors": 0, "latency": 0}
         time_series[ts]["requests"] = int(dp.get("Sum", 0))
-    
+
     for dp in error_datapoints:
         ts = dp["Timestamp"].strftime("%H:%M")
         if ts not in time_series:
             time_series[ts] = {"time": ts, "requests": 0, "errors": 0, "latency": 0}
         time_series[ts]["errors"] = int(dp.get("Sum", 0))
-    
+
     for dp in latency_datapoints:
         ts = dp["Timestamp"].strftime("%H:%M")
         if ts not in time_series:
             time_series[ts] = {"time": ts, "requests": 0, "errors": 0, "latency": 0}
         time_series[ts]["latency"] = round(dp.get("Average", 0), 2)
-    
+
     # Convert to sorted list
     result = sorted(time_series.values(), key=lambda x: x["time"])
-    
+
     return {
         "data": result,
         "window_start": start_time.isoformat(),
@@ -240,14 +242,14 @@ def record_api_request(route: str, status_code: int, latency_ms: float):
         unit="Count",
         dimensions={"Route": route, "StatusCode": str(status_code)},
     )
-    
+
     publish_metric(
         "APILatency",
         latency_ms,
         unit="Milliseconds",
         dimensions={"Route": route},
     )
-    
+
     if status_code >= 400:
         publish_metric(
             "APIErrors",
@@ -257,7 +259,9 @@ def record_api_request(route: str, status_code: int, latency_ms: float):
         )
 
 
-def record_artifact_upload(artifact_type: str, size_bytes: int, duration_seconds: float):
+def record_artifact_upload(
+    artifact_type: str, size_bytes: int, duration_seconds: float
+):
     """Record artifact upload metrics"""
     publish_metric(
         "ArtifactUploads",
@@ -265,14 +269,14 @@ def record_artifact_upload(artifact_type: str, size_bytes: int, duration_seconds
         unit="Count",
         dimensions={"Type": artifact_type},
     )
-    
+
     publish_metric(
         "ArtifactUploadSize",
         size_bytes,
         unit="Bytes",
         dimensions={"Type": artifact_type},
     )
-    
+
     publish_metric(
         "ArtifactUploadDuration",
         duration_seconds,
@@ -289,13 +293,10 @@ def record_database_query(query_type: str, duration_ms: float):
         unit="Count",
         dimensions={"QueryType": query_type},
     )
-    
+
     publish_metric(
         "DatabaseQueryDuration",
         duration_ms,
         unit="Milliseconds",
         dimensions={"QueryType": query_type},
     )
-
-
-

@@ -4,27 +4,25 @@ Orchestrates the creation/ingestion of artifacts.
 """
 
 import logging
-import os
-import time
-import json
-from typing import Optional, Tuple
+from typing import Optional
 
 from fastapi import HTTPException
 
 from ..models import Artifact, ArtifactData, ArtifactMetadata, ArtifactType
-from ..services import artifact_service
-from ..services import storage_adapter
-from ..services import rating_service
-from ..services import zip_service
-from ..services import lineage_service
-from ..services.download_service import download_artifact_to_s3, download_artifact_to_storage
+from ..services import (
+    artifact_service,
+    lineage_service,
+    rating_service,
+    storage_adapter,
+    zip_service,
+)
+from ..services.download_service import download_artifact_to_s3
 
 logger = logging.getLogger(__name__)
 
+
 async def ingest_artifact(
-    url: str,
-    artifact_type: ArtifactType,
-    name_override: Optional[str] = None
+    url: str, artifact_type: ArtifactType, name_override: Optional[str] = None
 ) -> Artifact:
     """
     Full ingestion flow:
@@ -40,7 +38,12 @@ async def ingest_artifact(
         # Step 1: Extract metadata from URL
         logger.info(f"Ingesting artifact type={artifact_type.value}, url={url}")
 
-        category, extracted_name, version, ctx = await rating_service.get_artifact_metadata(
+        (
+            category,
+            extracted_name,
+            version,
+            ctx,
+        ) = await rating_service.get_artifact_metadata(
             url, expected_category=artifact_type.value
         )
 
@@ -60,7 +63,9 @@ async def ingest_artifact(
             )
 
         # Step 2: Check if artifact already exists
-        existing_id = await artifact_service.check_artifact_exists(name, version, category)
+        existing_id = await artifact_service.check_artifact_exists(
+            name, version, category
+        )
         if existing_id:
             raise HTTPException(
                 status_code=409, detail=f"Artifact already exists with ID {existing_id}"
@@ -88,7 +93,12 @@ async def ingest_artifact(
 
             try:
                 # Pass the context to avoid rebuilding it
-                scores, net_score, passes_threshold, latencies = await rating_service.rate_artifact(
+                (
+                    scores,
+                    net_score,
+                    passes_threshold,
+                    latencies,
+                ) = await rating_service.rate_artifact(
                     url=url,
                     resource_id=artifact_id,
                     category=category,
@@ -114,7 +124,9 @@ async def ingest_artifact(
             combined_scores = {**scores, **latencies}
 
             # Save rating to database
-            await artifact_service.save_rating(artifact_id, combined_scores, net_score, name, category)
+            await artifact_service.save_rating(
+                artifact_id, combined_scores, net_score, name, category
+            )
             logger.info(
                 f"Rating passed (net_score={net_score:.3f}), proceeding with upload"
             )
@@ -142,25 +154,28 @@ async def ingest_artifact(
         else:
             # Optimization: For Kaggle datasets, check if a pre-made ZIP exists
             kaggle_premade_zip = f"downloads/{name}.zip"
-            if "kaggle.com" in url and storage_adapter.object_exists(kaggle_premade_zip):
-                logger.info(f"Found pre-made Kaggle ZIP at {kaggle_premade_zip}. Using it.")
+            if "kaggle.com" in url and storage_adapter.object_exists(
+                kaggle_premade_zip
+            ):
+                logger.info(
+                    f"Found pre-made Kaggle ZIP at {kaggle_premade_zip}. Using it."
+                )
                 zip_key = kaggle_premade_zip
             else:
                 await zip_service.create_zip_from_storage(s3_prefix, zip_key)
 
         # Step 7: Update database with storage info
         await artifact_service.update_artifact(
-            artifact_id=artifact_id,
-            url=url,
-            s3_prefix=s3_prefix,
-            zip_key=zip_key
+            artifact_id=artifact_id, url=url, s3_prefix=s3_prefix, zip_key=zip_key
         )
 
         # Step 7.5: Build lineage graph (for models)
         if category.upper() == "MODEL":
             try:
                 logger.info(f"Building lineage graph for artifact {artifact_id}")
-                await lineage_service.build_lineage_graph(artifact_id, readme_content=ctx.readme_text)
+                await lineage_service.build_lineage_graph(
+                    artifact_id, readme_content=ctx.readme_text
+                )
             except Exception as e:
                 logger.warning(f"Failed to build lineage graph: {e}")
 
@@ -184,11 +199,7 @@ async def ingest_artifact(
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 
-async def ingest_dummy_artifact(
-    url: str,
-    name: str,
-    version: str = "v1"
-) -> Artifact:
+async def ingest_dummy_artifact(url: str, name: str, version: str = "v1") -> Artifact:
     """
     Simplified ingestion for performance testing (dummy artifacts).
     1. Mock metadata
@@ -202,28 +213,34 @@ async def ingest_dummy_artifact(
     """
     try:
         category = "model"
-        
+
         # Step 2: Check existence
-        existing_id = await artifact_service.check_artifact_exists(name, version, category)
+        existing_id = await artifact_service.check_artifact_exists(
+            name, version, category
+        )
         if existing_id:
-             # If exists, return it (idempotency for test setup)
-             logger.info(f"Dummy artifact {name} already exists.")
-             # We need to fetch it to return proper object
-             existing = await artifact_service.get_artifact_by_id(existing_id)
-             if existing:
-                 download_url = storage_adapter.generate_download_url(existing["zip_key"]) if existing["zip_key"] else None
-                 return Artifact(
-                    metadata=ArtifactMetadata(name=name, id=existing_id, type=ArtifactType.model),
-                    data=ArtifactData(url=url, download_url=download_url, name=name)
-                 )
+            # If exists, return it (idempotency for test setup)
+            logger.info(f"Dummy artifact {name} already exists.")
+            # We need to fetch it to return proper object
+            existing = await artifact_service.get_artifact_by_id(existing_id)
+            if existing:
+                download_url = (
+                    storage_adapter.generate_download_url(existing["zip_key"])
+                    if existing["zip_key"]
+                    else None
+                )
+                return Artifact(
+                    metadata=ArtifactMetadata(
+                        name=name, id=existing_id, type=ArtifactType.model
+                    ),
+                    data=ArtifactData(
+                        url=url, download_url=download_url, JSProgram=None, name=name
+                    ),
+                )
 
         # Step 3: Create DB entry
         artifact_id = await artifact_service.create_artifact(
-            url=url,
-            category=category,
-            name=name,
-            version=version,
-            s3_prefix=None
+            url=url, category=category, name=name, version=version, s3_prefix=None
         )
 
         # Step 4: Mock scores
@@ -239,22 +256,24 @@ async def ingest_dummy_artifact(
             "Reproducibility": 1.0,
             "Reviewedness": 1.0,
             "Treescore": 1.0,
-            "Size": 100.0, # Dummy size
+            "Size": 100.0,  # Dummy size
             "size_score": {
                 "raspberry_pi": 1.0,
                 "jetson_nano": 1.0,
                 "desktop_pc": 1.0,
                 "aws_server": 1.0,
-            }
+            },
         }
-        await artifact_service.save_rating(artifact_id, scores, net_score=1.0, name=name, category=category)
+        await artifact_service.save_rating(
+            artifact_id, scores, net_score=1.0, name=name, category=category
+        )
 
         # Step 5: Fake S3 download (create text file)
         s3_prefix = f"{category.lower()}/{name}/{version}"
-        
+
         dummy_content = f"This is a dummy model file for {name}".encode("utf-8")
         dest_key = f"{s3_prefix}/dummy_model.txt"
-        
+
         storage_adapter.save_to_storage(dest_key, dummy_content)
 
         # Step 6: Create ZIP
@@ -263,15 +282,12 @@ async def ingest_dummy_artifact(
 
         # Step 7: Update DB
         await artifact_service.update_artifact(
-            artifact_id=artifact_id,
-            url=url,
-            s3_prefix=s3_prefix,
-            zip_key=zip_key
+            artifact_id=artifact_id, url=url, s3_prefix=s3_prefix, zip_key=zip_key
         )
 
         # Step 8: Generate URL
         download_url = storage_adapter.generate_download_url(zip_key)
-        
+
         return Artifact(
             metadata=ArtifactMetadata(
                 name=name, id=artifact_id, type=ArtifactType(category.lower())

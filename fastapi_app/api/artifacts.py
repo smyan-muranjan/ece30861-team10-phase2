@@ -22,11 +22,6 @@ from ..models import (
     ModelRating,
     SimpleLicenseCheckRequest,
 )
-from ..services.artifact_service import check_artifact_exists
-from ..services.artifact_service import create_artifact as create_artifact_db
-from ..services.artifact_service import save_rating
-from ..services.download_service import download_artifact_to_s3
-from ..services.rating_service import get_artifact_metadata, rate_artifact
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -107,7 +102,7 @@ async def search_by_regex(
                 name=r["name"],
                 id=r["id"],
                 type=ArtifactType(r["type"].lower()),  # Ensure lowercase
-                version=r.get("version")
+                version=r.get("version"),
             )
             for r in results
         ]
@@ -150,9 +145,7 @@ async def create_artifact(
         logger.warning("Missing X-Authorization header for artifact creation")
 
     return await ingest_artifact(
-        url=data.url,
-        artifact_type=artifact_type,
-        name_override=data.name
+        url=data.url, artifact_type=artifact_type, name_override=data.name
     )
 
 
@@ -172,8 +165,6 @@ async def get_artifact(
     Returns artifact metadata with download URL for the ZIP file.
     Migrated from lambdas/artifactRetrieve/app.py
     """
-    from ..database import get_db
-
     logger.info(f"Retrieving artifact: type={artifact_type.value}, id={id}")
 
     # Validate ID is an integer
@@ -193,11 +184,11 @@ async def get_artifact(
 
     try:
         # Use service to get artifact (supports both SQLite and DynamoDB)
-        from ..services.artifact_service import get_artifact_by_id
         from ..services import storage_adapter
+        from ..services.artifact_service import get_artifact_by_id
 
         artifact_data = await get_artifact_by_id(id_int)
-        
+
         if not artifact_data:
             logger.warning(f"Artifact not found: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
@@ -218,9 +209,7 @@ async def get_artifact(
                 download_url = storage_adapter.generate_download_url(zip_key)
                 logger.info(f"Generated download URL for artifact {id}")
             except Exception as e:
-                logger.error(
-                    f"Failed to generate download URL for artifact {id}: {e}"
-                )
+                logger.error(f"Failed to generate download URL for artifact {id}: {e}")
                 # Don't fail the request if URL generation fails
                 download_url = None
             else:
@@ -233,14 +222,14 @@ async def get_artifact(
             metadata=ArtifactMetadata(
                 name=artifact_data["name"],
                 version=artifact_data["version"],
-                id=str(artifact_data["id"]),
+                id=artifact_data["id"],
                 type=ArtifactType(artifact_data["type"]),
             ),
             data=ArtifactData(
-                id=str(artifact_data["id"]),
                 name=artifact_data["name"],
                 url=artifact_data["url"],
                 download_url=download_url,
+                JSProgram=None,
             ),
         )
 
@@ -266,8 +255,8 @@ async def update_artifact(
     The artifact source (from artifact_data.url) will replace the previous contents.
     Does not re-rate the artifact, only updates the stored files.
     """
-    from ..services.artifact_service import get_artifact_by_id
     from ..services import storage_adapter
+    from ..services.artifact_service import get_artifact_by_id
     from ..services.artifact_service import update_artifact as update_artifact_db
     from ..services.download_service import download_artifact_to_storage
     from ..services.storage_adapter import delete_objects
@@ -299,7 +288,7 @@ async def update_artifact(
         existing_artifact = await get_artifact_by_id(id)
         if not existing_artifact:
             raise HTTPException(status_code=404, detail="Artifact does not exist")
-            
+
         stored_type = existing_artifact["type"]
         if stored_type.lower() != artifact_type.value.lower():
             logger.warning(
@@ -449,8 +438,6 @@ async def delete_artifact(
             logger.warning(f"Artifact not found for deletion: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        artifact_id = artifact["id"]
-        name = artifact["name"]
         stored_type = artifact["type"]
         s3_prefix = artifact["s3_prefix"]
         zip_key = artifact["zip_key"]
@@ -575,7 +562,7 @@ async def list_artifacts(
                 name=r["name"],
                 id=r["id"],
                 type=ArtifactType(r["type"].lower()),  # Ensure lowercase
-                version=r.get("version")
+                version=r.get("version"),
             )
             for r in all_results
         ]
@@ -919,7 +906,7 @@ async def check_license(
 
         # Step 3: Get model license
         logger.info(f"Retrieving license for model {id}")
-        model_license = get_model_license_from_db(id_int)
+        model_license = await get_model_license_from_db(id_int)
 
         if not model_license or model_license == "unknown":
             logger.warning(f"Model {id} has no detectable license")
@@ -1016,63 +1003,60 @@ async def get_by_name(
 async def download_artifact(
     artifact_type: ArtifactType,
     id: str,
-    part: Optional[str] = Query(None, description="Download specific part: weights, datasets, or code"),
+    part: Optional[str] = Query(
+        None, description="Download specific part: weights, datasets, or code"
+    ),
     x_authorization: str = Header(None, alias="X-Authorization"),
 ):
     """
     Download artifact (BASELINE)
-    
+
     Downloads the full artifact package or a specific part (weights, datasets, code).
     The download path should be artifacts/download/{artifact_id} per user requirements.
-    
+
     Args:
         artifact_type: Type of artifact (model, dataset, code)
         id: Artifact ID
         part: Optional part to download (weights, datasets, code)
         x_authorization: Authentication token
-    
+
     Returns:
         File download response with the artifact ZIP/TAR file
-    
+
     Status codes:
         200: File download started
         404: Artifact not found
         500: Download failed
     """
-    from fastapi.responses import FileResponse, StreamingResponse
-    from ..database import get_db
+
+    from ..services.artifact_service import get_artifact_by_id
     from ..services.storage_adapter import get_from_storage, object_exists
-    import os
-    
+
     logger.info(f"Download request: type={artifact_type.value}, id={id}, part={part}")
-    
+
     # Validate ID is an integer
     try:
         id_int = int(id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
-    
+
     # Authentication check (placeholder - not enforced yet)
     # Authentication check (placeholder - not enforced yet)
     if not x_authorization:
         logger.warning(f"Missing X-Authorization header for download artifact {id}")
-    
+
     try:
         # Query database for artifact
         artifact = await get_artifact_by_id(id_int)
-        
+
         if not artifact:
             logger.warning(f"Artifact not found for download: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
-        
-        artifact_id = artifact["id"]
+
         name = artifact["name"]
-        version = artifact["version"]
         stored_type = artifact["type"]
-        url = artifact["url"]
-        s3_prefix = artifact["s3_prefix"]
         zip_key = artifact["zip_key"]
-        
+
         # Validate required fields
         if not name:
             logger.error(f"Artifact {id} has no name in database")
@@ -1084,7 +1068,7 @@ async def download_artifact(
             raise HTTPException(
                 status_code=500, detail="Artifact data is corrupted (missing type)"
             )
-        
+
         # Validate artifact type matches
         if stored_type.lower() != artifact_type.value.lower():
             logger.warning(
@@ -1092,45 +1076,45 @@ async def download_artifact(
                 f"stored={stored_type} for id={id}"
             )
             raise HTTPException(status_code=404, detail="Artifact does not exist")
-        
+
         # Check if zip_key exists
         if not zip_key:
             raise HTTPException(
                 status_code=404,
-                detail="Artifact download not available. The artifact may still be processing."
+                detail="Artifact download not available. The artifact may still be processing.",
             )
-        
+
         # Check if file exists in storage
         if not object_exists(zip_key):
             raise HTTPException(
                 status_code=404,
-                detail="Artifact file not found in storage. The download may still be in progress."
+                detail="Artifact file not found in storage. The download may still be in progress.",
             )
-        
+
         # Get file from storage
         try:
             file_content = get_from_storage(zip_key)
-            
+
             # Determine filename
             filename = f"{name}.tar" if zip_key.endswith(".tar") else f"{name}.zip"
-            
+
             # Return file as download
             from fastapi.responses import Response
+
             return Response(
                 content=file_content,
                 media_type="application/octet-stream",
                 headers={
                     "Content-Disposition": f'attachment; filename="{filename}"',
-                    "Content-Length": str(len(file_content))
-                }
+                    "Content-Length": str(len(file_content)),
+                },
             )
         except Exception as e:
             logger.error(f"Failed to retrieve file from storage: {e}", exc_info=True)
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to retrieve artifact file: {str(e)}"
+                status_code=500, detail=f"Failed to retrieve artifact file: {str(e)}"
             )
-    
+
     except HTTPException:
         raise
     except Exception as e:

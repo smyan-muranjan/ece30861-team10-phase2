@@ -8,8 +8,8 @@ import sys
 
 from fastapi import APIRouter, Header, HTTPException
 
-from ..database import reset_db
 from .. import db_dynamo
+from ..database import reset_db
 
 DB_TYPE = os.environ.get("DB_TYPE", "sqlite").lower()
 
