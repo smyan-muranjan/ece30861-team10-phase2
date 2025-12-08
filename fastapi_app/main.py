@@ -26,7 +26,7 @@ else:
     except ImportError:
         try:
             # Try relative imports (when running as module)
-            from .api import artifacts, authentication, health, tracks
+            from .api import artifacts, authentication, health, reset, tracks
             from .database import init_db
         except ImportError:
             # Try direct imports (when running from fastapi_app directory)
