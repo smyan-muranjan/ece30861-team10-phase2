@@ -8,6 +8,7 @@ import json
 import os
 import struct
 import zlib
+import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch, mock_open
 
