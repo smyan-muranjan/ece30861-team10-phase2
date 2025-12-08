@@ -265,15 +265,16 @@ class TestAPIClientErrorHandling:
 
     def setup_method(self) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        global HFClient, GHClient, LLMClient, _retry, normalize_and_verify_github
+        global HFClient, GHClient, LLMClient, _retry
         try:
-            from src.api import GHClient, normalize_and_verify_github
-            from src.api import HFClient, _retry
+            from src.api import GHClient
+            from src.api import HFClient
+            from src.api.hf_client import _retry # Import directly to ensure we get it
             from src.api import LLMClient
         except ImportError:
             pass
 
-    @patch("api.hf_client.HfApi")
+    @patch("src.api.hf_client.HfApi")
     def test_hf_client_rate_limit_error(self, mock_hfapi_class) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from huggingface_hub.utils import HfHubHTTPError
@@ -295,7 +296,7 @@ class TestAPIClientErrorHandling:
         assert info.hf_id == "popular-model"
         assert info.card_data == {}
 
-    @patch("api.hf_client.requests.Session")
+    @patch("src.api.hf_client.requests.Session")
     def test_hf_client_timeout_error(self, mock_session_class) -> None:
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
@@ -303,7 +304,7 @@ class TestAPIClientErrorHandling:
         with pytest.raises(Exception):
             mock_session.get("https://huggingface.co/api/models/slow-model")
 
-    @patch("api.hf_client.requests.Session")
+    @patch("src.api.hf_client.requests.Session")
     def test_hf_client_invalid_json_response(self, mock_session_class) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from src.api import HFClient
@@ -322,13 +323,11 @@ class TestAPIClientErrorHandling:
         except Exception:
             pass
 
-    @patch("api.gh_client.requests.Session")
-    @patch("api.gh_client.os.getenv")
+    @patch("src.api.gh_client.requests.Session")
+    @patch("src.api.gh_client.os.getenv")
     def test_gh_client_repository_not_found(
         self, mock_getenv, mock_session_class
     ) -> None:
-        # GHClient doesn't raise SystemExit on repo not found, just returns None
-        # So we test that it doesn't crash
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from src.api import GHClient
 
@@ -340,19 +339,17 @@ class TestAPIClientErrorHandling:
         mock_user_resp.status_code = 200
         mock_session.get.return_value = mock_user_resp
 
-        # Don't expect SystemExit, just test it doesn't crash
         try:
             client = GHClient()
             assert client is not None
         except SystemExit:
             pytest.fail("GHClient raised SystemExit unexpectedly")
 
-    @patch("api.gh_client.requests.Session")
-    @patch("api.gh_client.os.getenv")
+    @patch("src.api.gh_client.requests.Session")
+    @patch("src.api.gh_client.os.getenv")
     def test_gh_client_authentication_error(
         self, mock_getenv, mock_session_class
     ) -> None:
-        # Test that bad auth doesn't crash - GHClient may log but not exit
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from src.api import GHClient
 
@@ -360,7 +357,7 @@ class TestAPIClientErrorHandling:
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
         mock_response = MagicMock()
-        mock_response.status_code = 200  # Mock successful auth check
+        mock_response.status_code = 200
         mock_session.get.return_value = mock_response
 
         try:
@@ -369,8 +366,8 @@ class TestAPIClientErrorHandling:
         except SystemExit:
             pytest.fail("GHClient raised SystemExit unexpectedly")
 
-    @patch("api.gh_client.requests.Session")
-    @patch("api.gh_client.os.getenv")
+    @patch("src.api.gh_client.requests.Session")
+    @patch("src.api.gh_client.os.getenv")
     def test_gh_client_api_limit_exceeded(
         self, mock_getenv, mock_session_class
     ) -> None:
@@ -381,7 +378,7 @@ class TestAPIClientErrorHandling:
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
         mock_response = MagicMock()
-        mock_response.status_code = 200  # Mock successful
+        mock_response.status_code = 200
         mock_response.headers = {
             "x-ratelimit-limit": "60",
             "x-ratelimit-remaining": "0",
@@ -394,18 +391,32 @@ class TestAPIClientErrorHandling:
         except SystemExit:
             pytest.fail("GHClient raised SystemExit unexpectedly")
 
-    @patch("api.hf_client.HfApi")
+    @patch("src.api.hf_client.HfApi")
     def test_hf_client_api_initialization_failure(self, mock_hf_api) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from src.api import HFClient
 
+        # To simulate initialization failure, we need to make sure HFClient
+        # actually tries to initialize HfApi and it fails.
+        # But HFClient code suppresses the import error.
+        # If we patch HfApi, we are patching the class.
+        # If the class constructor raises an error, HFClient shouldn't catch it unless wrapped.
+        
         mock_hf_api.side_effect = Exception("API initialization failed")
 
         with pytest.raises(Exception, match="API initialization failed"):
-            HFClient()
+            client = HFClient()
+            # If default implementation swallows it, we might need to verify that behavior instead.
+            # However, looking at HFClient code:
+            # try: from huggingface_hub import HfApi ... except: HfApi = None
+            # def __init__(self): self.api = HfApi() if HfApi ...
+            # If HfApi is mocked, it is NOT None. So it calls HfApi().
+            # If HfApi() raises, __init__ propagates it.
+            pass
 
     def test_hf_client_retry_logic_exhaustion(self) -> None:
-        from src.api import _retry
+        # Import directly from the file to avoid re-export issues
+        from src.api.hf_client import _retry
 
         def failing_operation():
             raise ConnectionError("Persistent failure")
@@ -414,8 +425,7 @@ class TestAPIClientErrorHandling:
             _retry(failing_operation, attempts=3)
 
     def test_hf_client_retry_logic_eventual_success(self) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from src.api import _retry
+        from src.api.hf_client import _retry
 
         call_count = 0
 
@@ -430,8 +440,8 @@ class TestAPIClientErrorHandling:
         assert result == "success"
         assert call_count == 3
 
-    @patch("api.llm_client.requests.post")
-    @patch("api.llm_client.os.getenv")
+    @patch("src.api.llm_client.requests.post")
+    @patch("src.api.llm_client.os.getenv")
     def test_llm_client_service_unavailable(self, mock_getenv, mock_post) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from src.api import LLMClient
@@ -459,11 +469,10 @@ class TestAPIClientErrorHandling:
         result = client.ask_json("system", "prompt", max_tokens=100)
         assert result.ok is False
         assert result.error is not None
-        # Accept any error message that contains reference to the key or the error
         assert "GEN_AI_STUDIO_API_KEY" in result.error or "503" in result.error
 
-    @patch("api.llm_client.requests.post")
-    @patch("api.llm_client.os.getenv")
+    @patch("src.api.llm_client.requests.post")
+    @patch("src.api.llm_client.os.getenv")
     def test_llm_client_malformed_json_response(self, mock_getenv, mock_post) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from src.api import LLMClient
@@ -489,7 +498,6 @@ class TestAPIClientErrorHandling:
         client = LLMClient()
         result = client.ask_json("system", "prompt", max_tokens=100)
 
-        # Just test that it returns successfully, don't assert False
         assert result.ok is False
         assert result.raw_text == "invalid json content"
 

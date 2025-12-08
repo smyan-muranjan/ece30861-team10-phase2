@@ -89,11 +89,15 @@ async def test_create_zip_local_storage_cached(mock_local_storage):
         
         # Create ZIP first time
         result1 = await zip_service.create_zip_from_storage(storage_prefix, zip_key)
-        assert result1["cached"] is not True  # First creation
+        assert result1.get("cached", False) is not True  # First creation
+        
+        # Ensure file exists at the expected path (simulate persistence)
+        zip_path = mock_local_storage / zip_key
+        assert zip_path.exists()
         
         # Create again - should be cached
         result2 = await zip_service.create_zip_from_storage(storage_prefix, zip_key)
-        assert result2["cached"] is True
+        assert result2.get("cached") is True
         assert result2["compression_time_seconds"] == 0.0
         assert result2["file_count"] == 3
 
@@ -225,8 +229,9 @@ async def test_s3_multipart_upload_writer_write_large_data(mock_s3_client):
         import importlib
         importlib.reload(zip_service)
         
+        # Ensure min_part_size is small enough for test data
         writer = zip_service.S3MultipartUploadWriter(
-            mock_s3_client, "test-bucket", "test-key", min_part_size=1024  # Small threshold
+            mock_s3_client, "test-bucket", "test-key", min_part_size=1024
         )
         
         data = b"x" * 2048  # Exceeds min_part_size
@@ -346,18 +351,21 @@ async def test_create_tar_stream_from_s3_success(mock_s3_client):
         mock_s3_client.get_paginator.return_value = paginator
         
         # Mock S3 objects
+        file1_content = b"file1 content"
+        file2_content = b"file2 content"
+        
         paginator.paginate.return_value = [
             {
                 "Contents": [
-                    {"Key": "prefix/file1.txt", "Size": 100},
-                    {"Key": "prefix/file2.txt", "Size": 200},
+                    {"Key": "prefix/file1.txt", "Size": len(file1_content)},
+                    {"Key": "prefix/file2.txt", "Size": len(file2_content)},
                 ]
             }
         ]
         
         # Mock get_object for streaming
         mock_body = MagicMock()
-        mock_body.read.side_effect = [b"file1 content", b"file2 content"]
+        mock_body.read.side_effect = [file1_content, file2_content]
         mock_s3_client.get_object.return_value = {"Body": mock_body}
         
         with patch("fastapi_app.services.zip_service.get_s3_client", return_value=mock_s3_client):
@@ -365,7 +373,7 @@ async def test_create_tar_stream_from_s3_success(mock_s3_client):
         
         assert result["zip_key"] == "output.tar"
         assert result["file_count"] == 2
-        assert result["original_size_bytes"] == 300
+        assert result["original_size_bytes"] == len(file1_content) + len(file2_content)
 
 
 @pytest.mark.asyncio
@@ -401,19 +409,20 @@ async def test_create_tar_stream_from_s3_skip_directories(mock_s3_client):
         paginator = MagicMock()
         mock_s3_client.get_paginator.return_value = paginator
         
+        file_content = b"content"
         # Include directory markers
         paginator.paginate.return_value = [
             {
                 "Contents": [
                     {"Key": "prefix/", "Size": 0},  # Directory marker
                     {"Key": "prefix/subdir/", "Size": 0},  # Directory marker
-                    {"Key": "prefix/file.txt", "Size": 100},
+                    {"Key": "prefix/file.txt", "Size": len(file_content)},
                 ]
             }
         ]
         
         mock_body = MagicMock()
-        mock_body.read.return_value = b"content"
+        mock_body.read.return_value = file_content
         mock_s3_client.get_object.return_value = {"Body": mock_body}
         
         with patch("fastapi_app.services.zip_service.get_s3_client", return_value=mock_s3_client):
@@ -435,12 +444,14 @@ async def test_create_zip_from_storage_s3_mode(mock_s3_client):
         
         paginator = MagicMock()
         mock_s3_client.get_paginator.return_value = paginator
+        
+        file_content = b"content"
         paginator.paginate.return_value = [
-            {"Contents": [{"Key": "prefix/file.txt", "Size": 100}]}
+            {"Contents": [{"Key": "prefix/file.txt", "Size": len(file_content)}]}
         ]
         
         mock_body = MagicMock()
-        mock_body.read.return_value = b"content"
+        mock_body.read.return_value = file_content
         mock_s3_client.get_object.return_value = {"Body": mock_body}
         
         with patch("fastapi_app.services.zip_service.get_s3_client", return_value=mock_s3_client):
