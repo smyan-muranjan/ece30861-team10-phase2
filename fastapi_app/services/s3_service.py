@@ -8,6 +8,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 logger = logging.getLogger(__name__)
@@ -16,10 +17,20 @@ logger = logging.getLogger(__name__)
 S3_BUCKET = os.environ.get("AWS_BUCKET", "ece461-p2-registry")
 S3_REGION = os.environ.get("AWS_REGION", "us-east-1")
 
+# Global S3 Client with increased connection pool
+_s3_client = None
+
 
 def get_s3_client():
-    """Get boto3 S3 client"""
-    return boto3.client("s3", region_name=S3_REGION)
+    """Get or create global boto3 S3 client with optimized connection pool"""
+    global _s3_client
+    if _s3_client is None:
+        config = Config(
+            max_pool_connections=100,  # Increase pool size for concurrent downloads
+            retries={"max_attempts": 3, "mode": "standard"},
+        )
+        _s3_client = boto3.client("s3", region_name=S3_REGION, config=config)
+    return _s3_client
 
 
 def generate_presigned_download_url(zip_key: str, expiration: int = 3600) -> str:

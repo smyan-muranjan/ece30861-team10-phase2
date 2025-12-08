@@ -32,8 +32,15 @@ def get_db():
             cursor.execute(...)
             conn.commit()
     """
-    conn = sqlite3.connect(get_db_path())
+
+    conn = sqlite3.connect(
+        get_db_path(), timeout=30.0
+    )  # Increase timeout for concurrency
     conn.row_factory = sqlite3.Row  # Return dict-like rows
+
+    # Enable Write-Ahead Logging (WAL) for better concurrency
+    conn.execute("PRAGMA journal_mode=WAL")
+
     try:
         yield conn
     finally:

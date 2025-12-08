@@ -1,6 +1,3 @@
 """
 Middleware package
 """
-
-
-
