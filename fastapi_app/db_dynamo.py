@@ -391,3 +391,23 @@ async def get_rating(artifact_id: int) -> Optional[Dict]:
     except ClientError as e:
         logger.error(f"Failed to get rating from DynamoDB: {e}")
         return None
+
+
+async def reset_db():
+    """Reset DynamoDB table (delete all items)"""
+    table = get_table()
+    try:
+        # Scan and delete is inefficient but sufficient for this scale/usage
+        scan = table.scan()
+        with table.batch_writer() as batch:
+            for each in scan['Items']:
+                batch.delete_item(
+                    Key={
+                        'id': each['id']
+                    }
+                )
+        logger.info("DynamoDB table cleared")
+        return True
+    except ClientError as e:
+        logger.error(f"Failed to reset DynamoDB: {e}")
+        raise
