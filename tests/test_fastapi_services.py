@@ -19,7 +19,7 @@ def test_license_compatibility_fine_tune():
     # GPL allows inference, but service config sets can_fine_tune=False for GPL-3.0
     # So this should be incompatible for fine-tuning context
     ok, msg = license_service.check_compatibility("gpl-3.0", "mit", "fine_tune_and_inference")
-    assert ok is False  # Fixed assertion
+    assert ok is False
 
     # Model: MIT, GitHub: Proprietary -> Incompatible
     ok, msg = license_service.check_compatibility("mit", "proprietary", "fine_tune_and_inference")
@@ -42,19 +42,13 @@ def test_parse_lineage_simple():
     with patch("fastapi_app.services.lineage_service.find_artifact_by_name") as mock_find:
         mock_find.side_effect = lambda name: {"id": 10 if "bert" in name else 11, "name": name, "type": "model"}
         
-        # Fixed function name
         nodes, edges = lineage_service.parse_lineage_from_metadata(config, artifact_id=1, artifact_name="my-model")
         
-        assert len(nodes) == 2 # self, parent (squad is dataset, might not be handled if logic only looks at base_model)
-        # Check implementation of parse_lineage_from_metadata, it usually looks for 'base_model' key
-        # base_model is "bert...", so that's 1 parent.
+        assert len(nodes) == 2 
         assert len(edges) == 1
 
 def test_parse_lineage_nested():
     config = {
-        # Metadata parsing logic depends on implementation. 
-        # If it only looks for top level 'base_model', this config might not yield edges.
-        # Assuming we just test the function call with a simpler valid config
         "base_model": "gpt2"
     }
     
@@ -68,7 +62,8 @@ def test_parse_lineage_nested():
 
 # === Zip Service Tests ===
 
-def test_create_zip_local():
+@pytest.mark.asyncio
+async def test_create_zip_local():
     with patch("os.walk") as mock_walk, \
          patch("zipfile.ZipFile") as mock_zip_cls, \
          patch("os.path.getsize") as mock_getsize, \
@@ -79,7 +74,8 @@ def test_create_zip_local():
         mock_walk.return_value = [("/root", [], ["file1.txt"])]
         mock_getsize.return_value = 100
         
-        result = zip_service.create_zip_from_storage("prefix", "test.zip") 
+        # FIX: Added await
+        result = await zip_service.create_zip_from_storage("prefix", "test.zip") 
         
         assert "zip_key" in result
         assert result["file_count"] == 1

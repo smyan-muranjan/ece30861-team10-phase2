@@ -2,13 +2,11 @@ import pytest
 from unittest.mock import patch, MagicMock
 from fastapi_app.models import ArtifactType
 
-# We patch the SERVICES directly because api.artifacts uses lazy imports (inside functions)
-# for many of these dependencies.
-
 # === 1. Search by Regex (/artifact/byRegEx) ===
+# Note: search_by_regex uses a local import inside the function, 
+# so patching the service definition works here.
 
 def test_search_regex_success(client):
-    # Imported inside the function
     with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex") as mock_search:
         mock_search.return_value = [{"id": 1, "name": "found-model", "type": "model", "version": "1.0"}]
         
@@ -42,15 +40,15 @@ def test_search_regex_invalid_pattern(client):
         assert "Bad regex" in response.json()["detail"]
 
 # === 2. Create Artifact (/artifact/{type}) ===
+# Note: create_artifact uses top-level imports. We must patch the API module's namespace.
 
 def test_create_artifact_success(client):
-    # These are imported at top level or inside, patching services is safest
-    with patch("fastapi_app.services.rating_service.get_artifact_metadata") as mock_meta, \
-         patch("fastapi_app.services.artifact_service.check_artifact_exists") as mock_exists, \
-         patch("fastapi_app.services.artifact_service.create_artifact") as mock_create_db, \
-         patch("fastapi_app.services.rating_service.rate_artifact") as mock_rate, \
-         patch("fastapi_app.services.artifact_service.save_rating") as mock_save, \
-         patch("fastapi_app.services.download_service.download_artifact_to_s3") as mock_dl, \
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists") as mock_exists, \
+         patch("fastapi_app.api.artifacts.create_artifact_db") as mock_create_db, \
+         patch("fastapi_app.api.artifacts.rate_artifact") as mock_rate, \
+         patch("fastapi_app.api.artifacts.save_rating") as mock_save, \
+         patch("fastapi_app.api.artifacts.download_artifact_to_s3") as mock_dl, \
          patch("fastapi_app.services.zip_service.create_zip_from_storage") as mock_zip, \
          patch("fastapi_app.database.get_db") as mock_db, \
          patch("fastapi_app.services.storage_adapter.generate_download_url") as mock_url, \
@@ -77,7 +75,7 @@ def test_create_artifact_success(client):
         assert response.json()["metadata"]["name"] == "my-model"
 
 def test_create_artifact_type_mismatch(client):
-    with patch("fastapi_app.services.rating_service.get_artifact_metadata") as mock_meta:
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta:
         mock_meta.return_value = ("dataset", "my-data", "1.0", None)
         
         response = client.post("/artifact/model", json={"url": "http://u"})
@@ -86,8 +84,8 @@ def test_create_artifact_type_mismatch(client):
         assert "mismatch" in response.json()["detail"]
 
 def test_create_artifact_already_exists(client):
-    with patch("fastapi_app.services.rating_service.get_artifact_metadata") as mock_meta, \
-         patch("fastapi_app.services.artifact_service.check_artifact_exists") as mock_exists:
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists") as mock_exists:
         
         mock_meta.return_value = ("model", "my-model", "1.0", None)
         mock_exists.return_value = 101 # Exists
@@ -98,10 +96,10 @@ def test_create_artifact_already_exists(client):
         assert "already exists" in response.json()["detail"]
 
 def test_create_artifact_rating_fail_threshold(client):
-    with patch("fastapi_app.services.rating_service.get_artifact_metadata") as mock_meta, \
-         patch("fastapi_app.services.artifact_service.check_artifact_exists") as mock_exists, \
-         patch("fastapi_app.services.artifact_service.create_artifact") as mock_create_db, \
-         patch("fastapi_app.services.rating_service.rate_artifact") as mock_rate, \
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists") as mock_exists, \
+         patch("fastapi_app.api.artifacts.create_artifact_db") as mock_create_db, \
+         patch("fastapi_app.api.artifacts.rate_artifact") as mock_rate, \
          patch("fastapi_app.services.artifact_service.delete_artifact") as mock_del:
         
         mock_meta.return_value = ("model", "bad-model", "1.0", None)
@@ -117,10 +115,10 @@ def test_create_artifact_rating_fail_threshold(client):
         mock_del.assert_called_with(1)
 
 def test_create_artifact_rating_exception(client):
-    with patch("fastapi_app.services.rating_service.get_artifact_metadata") as mock_meta, \
-         patch("fastapi_app.services.artifact_service.check_artifact_exists") as mock_exists, \
-         patch("fastapi_app.services.artifact_service.create_artifact") as mock_create_db, \
-         patch("fastapi_app.services.rating_service.rate_artifact") as mock_rate, \
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists") as mock_exists, \
+         patch("fastapi_app.api.artifacts.create_artifact_db") as mock_create_db, \
+         patch("fastapi_app.api.artifacts.rate_artifact") as mock_rate, \
          patch("fastapi_app.services.artifact_service.delete_artifact") as mock_del:
         
         mock_meta.return_value = ("model", "bad-model", "1.0", None)
@@ -135,11 +133,11 @@ def test_create_artifact_rating_exception(client):
         mock_del.assert_called_with(1)
 
 def test_create_artifact_dataset_skip_rating(client):
-    with patch("fastapi_app.services.rating_service.get_artifact_metadata") as mock_meta, \
-         patch("fastapi_app.services.artifact_service.check_artifact_exists") as mock_exists, \
-         patch("fastapi_app.services.artifact_service.create_artifact") as mock_create_db, \
-         patch("fastapi_app.services.rating_service.rate_artifact") as mock_rate, \
-         patch("fastapi_app.services.download_service.download_artifact_to_s3") as mock_dl, \
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists") as mock_exists, \
+         patch("fastapi_app.api.artifacts.create_artifact_db") as mock_create_db, \
+         patch("fastapi_app.api.artifacts.rate_artifact") as mock_rate, \
+         patch("fastapi_app.api.artifacts.download_artifact_to_s3") as mock_dl, \
          patch("fastapi_app.services.zip_service.create_zip_from_storage") as mock_zip, \
          patch("fastapi_app.services.storage_adapter.generate_download_url") as mock_url, \
          patch("fastapi_app.services.storage_adapter.list_objects", return_value=[]), \
@@ -207,6 +205,7 @@ def test_get_artifact_type_mismatch(client):
 # === 4. Update Artifact (/artifacts/{type}/{id}) ===
 
 def test_update_artifact_success(client):
+    # Update uses local imports inside the function or services directly
     with patch("fastapi_app.database.get_db") as mock_db, \
          patch("fastapi_app.services.storage_adapter.delete_objects") as mock_del_obj, \
          patch("fastapi_app.services.storage_adapter.delete_from_storage") as mock_del_file, \
@@ -283,7 +282,6 @@ def test_list_artifacts_too_many(client):
 # === 6. Rate Model (/artifact/model/{id}/rate) ===
 
 def test_rate_model_success(client):
-    # rate_model imports these internally
     with patch("fastapi_app.services.artifact_service.get_artifact_by_id") as mock_get, \
          patch("fastapi_app.services.artifact_service.get_rating") as mock_rate:
         
@@ -323,7 +321,6 @@ def test_rate_model_bad_type(client):
 # === 7. Lineage (/artifact/model/{id}/lineage) ===
 
 def test_lineage_success(client):
-    # get_lineage imports these internally
     with patch("fastapi_app.services.artifact_service.get_artifact_by_id") as mock_get, \
          patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get_lineage:
         
@@ -336,7 +333,6 @@ def test_lineage_success(client):
 # === 8. License Check (/artifact/model/{id}/license-check) ===
 
 def test_license_check_success(client):
-    # check_license imports these internally
     with patch("fastapi_app.services.artifact_service.get_artifact_by_id") as mock_get, \
          patch("fastapi_app.services.license_service.get_model_license_from_db") as mock_get_lic, \
          patch("fastapi_app.services.license_service.detect_license_from_github") as mock_detect, \
@@ -365,8 +361,6 @@ def test_license_check_unknown_model_license(client):
 # === 9. Not Implemented / Audit / Cost / Reset ===
 
 def test_not_implemented_endpoints(client):
-    # These endpoints are either partially implemented or returning 501
-    # Adjust expectations based on current implementation status
     assert client.delete("/artifacts/model/1").status_code in [200, 404, 501]
     assert client.get("/artifact/model/1/cost").status_code in [200, 404, 501]
     assert client.get("/artifact/byName/foo").status_code in [200, 404, 501]

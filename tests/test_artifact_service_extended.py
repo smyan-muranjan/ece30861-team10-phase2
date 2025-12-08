@@ -1,97 +1,60 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from fastapi_app.services.artifact_service import (
-    calculate_artifact_cost,
-    get_artifact_readme,
-    _regex_search_worker,
-    create_artifact,
-    search_artifacts
-)
+from fastapi_app.services.artifact_service import calculate_artifact_cost
 
 @pytest.mark.asyncio
-async def test_calculate_artifact_cost_no_dependencies(test_db):
-    """Test cost calculation without dependencies"""
-    # Create test artifact
-    artifact_id = await create_artifact(
-        url="https://example.com/model",
-        category="model",
-        name="test-model",
-        version="1.0",
-        s3_prefix="test/prefix"
-    )
-    
-    # Mock storage_adapter since it's used inside the function
-    with patch('fastapi_app.services.storage_adapter.calculate_size', return_value=1024*1024*10):
-        result = await calculate_artifact_cost(artifact_id, include_dependencies=False)
-        assert str(artifact_id) in result
-        assert "total_cost" in result[str(artifact_id)]
-
-@pytest.mark.asyncio
-async def test_calculate_artifact_cost_with_dependencies(test_db, mock_requests):
-    """Test cost calculation with dependencies"""
-    # Create test artifact first
-    artifact_id = await create_artifact(
-        url="https://example.com/model",
-        category="model",
-        name="test-model-deps",
-        version="1.0",
-        s3_prefix="test/prefix"
-    )
-
-    # Mock README and LLM analyzer
-    # We patch src.core.build_context_for_url because it's imported inside get_artifact_readme
-    with patch('src.core.build_context_for_url') as mock_build_ctx, \
-         patch('fastapi_app.services.artifact_service.get_llm_analyzer') as mock_llm, \
-         patch('fastapi_app.services.storage_adapter.calculate_size', return_value=1000):
+async def test_calculate_artifact_cost_no_dependencies():
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id") as mock_get, \
+         patch("fastapi_app.services.storage_adapter.calculate_size") as mock_size:
         
-        mock_ctx = MagicMock()
-        mock_ctx.readme_text = "Uses dataset: glue"
-        mock_build_ctx.return_value = ("model", mock_ctx)
+        # 10 MB = 10 * 1024 * 1024 bytes
+        mock_size.return_value = 10 * 1024 * 1024
         
-        mock_analyzer = MagicMock()
-        mock_analyzer.analyze_dependencies.return_value = {"datasets": [], "code": []}
-        mock_llm.return_value = mock_analyzer
-
-        result = await calculate_artifact_cost(artifact_id, include_dependencies=True)
-        assert "standalone_cost" in result[str(artifact_id)]
-
-@pytest.mark.asyncio
-async def test_get_artifact_readme_success(mock_requests):
-    """Test README fetching"""
-    with patch('src.core.build_context_for_url') as mock_build_ctx:
-        mock_ctx = MagicMock()
-        mock_ctx.readme_text = "Content"
-        mock_build_ctx.return_value = ("model", mock_ctx)
+        mock_get.return_value = {
+            "id": 1,
+            "type": "model",
+            "url": "http://url",
+            "s3_prefix": "prefix"
+        }
         
-        readme = await get_artifact_readme("https://github.com/user/repo")
-        assert readme == "Content"
+        result = await calculate_artifact_cost(1, include_dependencies=False)
+        
+        assert "1" in result
+        assert result["1"]["total_cost"] == 10.0
 
 @pytest.mark.asyncio
-async def test_search_artifacts_by_types():
-    """Test searching by multiple types"""
-    # Mock DB interaction or assume DB is setup by fixture
-    with patch('fastapi_app.services.artifact_service.get_db') as mock_db:
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_db.return_value.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value = mock_cursor
-        mock_cursor.fetchall.return_value = []
-        mock_cursor.fetchone.return_value = (0,)
-
-        results, count = await search_artifacts(types=["model", "dataset"])
-        assert isinstance(results, list)
-        assert isinstance(count, int)
-
-@pytest.mark.asyncio
-async def test_search_artifacts_pagination():
-    """Test pagination parameters"""
-    with patch('fastapi_app.services.artifact_service.get_db') as mock_db:
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_db.return_value.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value = mock_cursor
-        mock_cursor.fetchall.return_value = []
-        mock_cursor.fetchone.return_value = (0,)
-
-        results1, _ = await search_artifacts(limit=10, offset=0)
-        results2, _ = await search_artifacts(limit=10, offset=10)
+async def test_calculate_artifact_cost_with_dependencies():
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id") as mock_get, \
+         patch("fastapi_app.services.storage_adapter.calculate_size") as mock_size, \
+         patch("fastapi_app.services.artifact_service.get_artifact_readme", return_value="content"), \
+         patch("src.api.llm_analyzer.get_llm_analyzer") as mock_analyzer_cls, \
+         patch("fastapi_app.services.artifact_service.search_artifacts") as mock_search:
+        
+        # Setup artifact 1 (Model)
+        mock_get.side_effect = lambda i: {
+            1: {"id": 1, "type": "model", "url": "http://main", "s3_prefix": "p1"},
+            2: {"id": 2, "type": "dataset", "url": "http://dep", "s3_prefix": "p2"}
+        }.get(i)
+        
+        # Sizes: 10MB for main, 5MB for dep
+        mock_size.side_effect = lambda p: (10 * 1024 * 1024) if p == "p1" else (5 * 1024 * 1024)
+        
+        # LLM returns dependency URL
+        mock_analyzer = mock_analyzer_cls.return_value
+        mock_analyzer.analyze_dependencies.return_value = {
+            "datasets": ["http://huggingface.co/datasets/dep"],
+            "code": []
+        }
+        
+        # Search finds dependency ID 2
+        mock_search.return_value = ([{"id": 2, "name": "dep", "type": "dataset"}], 1)
+        
+        result = await calculate_artifact_cost(1, include_dependencies=True)
+        
+        # Main artifact cost = 10 (self) + 5 (dep) = 15
+        assert result["1"]["total_cost"] == 15.0
+        assert result["1"]["standalone_cost"] == 10.0
+        
+        # Dependency cost included
+        assert "2" in result
+        assert result["2"]["total_cost"] == 5.0

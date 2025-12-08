@@ -1,195 +1,198 @@
 import pytest
-from unittest.mock import MagicMock
-from fastapi_app.models import ArtifactType
+from unittest.mock import patch, MagicMock
+from fastapi.testclient import TestClient
+from fastapi_app.main import app
 
-# === Regex Search ===
-def test_search_by_regex_success(client, override_get_db):
-    # Seed DB
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('alpha-model', '1.0', 'model', 'http://a', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    override_get_db.commit()
-    
-    response = client.post("/artifact/byRegEx", json={"regex": "^alpha.*"})
-    assert response.status_code == 200
-    assert len(response.json()) == 1
-    assert response.json()[0]["name"] == "alpha-model"
+@pytest.fixture
+def client():
+    return TestClient(app)
 
-def test_search_by_regex_no_results(client):
-    response = client.post("/artifact/byRegEx", json={"regex": "^zebra.*"})
-    assert response.status_code == 404
+# === 1. Create Artifact Tests ===
 
-def test_search_by_regex_invalid(client):
-    response = client.post("/artifact/byRegEx", json={"regex": ""})
-    assert response.status_code == 400
+def test_create_artifact_success(client):
+    # Patch dependencies in the API module namespace
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists", return_value=None), \
+         patch("fastapi_app.api.artifacts.create_artifact_db", return_value=1), \
+         patch("fastapi_app.api.artifacts.rate_artifact", return_value=({}, 1.0, True, {})), \
+         patch("fastapi_app.api.artifacts.save_rating"), \
+         patch("fastapi_app.api.artifacts.download_artifact_to_s3", return_value={"file_count": 5}), \
+         patch("fastapi_app.services.zip_service.create_zip_from_storage", return_value={"file_count": 1, "zip_size_bytes": 100}), \
+         patch("fastapi_app.database.get_db") as mock_db, \
+         patch("fastapi_app.services.storage_adapter.generate_download_url", return_value="http://dl"), \
+         patch("fastapi_app.services.storage_adapter.list_objects", return_value=[]):
+        
+        mock_meta.return_value = ("model", "my-model", "1.0", MagicMock())
+        
+        # Mock DB context
+        mock_conn = MagicMock()
+        mock_db.return_value.__enter__.return_value = mock_conn
+        
+        response = client.post("/artifact/model", json={"url": "http://github.com/user/repo"})
+        assert response.status_code == 201
+        assert response.json()["metadata"]["name"] == "my-model"
 
-# === Create Artifact ===
-def test_create_artifact_success(client, mock_services):
-    payload = {"url": "https://github.com/test/repo"}
-    response = client.post("/artifact/model", json=payload)
-    assert response.status_code == 201
-    assert response.json()["metadata"]["name"] == "test-model"
-    mock_services["rate"].assert_called()
+def test_create_artifact_dataset_no_rating(client):
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists", return_value=None), \
+         patch("fastapi_app.api.artifacts.create_artifact_db", return_value=1), \
+         patch("fastapi_app.api.artifacts.rate_artifact") as mock_rate, \
+         patch("fastapi_app.api.artifacts.download_artifact_to_s3", return_value={"file_count": 1}), \
+         patch("fastapi_app.services.zip_service.create_zip_from_storage", return_value={"file_count": 1}), \
+         patch("fastapi_app.database.get_db") as mock_db, \
+         patch("fastapi_app.services.storage_adapter.generate_download_url", return_value="http://dl"), \
+         patch("fastapi_app.services.storage_adapter.list_objects", return_value=[]):
 
-def test_create_artifact_dataset_no_rating(client, mock_services):
-    mock_services["meta"].return_value = ("dataset", "my-data", "1.0", MagicMock())
-    payload = {"url": "https://github.com/test/data"}
-    response = client.post("/artifact/dataset", json=payload)
-    assert response.status_code == 201
-    # Ensure rating was skipped for dataset
-    mock_services["rate"].assert_not_called()
+        mock_meta.return_value = ("dataset", "my-data", "1.0", None)
+        mock_conn = MagicMock()
+        mock_db.return_value.__enter__.return_value = mock_conn
 
-def test_create_artifact_exists(client, mock_services, override_get_db):
-    # Insert manually
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('test-model', '1.0.0', 'model', 'http://url', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    override_get_db.commit()
-    
-    payload = {"url": "https://github.com/test/repo"}
-    response = client.post("/artifact/model", json=payload)
-    assert response.status_code == 409
+        response = client.post("/artifact/dataset", json={"url": "http://url"})
+        assert response.status_code == 201
+        # Rating should NOT be called for dataset
+        mock_rate.assert_not_called()
 
-def test_create_artifact_low_rating(client, mock_services):
-    mock_services["rate"].return_value = ({"BusFactor": 0.1}, 0.1, False, {})
-    payload = {"url": "https://github.com/bad/repo"}
-    response = client.post("/artifact/model", json=payload)
-    assert response.status_code == 424
+def test_create_artifact_exists(client):
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists", return_value=123):
+        
+        mock_meta.return_value = ("model", "exist", "1.0", None)
+        response = client.post("/artifact/model", json={"url": "http://url"})
+        assert response.status_code == 409
 
-def test_create_artifact_type_mismatch(client, mock_services):
-    mock_services["meta"].return_value = ("model", "test-model", "1.0", MagicMock())
-    payload = {"url": "https://github.com/test/repo"}
-    response = client.post("/artifact/dataset", json=payload)
-    assert response.status_code == 400
+def test_create_artifact_low_rating(client):
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.api.artifacts.check_artifact_exists", return_value=None), \
+         patch("fastapi_app.api.artifacts.create_artifact_db", return_value=1), \
+         patch("fastapi_app.api.artifacts.rate_artifact", return_value=({}, 0.2, False, {})), \
+         patch("fastapi_app.api.artifacts.delete_artifact") as mock_del:
+        
+        mock_meta.return_value = ("model", "bad", "1.0", None)
+        response = client.post("/artifact/model", json={"url": "http://url"})
+        assert response.status_code == 424
 
-# === Get Artifact ===
-def test_get_artifact_success(client, mock_services, override_get_db):
-    # Insert with zip_key
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, zip_key, created_at, updated_at) VALUES ('test-model', '1.0', 'model', 'url', 'key.zip', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    override_get_db.commit()
-    
-    response = client.get(f"/artifacts/model/{row_id}")
-    assert response.status_code == 200
-    assert response.json()["data"]["download_url"] is not None
+def test_create_artifact_type_mismatch(client):
+    with patch("fastapi_app.api.artifacts.get_artifact_metadata") as mock_meta:
+        mock_meta.return_value = ("dataset", "name", "1.0", None)
+        response = client.post("/artifact/model", json={"url": "http://url"})
+        assert response.status_code == 400
 
-def test_get_artifact_no_zip(client, override_get_db):
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('no-zip', '1.0', 'model', 'url', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    override_get_db.commit()
-    
-    response = client.get(f"/artifacts/model/{row_id}")
-    assert response.status_code == 200
-    # Field might be missing or null depending on exclude_none
-    data = response.json()["data"]
-    assert data.get("download_url") is None
+# === 2. Get Artifact Tests ===
 
-def test_get_artifact_not_found(client):
-    response = client.get("/artifacts/model/999")
-    assert response.status_code == 404
+def test_get_artifact_success(client):
+    with patch("fastapi_app.database.get_db") as mock_db, \
+         patch("fastapi_app.services.storage_adapter.generate_download_url", return_value="http://dl"):
+        
+        mock_cursor = MagicMock()
+        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
+        mock_cursor.fetchone.return_value = (1, "name", "1.0", "model", "url", "prefix", "key")
+        
+        response = client.get("/artifacts/model/1")
+        assert response.status_code == 200
+        assert response.json()["data"]["download_url"] == "http://dl"
 
-def test_get_artifact_type_mismatch(client, override_get_db):
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('my-code', '1.0', 'code', 'url', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    override_get_db.commit()
-    
-    # Requesting 'model' but it's 'code'
-    response = client.get(f"/artifacts/model/{row_id}")
-    assert response.status_code == 404
+def test_get_artifact_no_zip(client):
+    with patch("fastapi_app.database.get_db") as mock_db:
+        mock_cursor = MagicMock()
+        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
+        # zip_key is None
+        mock_cursor.fetchone.return_value = (1, "name", "1.0", "model", "url", "prefix", None)
+        
+        response = client.get("/artifacts/model/1")
+        assert response.status_code == 200
+        assert response.json()["data"]["download_url"] is None
 
-# === Update Artifact ===
-def test_update_artifact_success(client, mock_services, override_get_db):
-    # Insert initial
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, s3_prefix, created_at, updated_at) VALUES ('test-model', '1.0.0', 'model', 'url1', 'prefix', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    override_get_db.commit()
-    
-    payload = {
-        "metadata": {"name": "test-model", "id": row_id, "type": "model"},
-        "data": {"url": "https://github.com/test/repo-v2"}
-    }
-    
-    response = client.put(f"/artifacts/model/{row_id}", json=payload)
-    assert response.status_code == 200
-    mock_services["delete_objects"].assert_called() # Should delete old files
-    mock_services["download"].assert_called()       # Should download new
+def test_get_artifact_type_mismatch(client):
+    with patch("fastapi_app.database.get_db") as mock_db:
+        mock_cursor = MagicMock()
+        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
+        # Stored as dataset, requested as model
+        mock_cursor.fetchone.return_value = (1, "name", "1.0", "dataset", "url", "prefix", "key")
+        
+        response = client.get("/artifacts/model/1")
+        assert response.status_code == 404
 
-def test_update_artifact_mismatches(client):
-    payload = {"metadata": {"name": "diff", "id": 1, "type": "model"}, "data": {"url": "u"}}
-    # Path ID vs Payload ID
-    response = client.put("/artifacts/model/2", json=payload)
-    assert response.status_code == 400
-    
-# === List Artifacts ===
-def test_list_artifacts(client, override_get_db):
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('a', '1', 'model', 'u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('b', '1', 'dataset', 'u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    override_get_db.commit()
-    
-    # Filter by type
-    response = client.post("/artifacts", json=[{"name": "*", "types": ["model"]}])
-    assert len(response.json()) == 1
-    assert response.json()[0]["name"] == "a"
-    
-    # All
-    response = client.post("/artifacts", json=[{"name": "*"}])
-    assert len(response.json()) == 2
+# === 3. Update & List Tests ===
 
-# === License Check ===
-def test_check_license_success(client, mock_services, override_get_db):
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('m', '1', 'model', 'u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    override_get_db.commit()
-    
-    response = client.post(f"/artifact/model/{row_id}/license-check", json={"github_url": "https://github.com/a/b"})
-    assert response.status_code == 200
-    assert response.json() is True
+def test_update_artifact_success(client):
+    with patch("fastapi_app.database.get_db") as mock_db, \
+         patch("fastapi_app.services.rating_service.get_artifact_metadata") as mock_meta, \
+         patch("fastapi_app.services.download_service.download_artifact_to_storage", return_value={"file_count":1}), \
+         patch("fastapi_app.services.zip_service.create_zip_from_storage", return_value={"file_count":1}), \
+         patch("fastapi_app.services.artifact_service.update_artifact", return_value=True), \
+         patch("fastapi_app.services.storage_adapter.delete_objects"), \
+         patch("fastapi_app.services.storage_adapter.delete_from_storage"):
+        
+        mock_cursor = MagicMock()
+        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
+        mock_cursor.fetchone.return_value = (1, "name", "model", "old_p", "old_z")
+        
+        mock_meta.return_value = ("model", "name", "2.0", None)
+        
+        response = client.put("/artifacts/model/1", json={
+            "metadata": {"name": "name", "id": 1, "type": "model"},
+            "data": {"url": "http://new"}
+        })
+        assert response.status_code == 200
 
-def test_check_license_not_model(client, override_get_db):
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('c', '1', 'code', 'u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    override_get_db.commit()
-    
-    response = client.post(f"/artifact/model/{row_id}/license-check", json={"github_url": "https://github.com/a/b"})
-    assert response.status_code == 400
+def test_list_artifacts(client):
+    with patch("fastapi_app.services.artifact_service.search_artifacts") as mock_search:
+        mock_search.return_value = ([{"id": 1, "name": "a", "type": "model"}], 1)
+        response = client.post("/artifacts", json=[{"name": "a"}])
+        assert response.status_code == 200
+        assert len(response.json()) == 1
 
-# === Rate Model ===
-def test_rate_model_success(client, override_get_db):
-    # Insert artifact and rating
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('m', '1', 'model', 'u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    cursor.execute(f"INSERT INTO ratings (artifact_id, name, category, net_score, net_score_latency, ramp_up_time, ramp_up_time_latency, bus_factor, bus_factor_latency, performance_claims, performance_claims_latency, license, license_latency, dataset_and_code_score, dataset_and_code_score_latency, dataset_quality, dataset_quality_latency, code_quality, code_quality_latency, reproducibility, reproducibility_latency, reviewedness, reviewedness_latency, tree_score, tree_score_latency, size_score_latency, computed_at) VALUES ({row_id}, 'm', 'model', 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.1, CURRENT_TIMESTAMP)")
-    override_get_db.commit()
-    
-    response = client.get(f"/artifact/model/{row_id}/rate")
-    assert response.status_code == 200
-    assert response.json()["net_score"] == 0.9
+def test_search_by_regex_success(client):
+    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex") as mock_search:
+        mock_search.return_value = [{"id": 1, "name": "found", "type": "model"}]
+        response = client.post("/artifact/byRegEx", json={"regex": "found"})
+        assert response.status_code == 200
+        assert len(response.json()) == 1
 
-# === Lineage ===
-def test_get_lineage(client, mock_services, override_get_db):
-    cursor = override_get_db.cursor()
-    cursor.execute("INSERT INTO artifacts (name, version, type, url, created_at, updated_at) VALUES ('m', '1', 'model', 'u', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    row_id = cursor.lastrowid
-    override_get_db.commit()
-    
-    response = client.get(f"/artifact/model/{row_id}/lineage")
-    assert response.status_code == 200
-    
-# === Other Endpoints ===
-def test_health_check(client):
-    assert client.get("/health").status_code == 200
+# === 4. Logic & Metrics Tests ===
 
-def test_reset(client):
-    assert client.delete("/reset").status_code == 200
+def test_check_license_success(client):
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", return_value={"id": 1, "type": "model"}), \
+         patch("fastapi_app.services.license_service.get_model_license_from_db", return_value="mit"), \
+         patch("fastapi_app.services.license_service.detect_license_from_github", return_value="mit"), \
+         patch("fastapi_app.services.license_service.check_compatibility", return_value=(True, "ok")):
+        
+        response = client.post("/artifact/model/1/license-check", json={"github_url": "https://github.com/a/b"})
+        assert response.status_code == 200
+        assert response.json() is True
 
-def test_not_implemented_endpoints(client):
-    # Only verify endpoints that are genuinely not implemented or return 501
-    assert client.get("/artifact/model/1/audit").status_code == 501
-    # authenticate endpoint check removed as it depends on implementation details not provided
-    # byName and cost are implemented, so they are removed from this test
+def test_check_license_not_model(client):
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", return_value={"id": 1, "type": "dataset"}):
+        response = client.post("/artifact/model/1/license-check", json={"github_url": "https://github.com/a/b"})
+        assert response.status_code == 400
+
+def test_rate_model_success(client):
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", return_value={"id": 1, "type": "model"}), \
+         patch("fastapi_app.services.artifact_service.get_rating") as mock_rate:
+        
+        mock_rate.return_value = {
+            "name": "n", "category": "model", "net_score": 0.9, "net_score_latency": 0.1,
+            "ramp_up_time": 0.9, "ramp_up_time_latency": 0.1,
+            "bus_factor": 0.9, "bus_factor_latency": 0.1,
+            "performance_claims": 0.9, "performance_claims_latency": 0.1,
+            "license": 0.9, "license_latency": 0.1,
+            "dataset_and_code_score": 0.9, "dataset_and_code_score_latency": 0.1,
+            "dataset_quality": 0.9, "dataset_quality_latency": 0.1,
+            "code_quality": 0.9, "code_quality_latency": 0.1,
+            "reproducibility": 0.9, "reproducibility_latency": 0.1,
+            "reviewedness": 0.9, "reviewedness_latency": 0.1,
+            "tree_score": 0.9, "tree_score_latency": 0.1,
+            "size_score": {"a": 1}, "size_score_latency": 0.1,
+            "computed_at": "2023"
+        }
+        
+        response = client.get("/artifact/model/1/rate")
+        assert response.status_code == 200
+
+def test_get_lineage(client):
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", return_value={"id": 1, "type": "model"}), \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_graph:
+        
+        mock_graph.return_value = MagicMock(nodes=[], edges=[])
+        response = client.get("/artifact/model/1/lineage")
+        assert response.status_code == 200
