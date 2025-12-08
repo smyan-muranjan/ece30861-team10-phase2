@@ -29,7 +29,6 @@ async def test_artifact_service_crud():
 
         mock_cursor.fetchall.return_value = [(1, "name", "1.0", "model")]
         mock_cursor.fetchone.return_value = [1] 
-        # Fixed: corrected function reference
         results, count = await artifact_service.search_artifacts(name="name")
         assert count == 1
         assert results[0]["name"] == "name"
@@ -85,10 +84,9 @@ async def test_local_download_github(tmp_path):
         mock_resp.raw.decode_content = True
         mock_get.return_value.__enter__.return_value = mock_resp
         
-        res = await local_download_service.download_artifact_to_local("https://github.com/user/repo", "prefix")
+        # Fixed: Removed 'await' since download_artifact_to_local is synchronous
+        res = local_download_service.download_artifact_to_local("https://github.com/user/repo", "prefix")
         
-        # Verify result content (GitHub download service doesn't return 'is_github' key in the implementation I saw, 
-        # so checking file_count is safer)
         assert res["file_count"] == 1
 
 # === Lineage Service ===
