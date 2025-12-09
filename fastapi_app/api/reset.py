@@ -8,7 +8,10 @@ import sys
 
 from fastapi import APIRouter, Header, HTTPException
 
+from .. import db_dynamo
 from ..database import reset_db
+
+DB_TYPE = os.environ.get("DB_TYPE", "sqlite").lower()
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -38,7 +41,10 @@ async def reset_registry(
         # )
 
     try:
-        reset_db()
+        if DB_TYPE == "dynamodb":
+            await db_dynamo.reset_db()
+        else:
+            reset_db()
         logger.info("Registry reset complete (DB cleared, storage preserved)")
         return {"message": "Registry reset to default state"}
 

@@ -22,11 +22,6 @@ from ..models import (
     ModelRating,
     SimpleLicenseCheckRequest,
 )
-from ..services.artifact_service import check_artifact_exists
-from ..services.artifact_service import create_artifact as create_artifact_db
-from ..services.artifact_service import save_rating
-from ..services.download_service import download_artifact_to_s3
-from ..services.rating_service import get_artifact_metadata, rate_artifact
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -103,7 +98,12 @@ async def search_by_regex(
 
         # Convert to ArtifactMetadata response model
         artifacts = [
-            ArtifactMetadata(name=r["name"], id=r["id"], type=ArtifactType(r["type"]))
+            ArtifactMetadata(
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
+                version=r.get("version"),
+            )
             for r in results
         ]
 
@@ -136,213 +136,17 @@ async def create_artifact(
     Register a new artifact (BASELINE) - Synchronous version
 
     Process:
-    1. Extract metadata from URL
-    2. Check if artifact already exists (409)
-    3. For MODEL/CODE: Rate first, reject if < 0.5 (424)
-    4. For DATASET: Skip rating
-    5. Download artifact to storage
-    6. Create ZIP file
-    7. Save to database
-    8. Return 201 with artifact info and download URL
-
-    Returns:
-        201: Success with artifact metadata and download URL
-        400: Invalid URL or missing fields
-        409: Artifact already exists
-        424: Rating below threshold (MODEL/CODE only)
+    Delegates to ingestion_service.ingest_artifact
     """
-    from fastapi_app.database import get_db
-    from fastapi_app.services import storage_adapter
-    from fastapi_app.services.zip_service import create_zip_from_storage
+    from fastapi_app.services.ingestion_service import ingest_artifact
 
-    try:
-        # Step 1: Extract metadata from URL
-        logger.info(f"Creating artifact type={artifact_type.value}, url={data.url}")
+    # Validate authentication (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning("Missing X-Authorization header for artifact creation")
 
-        category, extracted_name, version, ctx = await get_artifact_metadata(
-            data.url, expected_category=artifact_type.value
-        )
-
-        # Default name to extracted name
-        name = extracted_name
-
-        # Override name if provided in request body
-        if data.name:
-            logger.info(f"Overriding artifact name with provided name: {data.name}")
-            name = data.name
-
-        # Validate artifact type matches detected category
-        if artifact_type.value.upper() != category.upper():
-            raise HTTPException(
-                status_code=400,
-                detail=f"Artifact type mismatch: path={artifact_type.value}, detected={category}",
-            )
-
-        # Step 2: Check if artifact already exists
-        # Check using the name we will save to DB (the overridden one if provided)
-        # OR should we check using the extracted name?
-        # If we check using extracted name, we might block creating a new
-        # artifact with same content but different name.
-        # But if we check using overridden name, we allow duplicates in DB
-        # pointing to same S3 content.
-        # The user wants to reuse S3 content. So duplicates in DB are probably
-        # expected if they are renaming.
-        # However, `check_artifact_exists` checks by (name, version, category).
-        existing_id = await check_artifact_exists(name, version, category)
-        if existing_id:
-            raise HTTPException(
-                status_code=409, detail=f"Artifact already exists with ID {existing_id}"
-            )
-
-        # Generate storage paths using EXTRACTED name to preserve S3 structure
-        s3_prefix = f"{category.lower()}/{extracted_name}/{version}"
-
-        # Step 3: Create temporary DB entry for rating
-        artifact_id = await create_artifact_db(
-            url=data.url,
-            category=category,
-            name=name,
-            version=version,
-            s3_prefix=None,  # Will be set after upload
-        )
-
-        # New design: Mirror S3 structure in downloads/ and use generic name
-        # e.g. downloads/model/bert-base-uncased/v1/archive.tar
-        zip_key = f"downloads/{s3_prefix}/archive.tar"
-
-        # Step 4: Only rate MODELS before uploading (skip rating for DATASET and CODE)
-        if category.upper() == "MODEL":
-            logger.info("MODEL artifact - rating before upload")
-
-            try:
-                # Pass the context to avoid rebuilding it
-                scores, net_score, passes_threshold, latencies = await rate_artifact(
-                    url=data.url,
-                    resource_id=artifact_id,
-                    category=category,
-                    ctx=ctx,  # Reuse context from metadata extraction
-                )
-            except Exception as e:
-                # Rating failed - delete artifact and return error
-                from ..services.artifact_service import delete_artifact
-
-                await delete_artifact(artifact_id)
-                raise HTTPException(
-                    status_code=400, detail=f"Failed to rate artifact: {str(e)}"
-                )
-
-            # Check if rating passes threshold
-            if not passes_threshold:
-                # Delete artifact and return 424
-                from ..services.artifact_service import delete_artifact
-
-                await delete_artifact(artifact_id)
-
-                raise HTTPException(
-                    status_code=424,
-                    detail=f"Artifact rating below threshold (net_score={net_score:.3f}). "
-                    f"All metrics must be >= 0.5",
-                )
-
-            # Merge scores and latencies for saving
-            combined_scores = {**scores, **latencies}
-
-            # Save rating to database
-            await save_rating(artifact_id, combined_scores, net_score, name, category)
-            logger.info(
-                f"Rating passed (net_score={net_score:.3f}), proceeding with upload"
-            )
-        else:
-            logger.info("Non-model artifact - skipping rating")
-
-        # Step 5: Download artifact to storage (S3 or local)
-        logger.info(f"Downloading artifact to storage: {s3_prefix}")
-
-        # Optimization: Check if artifacts already exist
-        existing_files = await storage_adapter.list_objects(s3_prefix)
-        if existing_files:
-            logger.info(f"Artifacts already exist at {s3_prefix}. Skipping download.")
-            # Mock metadata for logging
-            metadata = {"file_count": len(existing_files)}
-        else:
-            metadata = await download_artifact_to_s3(data.url, s3_prefix)
-            logger.info(f"Downloaded {metadata.get('file_count', 0)} files to storage")
-
-        # Step 6: Create ZIP (TAR) file
-        logger.info(f"Creating archive file: {zip_key}")
-
-        # Check if archive already exists
-        if storage_adapter.object_exists(zip_key):
-            logger.info(f"Archive already exists at {zip_key}. Skipping creation.")
-            zip_result = {
-                "file_count": metadata.get("file_count", 0),
-                "zip_size_bytes": 0,  # Unknown without head_object, but acceptable for now
-                "cached": True,
-            }
-        else:
-            # Optimization: For Kaggle datasets, check if a pre-made ZIP exists
-            # This avoids zipping huge datasets on the fly
-            kaggle_premade_zip = f"downloads/{name}.zip"
-            if "kaggle.com" in data.url and storage_adapter.object_exists(
-                kaggle_premade_zip
-            ):
-                logger.info(
-                    f"Found pre-made Kaggle ZIP at {kaggle_premade_zip}. "
-                    "Using it instead of creating new archive."
-                )
-                zip_key = kaggle_premade_zip
-                # Dummy result for logging
-                zip_result = {"file_count": 1, "zip_size_bytes": 0}
-            else:
-                zip_result = await create_zip_from_storage(s3_prefix, zip_key)
-                logger.info(
-                    f"Created archive with {zip_result['file_count']} files, "
-                    f"size={zip_result['zip_size_bytes'] / 1024 / 1024:.2f} MB"
-                )
-
-        # Step 7: Update database with storage info
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                UPDATE artifacts
-                SET s3_prefix = ?, zip_key = ?
-                WHERE id = ?
-            """,
-                (s3_prefix, zip_key, artifact_id),
-            )
-            conn.commit()
-
-        # Step 7.5: Build lineage graph (for models)
-        if category.upper() == "MODEL":
-            try:
-                from ..services.lineage_service import build_lineage_graph
-
-                logger.info(f"Building lineage graph for artifact {artifact_id}")
-                await build_lineage_graph(artifact_id, readme_content=ctx.readme_text)
-            except Exception as e:
-                logger.warning(f"Failed to build lineage graph: {e}")
-                # Don't fail the request, just log it
-
-        # Step 8: Generate download URL and return
-        download_url = storage_adapter.generate_download_url(zip_key)
-        logger.info(f"Artifact {artifact_id} created successfully with download URL")
-
-        return Artifact(
-            metadata=ArtifactMetadata(
-                name=name, id=artifact_id, type=ArtifactType(category.lower())
-            ),
-            data=ArtifactData(
-                url=data.url, download_url=download_url, JSProgram=None, name=name
-            ),
-        )
-
-    except HTTPException:
-        # Re-raise HTTP exceptions as-is
-        raise
-    except Exception as e:
-        logger.error(f"Unexpected error creating artifact: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+    return await ingest_artifact(
+        url=data.url, artifact_type=artifact_type, name_override=data.name
+    )
 
 
 @router.get(
@@ -361,8 +165,6 @@ async def get_artifact(
     Returns artifact metadata with download URL for the ZIP file.
     Migrated from lambdas/artifactRetrieve/app.py
     """
-    from ..database import get_db
-
     logger.info(f"Retrieving artifact: type={artifact_type.value}, id={id}")
 
     # Validate ID is an integer
@@ -381,67 +183,53 @@ async def get_artifact(
         # )
 
     try:
-        # Query database for artifact
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, name, version, type, url, s3_prefix, zip_key
-                FROM artifacts
-                WHERE id = ?
-            """,
-                (id_int,),
-            )
-            row = cursor.fetchone()
+        # Use service to get artifact (supports both SQLite and DynamoDB)
+        from ..services import storage_adapter
+        from ..services.artifact_service import get_artifact_by_id
 
-        if not row:
+        artifact_data = await get_artifact_by_id(id_int)
+
+        if not artifact_data:
             logger.warning(f"Artifact not found: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        # Unpack row
-        artifact_id, name, version, stored_type, url, s3_prefix, zip_key = row
-
-        # Validate artifact type matches the requested type
-        if stored_type.lower() != artifact_type.value.lower():
+        # Verify artifact type matches
+        if artifact_data["type"].lower() != artifact_type.value.lower():
             logger.warning(
-                f"Artifact type mismatch: requested={artifact_type.value}, "
-                f"stored={stored_type} for id={id}"
+                f"Type mismatch: requested={artifact_type.value}, stored={artifact_data['type']}"
             )
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        # Generate download URL if ZIP is available
+        # Generate download URL
+        zip_key = artifact_data.get("zip_key")
         download_url = None
         if zip_key:
             try:
-                # Use storage adapter to support both S3 and local storage
-                from ..services.storage_adapter import generate_download_url
-
-                download_url = generate_download_url(zip_key)
+                # generate_download_url is synchronous
+                download_url = storage_adapter.generate_download_url(zip_key)
                 logger.info(f"Generated download URL for artifact {id}")
             except Exception as e:
-                logger.error(
-                    f"Failed to generate download URL for artifact {id}: {e}",
-                    exc_info=True,
-                )
+                logger.error(f"Failed to generate download URL for artifact {id}: {e}")
                 # Don't fail the request if URL generation fails
                 download_url = None
-        else:
-            logger.warning(
-                f"No zip_key for artifact {id} - background upload may still be in progress"
-            )
+            else:
+                logger.warning(
+                    f"No zip_key for artifact {id} - background upload may still be in progress"
+                )
 
-        # Build response
-        logger.info(
-            f"Successfully retrieved artifact: name={name}, id={id}, "
-            f"has_download_url={download_url is not None}"
-        )
-
+        # Construct response
         return Artifact(
             metadata=ArtifactMetadata(
-                name=name, id=int(id), type=ArtifactType(artifact_type.value)
+                name=artifact_data["name"],
+                version=artifact_data["version"],
+                id=artifact_data["id"],
+                type=ArtifactType(artifact_data["type"]),
             ),
             data=ArtifactData(
-                url=url, download_url=download_url, JSProgram=None, name=name
+                name=artifact_data["name"],
+                url=artifact_data["url"],
+                download_url=download_url,
+                JSProgram=None,
             ),
         )
 
@@ -467,8 +255,8 @@ async def update_artifact(
     The artifact source (from artifact_data.url) will replace the previous contents.
     Does not re-rate the artifact, only updates the stored files.
     """
-    from ..database import get_db
     from ..services import storage_adapter
+    from ..services.artifact_service import get_artifact_by_id
     from ..services.artifact_service import update_artifact as update_artifact_db
     from ..services.download_service import download_artifact_to_storage
     from ..services.storage_adapter import delete_objects
@@ -497,33 +285,24 @@ async def update_artifact(
             )
 
         # Step 2: Check if artifact exists and verify type
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, name, type, s3_prefix, zip_key
-                FROM artifacts
-                WHERE id = ?
-            """,
-                (id,),
-            )
-            row = cursor.fetchone()
-
-        if not row:
-            logger.warning(f"Artifact not found: id={id}")
+        existing_artifact = await get_artifact_by_id(id)
+        if not existing_artifact:
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        artifact_id, db_name, db_type, old_s3_prefix, old_zip_key = row
-
-        # Verify artifact type matches
-        if db_type.lower() != artifact_type.value.lower():
+        stored_type = existing_artifact["type"]
+        if stored_type.lower() != artifact_type.value.lower():
             logger.warning(
-                f"Type mismatch: requested={artifact_type.value}, stored={db_type}"
+                f"Type mismatch: requested={artifact_type.value}, stored={stored_type}"
             )
             raise HTTPException(
                 status_code=400,
-                detail=f"Artifact type mismatch. Expected {db_type}, got {artifact_type.value}",
+                detail=f"Artifact exists but is of type {stored_type}, not {artifact_type.value}",
             )
+
+        artifact_id = existing_artifact["id"]
+        db_name = existing_artifact["name"]
+        old_s3_prefix = existing_artifact["s3_prefix"]
+        old_zip_key = existing_artifact["zip_key"]
 
         # Verify name matches
         if db_name != artifact.metadata.name:
@@ -631,8 +410,8 @@ async def delete_artifact(
     """
     Delete artifact (NON-BASELINE)
     """
-    from ..database import get_db
     from ..services.artifact_service import delete_artifact as delete_artifact_db
+    from ..services.artifact_service import get_artifact_by_id
 
     logger.info(f"Deleting artifact type={artifact_type}, id={id}")
 
@@ -653,23 +432,15 @@ async def delete_artifact(
 
     try:
         # Step 1: Check if artifact exists and get storage info
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, name, type, s3_prefix, zip_key
-                FROM artifacts
-                WHERE id = ?
-            """,
-                (id_int,),
-            )
-            row = cursor.fetchone()
+        artifact = await get_artifact_by_id(id_int)
 
-        if not row:
+        if not artifact:
             logger.warning(f"Artifact not found for deletion: id={id}")
             raise HTTPException(status_code=404, detail="Artifact does not exist")
 
-        artifact_id, name, stored_type, s3_prefix, zip_key = row
+        stored_type = artifact["type"]
+        s3_prefix = artifact["s3_prefix"]
+        zip_key = artifact["zip_key"]
 
         # Step 2: Verify artifact type matches
         if stored_type.lower() != artifact_type.value.lower():
@@ -787,7 +558,12 @@ async def list_artifacts(
 
         # Convert to ArtifactMetadata response model
         artifacts = [
-            ArtifactMetadata(name=r["name"], id=r["id"], type=ArtifactType(r["type"]))
+            ArtifactMetadata(
+                name=r["name"],
+                id=r["id"],
+                type=ArtifactType(r["type"].lower()),  # Ensure lowercase
+                version=r.get("version"),
+            )
             for r in all_results
         ]
 
@@ -1130,7 +906,7 @@ async def check_license(
 
         # Step 3: Get model license
         logger.info(f"Retrieving license for model {id}")
-        model_license = get_model_license_from_db(id_int)
+        model_license = await get_model_license_from_db(id_int)
 
         if not model_license or model_license == "unknown":
             logger.warning(f"Model {id} has no detectable license")
@@ -1220,6 +996,129 @@ async def get_by_name(
         raise
     except Exception as e:
         logger.error(f"Failed to get artifacts by name {name}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
+@router.get("/artifact/{artifact_type}/{id}/download")
+async def download_artifact(
+    artifact_type: ArtifactType,
+    id: str,
+    part: Optional[str] = Query(
+        None, description="Download specific part: weights, datasets, or code"
+    ),
+    x_authorization: str = Header(None, alias="X-Authorization"),
+):
+    """
+    Download artifact (BASELINE)
+
+    Downloads the full artifact package or a specific part (weights, datasets, code).
+    The download path should be artifacts/download/{artifact_id} per user requirements.
+
+    Args:
+        artifact_type: Type of artifact (model, dataset, code)
+        id: Artifact ID
+        part: Optional part to download (weights, datasets, code)
+        x_authorization: Authentication token
+
+    Returns:
+        File download response with the artifact ZIP/TAR file
+
+    Status codes:
+        200: File download started
+        404: Artifact not found
+        500: Download failed
+    """
+
+    from ..services.artifact_service import get_artifact_by_id
+    from ..services.storage_adapter import get_from_storage, object_exists
+
+    logger.info(f"Download request: type={artifact_type.value}, id={id}, part={part}")
+
+    # Validate ID is an integer
+    try:
+        id_int = int(id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Artifact ID must be an integer")
+
+    # Authentication check (placeholder - not enforced yet)
+    # Authentication check (placeholder - not enforced yet)
+    if not x_authorization:
+        logger.warning(f"Missing X-Authorization header for download artifact {id}")
+
+    try:
+        # Query database for artifact
+        artifact = await get_artifact_by_id(id_int)
+
+        if not artifact:
+            logger.warning(f"Artifact not found for download: id={id}")
+            raise HTTPException(status_code=404, detail="Artifact does not exist")
+
+        name = artifact["name"]
+        stored_type = artifact["type"]
+        zip_key = artifact["zip_key"]
+
+        # Validate required fields
+        if not name:
+            logger.error(f"Artifact {id} has no name in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing name)"
+            )
+        if not stored_type:
+            logger.error(f"Artifact {id} has no type in database")
+            raise HTTPException(
+                status_code=500, detail="Artifact data is corrupted (missing type)"
+            )
+
+        # Validate artifact type matches
+        if stored_type.lower() != artifact_type.value.lower():
+            logger.warning(
+                f"Type mismatch for download: requested={artifact_type.value}, "
+                f"stored={stored_type} for id={id}"
+            )
+            raise HTTPException(status_code=404, detail="Artifact does not exist")
+
+        # Check if zip_key exists
+        if not zip_key:
+            raise HTTPException(
+                status_code=404,
+                detail="Artifact download not available. The artifact may still be processing.",
+            )
+
+        # Check if file exists in storage
+        if not object_exists(zip_key):
+            raise HTTPException(
+                status_code=404,
+                detail="Artifact file not found in storage. The download may still be in progress.",
+            )
+
+        # Get file from storage
+        try:
+            file_content = get_from_storage(zip_key)
+
+            # Determine filename
+            filename = f"{name}.tar" if zip_key.endswith(".tar") else f"{name}.zip"
+
+            # Return file as download
+            from fastapi.responses import Response
+
+            return Response(
+                content=file_content,
+                media_type="application/octet-stream",
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}"',
+                    "Content-Length": str(len(file_content)),
+                },
+            )
+        except Exception as e:
+            logger.error(f"Failed to retrieve file from storage: {e}", exc_info=True)
+            raise HTTPException(
+                status_code=500, detail=f"Failed to retrieve artifact file: {str(e)}"
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error downloading artifact {id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 

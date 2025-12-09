@@ -2,8 +2,8 @@
 Lineage Service
 Extracts and builds lineage graphs from artifact README.md metadata
 """
-
 import logging
+import os
 from typing import Dict, List, Optional, Tuple
 
 import yaml  # type: ignore
@@ -11,6 +11,8 @@ import yaml  # type: ignore
 from ..database import get_db
 from ..models import ArtifactLineageEdge, ArtifactLineageGraph, ArtifactLineageNode
 from . import storage_adapter
+
+DB_TYPE = os.environ.get("DB_TYPE", "sqlite").lower()
 
 logger = logging.getLogger(__name__)
 
@@ -106,22 +108,48 @@ def parse_lineage_from_metadata(
         )
     )
 
-    # Look for base_model
-    base_model = metadata.get("base_model")
+    # Common fields in metadata that indicate parent models/datasets
+    parent_fields = [
+        "base_model",
+        "base_model_name",
+        "parent_model",
+        "pretrained_model",
+        "pretrained_model_name",
+        "fine_tuned_from",
+        "fine_tuned_from_model",
+        "training_dataset",
+        "dataset",
+        "train_dataset",
+        "validation_dataset",
+        "eval_dataset",
+        "_name_or_path",  # HuggingFace transformers often use this
+    ]
 
-    # Handle list of base models (e.g. for merges) or single string
-    base_models = []
-    if isinstance(base_model, str):
-        base_models.append(base_model)
-    elif isinstance(base_model, list):
-        base_models.extend([m for m in base_model if isinstance(m, str)])
+    # Collect all parent references from metadata
+    parent_references = []
+    found_fields = []
 
-    for model_name in base_models:
-        if not model_name.strip():
-            continue
+    for field in parent_fields:
+        if field in metadata:
+            parent_value = metadata[field]
+            found_fields.append(f"{field}={parent_value}")
+
+            # Handle list of models (e.g. for merges) or single string
+            if isinstance(parent_value, str) and parent_value.strip():
+                parent_references.append((field, parent_value))
+            elif isinstance(parent_value, list):
+                for item in parent_value:
+                    if isinstance(item, str) and item.strip():
+                        parent_references.append((field, item))
+
+    # Process each parent reference
+    for field, model_name in parent_references:
+        logger.debug(
+            f"Found potential parent reference: {field}='{model_name}' "
+            f"for artifact {artifact_id}"
+        )
 
         # Try to find parent artifact in database
-        # Note: We only link to artifacts that exist in our registry
         parent_artifact = find_artifact_by_name(model_name)
 
         if parent_artifact:
@@ -139,17 +167,33 @@ def parse_lineage_from_metadata(
                 )
 
             # Add edge (parent -> current)
+            relationship = "base_model" if "model" in field.lower() else field
             edges.append(
                 ArtifactLineageEdge(
                     from_node_artifact_id=parent_id,
                     to_node_artifact_id=artifact_id,
-                    relationship="base_model",
+                    relationship=relationship,
                 )
             )
-        else:
             logger.info(
-                f"Base model '{model_name}' not found in registry. Skipping lineage edge."
+                f"Found parent relationship: {parent_name} (id={parent_id}) -> "
+                f"{artifact_name} (id={artifact_id}) via field '{field}'"
             )
+        else:
+            logger.debug(
+                f"Parent reference '{model_name}' from field '{field}' "
+                f"not found in database for artifact {artifact_id}"
+            )
+
+    if found_fields:
+        logger.info(
+            f"Checked {len(found_fields)} potential parent fields for artifact {artifact_id}: "
+            f"{', '.join(found_fields[:5])}"  # Log first 5
+        )
+    else:
+        logger.info(
+            f"No parent reference fields found in metadata for artifact {artifact_id}"
+        )
 
     return nodes, edges
 
@@ -277,6 +321,10 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
     Returns:
         ArtifactLineageGraph with nodes and edges
     """
+    if DB_TYPE == "dynamodb":
+        # Lineage not supported in DynamoDB yet
+        return ArtifactLineageGraph(nodes=[], edges=[], treescore=0.0)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -378,11 +426,95 @@ async def get_lineage_from_db(artifact_id: int) -> ArtifactLineageGraph:
             # Sort edges by source_artifact_id, then target_artifact_id
             edges.sort(key=lambda x: (x.from_node_artifact_id, x.to_node_artifact_id))
 
-            return ArtifactLineageGraph(nodes=nodes, edges=edges)
+            # Calculate Treescore from lineage edges
+            treescore = await calculate_treescore_from_lineage(artifact_id, edges)
+
+            return ArtifactLineageGraph(nodes=nodes, edges=edges, treescore=treescore)
 
     except Exception as e:
         logger.error(f"Failed to get lineage from database: {e}", exc_info=True)
         raise
+
+
+async def calculate_treescore_from_lineage(
+    artifact_id: int, edges: List[ArtifactLineageEdge]
+) -> float:
+    """
+    Calculate Treescore from lineage graph.
+
+    Treescore is the average NetScore of all parent models in the lineage.
+    For base models (no parents), returns 0.7.
+
+    Args:
+        artifact_id: Current artifact ID
+        edges: List of lineage edges
+
+    Returns:
+        Treescore value (0.0 to 1.0)
+    """
+    from .artifact_service import get_rating
+
+    # Find all parent model IDs (nodes that point TO this artifact)
+    parent_model_ids = []
+    for edge in edges:
+        if edge.to_node_artifact_id == artifact_id:
+            # This edge points to our artifact, so from_node is a parent
+            parent_model_ids.append(edge.from_node_artifact_id)
+
+    # Filter to only model parents (exclude datasets)
+    parent_models = []
+    for parent_id in parent_model_ids:
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT type FROM artifacts WHERE id = ?", (parent_id,))
+                row = cursor.fetchone()
+                if row and row[0].upper() == "MODEL":
+                    parent_models.append(parent_id)
+        except Exception as e:
+            logger.warning(f"Failed to check parent artifact {parent_id} type: {e}")
+            continue
+
+    # If no parent models, this is a base model - return 0.7
+    if not parent_models:
+        logger.info(
+            f"Artifact {artifact_id} has no parent models, "
+            "returning base model Treescore 0.7"
+        )
+        return 0.7
+
+    # Get NetScores for all parent models
+    parent_scores = []
+    for parent_id in parent_models:
+        try:
+            rating = await get_rating(parent_id)
+            if rating and rating.get("net_score") is not None:
+                net_score = float(rating["net_score"])
+                if net_score >= 0.0:  # Valid score
+                    parent_scores.append(net_score)
+                    logger.debug(f"Parent model {parent_id} NetScore: {net_score:.3f}")
+        except Exception as e:
+            logger.warning(f"Failed to get rating for parent model {parent_id}: {e}")
+            continue
+
+    # If no valid parent scores found, return 0.7 (base model default)
+    if not parent_scores:
+        logger.info(
+            f"No valid parent model scores found for artifact {artifact_id}, "
+            "returning base model Treescore 0.7"
+        )
+        return 0.7
+
+    # Calculate average of parent NetScores
+    avg_score = sum(parent_scores) / len(parent_scores)
+    treescore = min(1.0, max(0.0, avg_score))  # Clamp to [0.0, 1.0]
+
+    logger.info(
+        f"Calculated Treescore for artifact {artifact_id}: {treescore:.3f} "
+        f"(from {len(parent_scores)} parent models)"
+    )
+
+    return treescore
 
 
 async def build_lineage_graph(
@@ -405,6 +537,12 @@ async def build_lineage_graph(
     Returns:
         ArtifactLineageGraph
     """
+    if DB_TYPE == "dynamodb":
+        logger.warning(
+            f"Lineage graph generation skipped for artifact {artifact_id} (DynamoDB not supported)"
+        )
+        return ArtifactLineageGraph(nodes=[], edges=[], treescore=0.0)
+
     try:
         # Get artifact from DB
         with get_db() as conn:

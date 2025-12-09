@@ -4,6 +4,40 @@
   gap: var(--spacing-xl);
 }
 
+.lineage-treescore {
+  padding: var(--spacing-lg);
+  background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-hover) 100%);
+  border-radius: 8px;
+  color: white;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.lineage-treescore h3 {
+  margin-top: 0;
+  margin-bottom: var(--spacing-md);
+  font-size: 1.25rem;
+  color: white;
+}
+
+.treescore-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.treescore-number {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
+  color: white;
+}
+
+.treescore-description {
+  font-size: 0.875rem;
+  opacity: 0.9;
+  color: white;
+}
+
 .lineage-nodes,
 .lineage-edges {
   padding: var(--spacing-md);
@@ -64,62 +98,114 @@
   color: var(--color-text-secondary);
 }
 
-.lineage-visual {
-  padding: var(--spacing-md);
+.lineage-visual-container {
+  padding: var(--spacing-lg);
   background-color: var(--color-bg-primary);
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: 8px;
+  margin-top: var(--spacing-lg);
 }
 
-.lineage-visual h3 {
+.lineage-visual-container h3 {
   margin-top: 0;
   margin-bottom: var(--spacing-md);
   font-size: 1.125rem;
 }
 
-.graph-container {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-md);
-}
-
-.graph-node {
-  padding: var(--spacing-md);
-  background-color: var(--color-bg-tertiary);
-  border: 2px solid var(--color-accent);
-  border-radius: 8px;
-  min-width: 150px;
-  text-align: center;
-}
-
-.graph-node-label {
-  font-weight: 600;
-  margin-bottom: var(--spacing-xs);
-  color: var(--color-text-primary);
-}
-
-.graph-node-id {
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
-}
-
-.graph-relationships {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.graph-edge {
-  padding: var(--spacing-sm);
-  background-color: var(--color-bg-secondary);
-  border-left: 3px solid var(--color-accent);
+.graph-svg-container {
+  width: 100%;
+  overflow: auto;
+  background: linear-gradient(135deg, var(--color-bg-secondary) 0%, var(--color-bg-primary) 100%);
   border-radius: 4px;
+  padding: var(--spacing-md);
+  min-height: 400px;
+  max-height: 800px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  position: relative;
+}
+
+.lineage-svg {
+  width: 100%;
+  height: auto;
+  min-height: 400px;
+  display: block;
+}
+
+.graph-node-group {
+  transition: filter 0.2s ease;
+}
+
+.graph-node-group:hover {
+  /* Use filter instead of transform to avoid position shifts */
+  filter: brightness(1.1);
+}
+
+.graph-node-shape {
+  transition: all 0.2s ease;
+}
+
+.graph-edge-line {
+  transition: opacity 0.2s ease;
 }
 
 .graph-edge-label {
+  pointer-events: none;
+  user-select: none;
+}
+
+.graph-edge-label-bg {
+  pointer-events: none;
+}
+
+.graph-legend {
+  display: flex;
+  gap: var(--spacing-lg);
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
   font-size: 0.875rem;
   color: var(--color-text-secondary);
+}
+
+.legend-color {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+}
+
+.lineage-details {
+  margin-top: var(--spacing-lg);
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.lineage-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: var(--spacing-sm);
+  user-select: none;
+}
+
+.lineage-details summary:hover {
+  color: var(--color-accent);
+}
+
+.lineage-details h4 {
+  margin-top: var(--spacing-md);
+  margin-bottom: var(--spacing-sm);
+  font-size: 1rem;
 }
 
 

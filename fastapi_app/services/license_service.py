@@ -347,7 +347,7 @@ def detect_license_from_github(github_url: str) -> Optional[str]:
         return None
 
 
-def get_model_license_from_db(artifact_id: int) -> Optional[str]:
+async def get_model_license_from_db(artifact_id: int) -> Optional[str]:
     """
     Get license information for a model from database
 
@@ -360,33 +360,24 @@ def get_model_license_from_db(artifact_id: int) -> Optional[str]:
     Returns:
         License slug or None if not found
     """
-    from ..database import get_db
+    from ..services.artifact_service import get_artifact_by_id
 
     try:
         # Check if we have license info stored
-        with get_db() as conn:
-            cursor = conn.cursor()
+        artifact = await get_artifact_by_id(artifact_id)
 
-            # Get artifact URL and type
-            cursor.execute(
-                """
-                SELECT url, type FROM artifacts WHERE id = ?
-            """,
-                (artifact_id,),
+        if not artifact:
+            logger.error(f"Artifact {artifact_id} not found")
+            return None
+
+        url = artifact["url"]
+        artifact_type = artifact["type"]
+
+        if artifact_type != "model":
+            logger.error(
+                f"Artifact {artifact_id} is not a model (type: {artifact_type})"
             )
-            row = cursor.fetchone()
-
-            if not row:
-                logger.error(f"Artifact {artifact_id} not found")
-                return None
-
-            url, artifact_type = row[0], row[1]
-
-            if artifact_type != "model":
-                logger.error(
-                    f"Artifact {artifact_id} is not a model (type: {artifact_type})"
-                )
-                return None
+            return None
 
         # Need to extract license from the artifact
         # Build context and extract license info

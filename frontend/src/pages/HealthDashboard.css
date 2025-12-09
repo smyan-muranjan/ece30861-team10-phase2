@@ -86,15 +86,36 @@
 }
 
 .component-issues,
+.component-metrics,
 .component-logs {
   margin-top: var(--spacing-sm);
   font-size: 0.875rem;
 }
 
 .component-issues ul,
+.component-metrics ul,
 .component-logs ul {
   margin-top: var(--spacing-xs);
   padding-left: var(--spacing-lg);
+}
+
+.component-metrics ul {
+  list-style: none;
+  padding-left: 0;
+}
+
+.component-metrics li {
+  padding: var(--spacing-xs) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.component-metrics li:last-child {
+  border-bottom: none;
+}
+
+.component-metrics strong {
+  color: var(--color-text-primary);
+  margin-right: var(--spacing-xs);
 }
 
 .component-logs code {
@@ -106,6 +127,39 @@
 
 .metrics-card {
   min-height: 400px;
+}
+
+.metrics-note {
+  padding: var(--spacing-md);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.metrics-note p {
+  margin: var(--spacing-sm) 0;
+}
+
+.current-metrics-summary {
+  margin-top: var(--spacing-lg);
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-secondary);
+  border-radius: 4px;
+  text-align: left;
+}
+
+.current-metrics-summary ul {
+  list-style: none;
+  padding-left: 0;
+  margin-top: var(--spacing-sm);
+}
+
+.current-metrics-summary li {
+  padding: var(--spacing-xs) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.current-metrics-summary li:last-child {
+  border-bottom: none;
 }
 
 .workload-card {
@@ -121,6 +175,60 @@
   font-size: 0.875rem;
   color: var(--color-text-muted);
   font-style: italic;
+}
+
+.workload-controls {
+  margin: var(--spacing-lg) 0;
+}
+
+.performance-test-result {
+  margin-top: var(--spacing-lg);
+  padding: var(--spacing-lg);
+  background-color: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.performance-test-result h4 {
+  margin-top: 0;
+  margin-bottom: var(--spacing-md);
+  color: var(--color-text-primary);
+}
+
+.test-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
+}
+
+.test-metric {
+  display: flex;
+  flex-direction: column;
+  padding: var(--spacing-sm);
+  background-color: var(--color-bg-primary);
+  border-radius: 4px;
+}
+
+.metric-label {
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+  margin-bottom: var(--spacing-xs);
+}
+
+.metric-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--color-accent);
+}
+
+.test-message {
+  margin-top: var(--spacing-md);
+  padding: var(--spacing-md);
+  background-color: var(--color-bg-primary);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 4px;
+  color: var(--color-text-primary);
 }
 
 .error-message {

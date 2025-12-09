@@ -49,10 +49,25 @@ export default function ArtifactUpload() {
 
       // Navigate to artifact detail after a delay
       setTimeout(() => {
-        navigate(`/artifacts/${artifact.metadata.id}`)
+        navigate(`/artifacts/${artifact.metadata.type}/${artifact.metadata.id}`)
       }, 2000)
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to upload artifact')
+      // Check for timeout errors
+      if (err.name === 'TimeoutError' || err.message?.includes('timeout') || err.code === 'ECONNABORTED') {
+        setError('The upload is taking longer than expected. The download may still be in progress on the server. Please check the artifact list in a few minutes or try again later.')
+        setIsLoading(false)
+        return
+      }
+      
+      // Check for 409 Conflict (artifact already exists)
+      const statusCode = err.response?.status
+      const errorDetail = err.response?.data?.detail || ''
+      
+      if (statusCode === 409 || errorDetail.includes('409') || errorDetail.toLowerCase().includes('conflict')) {
+        setError('This artifact already exists in the registry. Each artifact can only be uploaded once.')
+      } else {
+        setError(errorDetail || 'Failed to upload artifact')
+      }
     } finally {
       setIsLoading(false)
     }
@@ -83,13 +98,28 @@ export default function ArtifactUpload() {
           name: result.name || modelId,
         })
         setTimeout(() => {
-          navigate(`/artifacts/${result.artifact_id}`)
+          navigate(`/artifacts/model/${result.artifact_id}`)
         }, 2000)
       } else {
         setError(result.reason || 'Ingest failed')
       }
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to ingest from HuggingFace')
+      // Check for timeout errors
+      if (err.name === 'TimeoutError' || err.message?.includes('timeout') || err.code === 'ECONNABORTED') {
+        setError('The ingestion is taking longer than expected. The download may still be in progress on the server. Please check the artifact list in a few minutes or try again later.')
+        setIsLoading(false)
+        return
+      }
+      
+      // Check for 409 Conflict (artifact already exists)
+      const statusCode = err.response?.status
+      const errorDetail = err.response?.data?.detail || ''
+      
+      if (statusCode === 409 || errorDetail.includes('409') || errorDetail.toLowerCase().includes('conflict')) {
+        setError('This artifact already exists in the registry. Each artifact can only be uploaded once.')
+      } else {
+        setError(errorDetail || 'Failed to ingest from HuggingFace')
+      }
     } finally {
       setIsLoading(false)
     }
@@ -144,6 +174,11 @@ export default function ArtifactUpload() {
             {error && (
               <div className="error-message" role="alert">
                 {error}
+                {error.includes('taking longer') && (
+                  <div style={{ marginTop: '10px', fontSize: '0.9em', color: 'var(--color-text-muted)' }}>
+                    💡 Tip: Large models can take 10-20 minutes to download. You can check the Artifacts page to see if the upload completed.
+                  </div>
+                )}
               </div>
             )}
 
