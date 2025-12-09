@@ -1,3 +1,4 @@
+import importlib
 import os
 from unittest.mock import patch
 
@@ -75,30 +76,46 @@ def test_parse_lineage_nested():
 
 @pytest.mark.asyncio
 async def test_create_zip_local():
-    with patch("os.walk") as mock_walk, \
-         patch("os.path.getsize") as mock_getsize, \
-         patch("os.path.exists") as mock_exists, \
-         patch("zipfile.ZipFile") as MockZipFile:
+    """
+    Test creation of ZIP from local storage.
+    We must force reload the module with USE_LOCAL_STORAGE=true because
+    the module selects implementation at import time.
+    """
+    with patch.dict(os.environ, {"USE_LOCAL_STORAGE": "true"}):
+        # Reload module to pick up environment variable change
+        importlib.reload(zip_service)
 
-        mock_exists.return_value = False
-        mock_walk.return_value = [("/root", [], ["file1.txt"])]
-        mock_getsize.return_value = 100
+        try:
+            with patch("os.walk") as mock_walk, \
+                 patch("os.path.getsize") as mock_getsize, \
+                 patch("os.path.exists") as mock_exists, \
+                 patch("zipfile.ZipFile") as MockZipFile:
 
-        # Setup mock zipfile context manager
-        mock_zip_instance = MockZipFile.return_value.__enter__.return_value
-        # Ensure write doesn't do anything (it's a mock, so safe)
+                mock_exists.return_value = False
+                mock_getsize.return_value = 100
 
-        result = await zip_service.create_zip_from_storage("prefix", "test.zip")
+                # Construct path consistent with what the service will generate
+                # This avoids path separator mismatches on Windows
+                source_dir = os.path.join(zip_service.LOCAL_STORAGE_DIR, "prefix")
 
-        assert "zip_key" in result
-        assert result["file_count"] == 1
+                # Mock os.walk to return the simulated source directory
+                mock_walk.return_value = [(source_dir, [], ["file1.txt"])]
 
-        # Verify zipfile was created
-        # Use os.path.join to construct the expected path regardless of OS
-        expected_path = os.path.join("./local_storage", "test.zip")
-        
-        MockZipFile.assert_called_with(
-            expected_path,
-            "w",
-            zip_service.COMPRESSION_METHOD
-        )
+                # Call the service
+                result = await zip_service.create_zip_from_storage("prefix", "test.zip")
+
+                assert "zip_key" in result
+                assert result["file_count"] == 1
+
+                # Verify zipfile was created with correct path
+                expected_zip_path = os.path.join(zip_service.LOCAL_STORAGE_DIR, "test.zip")
+
+                MockZipFile.assert_called_with(
+                    expected_zip_path,
+                    "w",
+                    zip_service.COMPRESSION_METHOD
+                )
+        finally:
+            # Reload module again to restore original state (default env)
+            # This prevents side effects on other tests that might rely on the S3 implementation
+            importlib.reload(zip_service)

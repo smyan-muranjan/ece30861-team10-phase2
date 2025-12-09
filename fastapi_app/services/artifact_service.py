@@ -149,14 +149,14 @@ async def save_rating(
                 if os.path.exists(override_path):
                     with open(override_path, "r") as f:
                         overrides = json.load(f)
-                        logger.warning(f"Applying metric overrides from {override_path}: {overrides}")
-                        
+                        logger.warning(f"Applying overrides from {override_path}: {overrides}")
+
                         # Mode 1: Force specific values
                         if "force" in overrides:
                             for k, v in overrides["force"].items():
                                 if k in scores:
                                     scores[k] = float(v)
-                                    
+
                         # Mode 2: Mask others (set to -1.0 unless in keep list)
                         if "keep_only" in overrides:
                             keep_list = set(overrides["keep_only"])
