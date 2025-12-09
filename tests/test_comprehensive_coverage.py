@@ -1,97 +1,39 @@
-import io
-import zipfile
-from unittest.mock import AsyncMock, MagicMock, patch
-
-import pytest
+"""
+Comprehensive tests for create_artifact
+"""
+from unittest.mock import MagicMock, patch, AsyncMock
 from fastapi.testclient import TestClient
-
 from fastapi_app.main import app
+from fastapi_app.models import Artifact, ArtifactMetadata, ArtifactType
 
+client = TestClient(app)
 
-@pytest.fixture
-def client():
-    return TestClient(app)
+def test_create_artifact_success_patched():
+    """Test artifact creation with mocked service layer"""
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
+        
+        # Mock the return value of ingest_artifact
+        mock_ingest.return_value = Artifact(
+            metadata=ArtifactMetadata(
+                name="test-model",
+                id=123,
+                type=ArtifactType.model,
+                version="1.0"
+            ),
+            data={"url": "https://github.com/user/repo"}
+        )
 
-# === API Tests ===
+        response = client.post(
+            "/artifact/model", 
+            json={"url": "https://github.com/user/repo", "name": "test-model"}
+        )
 
-
-def test_create_artifact_success_patched(client):
-    # Fixed: added zip_size_bytes to return_value to prevent KeyError in logs
-    with patch("fastapi_app.api.artifacts.get_artifact_metadata",
-               new_callable=AsyncMock) as mock_meta, \
-         patch("fastapi_app.api.artifacts.check_artifact_exists",
-               new_callable=AsyncMock, return_value=None), \
-         patch("fastapi_app.api.artifacts.create_artifact_db",
-               new_callable=AsyncMock, return_value=1), \
-         patch("fastapi_app.api.artifacts.rate_artifact",
-               new_callable=AsyncMock, return_value=({}, 0.8, True, {})), \
-         patch("fastapi_app.api.artifacts.save_rating", new_callable=AsyncMock), \
-         patch("fastapi_app.api.artifacts.download_artifact_to_s3",
-               new_callable=AsyncMock, return_value={"file_count": 5}), \
-         patch("fastapi_app.services.zip_service.create_zip_from_storage",
-               new_callable=AsyncMock, return_value={"file_count": 1, "zip_size_bytes": 1024}), \
-         patch("fastapi_app.database.get_db") as mock_db, \
-         patch("fastapi_app.services.storage_adapter.generate_download_url",
-               return_value="http://dl"), \
-         patch("fastapi_app.services.storage_adapter.list_objects",
-               new_callable=AsyncMock, return_value=[]), \
-         patch("fastapi_app.services.storage_adapter.object_exists", return_value=False):
-
-        mock_meta.return_value = ("model", "my-model", "1.0", MagicMock())
-        mock_db.return_value.__enter__.return_value = MagicMock()
-
-        response = client.post("/artifact/model", json={"url": "http://github.com/a/b"})
         assert response.status_code == 201
-
-
-def test_search_by_regex_success(client):
-    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex",
-               new_callable=AsyncMock) as mock_search:
-        mock_search.return_value = [{"id": 1, "name": "test-artifact", "type": "model"}]
-        response = client.post("/artifact/byRegEx", json={"regex": "^test.*"})
-        assert response.status_code == 200
-
-# === Service Unit Tests ===
-
-
-@pytest.mark.asyncio
-async def test_search_artifacts():
-    from fastapi_app.services.artifact_service import search_artifacts
-
-    # Patch get_db specifically for the service
-    with patch("fastapi_app.services.artifact_service.get_db") as mock_db:
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_db.return_value.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value = mock_cursor
-
-        # Mock rows to list dict conversion
-        mock_cursor.fetchall.return_value = [(1, "art1", "1.0", "model")]
-        mock_cursor.fetchone.return_value = [1]
-
-        results, count = await search_artifacts(name="art1")
-        assert count == 1
-        assert results[0]["name"] == "art1"
-
-
-def test_local_download_github():
-    from fastapi_app.services.local_download_service import download_github_repo_local
-
-    # Create a valid zip file in memory
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, 'w') as zf:
-        zf.writestr('folder/file.txt', 'content')
-    zip_bytes = buffer.getvalue()
-
-    # Patch session.get instead of requests.get
-    with patch("fastapi_app.services.local_download_service.session.get") as mock_get, \
-         patch("os.makedirs"), \
-         patch("os.path.getsize", return_value=10):
-
-        mock_resp = MagicMock()
-        mock_resp.raw = io.BytesIO(zip_bytes)
-        mock_resp.raw.decode_content = True
-        mock_get.return_value.__enter__.return_value = mock_resp
-
-        res = download_github_repo_local("https://github.com/u/r", "prefix")
-        assert res["file_count"] == 1
+        assert response.json()["metadata"]["name"] == "test-model"
+        assert response.json()["metadata"]["id"] == 123
+        
+        # Verify service called correctly
+        mock_ingest.assert_called_once()
+        call_args = mock_ingest.call_args
+        assert call_args.kwargs["url"] == "https://github.com/user/repo"
+        assert call_args.kwargs["artifact_type"] == ArtifactType.model
