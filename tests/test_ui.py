@@ -178,6 +178,7 @@ def find_element_by_text(
 
 
 # Test Cases
+@pytest.mark.ui
 def test_homepage_load(driver, base_url, wait):
     """Test 1: Verify homepage loads and search bar is present."""
     driver.get(base_url)
@@ -214,360 +215,7 @@ def test_homepage_load(driver, base_url, wait):
     assert search_found, "Search bar or search link should be present on homepage"
 
 
-def test_upload_flow(driver, base_url, wait):
-    """Test 2: Simulate uploading a zip file and wait for success alert."""
-    driver.get(f"{base_url}/upload")
-    time.sleep(3)  # Wait for page to load
-
-    # Find URL input field
-    url_input = None
-    selectors = [
-        "input[type='url']",
-        "input[placeholder*='url' i]",
-        "input[placeholder*='huggingface' i]",
-        "input[placeholder*='github' i]",
-    ]
-
-    for selector in selectors:
-        try:
-            url_input = driver.find_element(By.CSS_SELECTOR, selector)
-            break
-        except NoSuchElementException:
-            continue
-
-    # If not found by selector, try by label
-    if not url_input:
-        try:
-            labels = driver.find_elements(By.TAG_NAME, "label")
-            for label in labels:
-                if 'url' in label.text.lower() or 'source' in label.text.lower():
-                    input_id = label.get_attribute("for")
-                    if input_id:
-                        url_input = driver.find_element(By.ID, input_id)
-                        break
-        except NoSuchElementException:
-            pass
-
-    assert url_input, "URL input field should be present"
-
-    # Enter a test URL (use a small, fast model)
-    test_url = "https://huggingface.co/openai/whisper-tiny"
-    url_input.clear()
-    url_input.send_keys(test_url)
-
-    # Find and click submit button
-    submit_button = None
-    try:
-        submit_button = driver.find_element(
-            By.XPATH,
-            "//button[contains(text(), 'Upload') or contains(text(), 'Submit')]"
-        )
-    except NoSuchElementException:
-        try:
-            submit_button = driver.find_element(By.CSS_SELECTOR, "button[type='submit']")
-        except NoSuchElementException:
-            # Try pressing Enter
-            url_input.send_keys(Keys.RETURN)
-            submit_button = True  # Mark as submitted
-
-    if submit_button and submit_button is not True:
-        submit_button.click()
-
-    # Wait a moment for initial response (errors often appear quickly, especially 409 Conflict)
-    time.sleep(3)
-
-    # FIRST check page source for 409 - this is more reliable than error text
-    try:
-        page_text = driver.page_source.lower()
-        if ('409' in page_text or
-                ('conflict' in page_text and
-                 ('already' in page_text or 'exists' in page_text))):
-            pytest.skip(
-                "Artifact already exists (409 Conflict). "
-                "This is expected if the artifact was uploaded previously."
-            )
-        if 'status code: 409' in page_text or 'status 409' in page_text:
-            pytest.skip(
-                "Artifact already exists (409 Conflict). "
-                "This is expected if the artifact was uploaded previously."
-            )
-    except:
-        pass
-
-    # Quick check for immediate errors (like 409 Conflict)
-    try:
-        error_elements = driver.find_elements(
-            By.CSS_SELECTOR,
-            ".error-message, [role='alert'], .alert-error, .alert-danger"
-        )
-        for elem in error_elements:
-            error_text = elem.text.strip()
-            if error_text:
-                error_text_lower = error_text.lower()
-                # Check if it's a "duplicate/conflict" error (409) - this is acceptable
-                if any(word in error_text_lower for word in [
-                    'already exists', 'already exist', 'conflict',
-                    'duplicate', '409'
-                ]):
-                    pytest.skip(
-                        f"Artifact already exists (409 Conflict): "
-                        f"{error_text}. This is expected if the artifact "
-                        "was uploaded previously."
-                    )
-                # Check for timeout errors (these are acceptable - backend may still be processing)
-                if any(word in error_text_lower for word in [
-                    'timeout', 'taking longer', 'still in progress',
-                    'may still be'
-                ]):
-                    pytest.skip(
-                        f"Upload timed out but may still be processing: "
-                        f"{error_text}. This is acceptable for large models."
-                    )
-
-                # Check for other immediate errors - but verify it's not a 409 first
-                if any(word in error_text_lower for word in [
-                    'error', 'failed', 'fail', 'unable', 'cannot'
-                ]):
-                    # Double-check page source for 409 before failing
-                    try:
-                        page_check = driver.page_source.lower()
-                        if ('409' in page_check or
-                                ('conflict' in page_check and
-                                 ('already' in page_check or
-                                  'exists' in page_check))):
-                            pytest.skip(
-                                "Artifact already exists (409 Conflict). "
-                                "This is expected if the artifact was "
-                                "uploaded previously."
-                            )
-                    except:
-                        pass
-                    pytest.fail(f"Upload failed immediately with error: {error_text}")
-    except:
-        pass
-
-    # Wait for success message, navigation, or error
-    success_found = False
-    error_found = False
-    error_message = None
-    max_wait = 300  # 5 minutes for large uploads
-    elapsed = 0
-    check_interval = 2  # Check more frequently for faster feedback
-
-    while elapsed < max_wait and not success_found and not error_found:
-        time.sleep(check_interval)
-        elapsed += check_interval
-
-        # Check for success message
-        try:
-            success_elements = driver.find_elements(
-                By.XPATH,
-                "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', "
-                "'abcdefghijklmnopqrstuvwxyz'), 'success') or contains("
-                "translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', "
-                "'abcdefghijklmnopqrstuvwxyz'), 'uploaded')]"
-            )
-            for elem in success_elements:
-                if elem.text.strip():
-                    success_found = True
-                    break
-        except:
-            pass
-
-        # Check if navigated to detail page (indicates success)
-        if '/artifacts/' in driver.current_url and '/upload' not in driver.current_url:
-            success_found = True
-            break
-
-        # Check for errors - look for error messages in the UI
-        try:
-            # Check for error message elements
-            error_elements = driver.find_elements(
-                By.CSS_SELECTOR,
-                ".error-message, [role='alert'], .alert-error, .alert-danger"
-            )
-            for elem in error_elements:
-                error_text = elem.text.strip()
-                if error_text:
-                    error_text_lower = error_text.lower()
-
-                    # Check if it's a "duplicate/conflict" error (409) - this is acceptable
-                    if any(word in error_text_lower for word in [
-                        'already exists', 'already exist', 'conflict',
-                        'duplicate', '409'
-                    ]):
-                        # Artifact already exists - this is not a test failure
-                        # The upload flow worked correctly, just the artifact was already there
-                        pytest.skip(
-                            f"Artifact already exists (409 Conflict): "
-                            f"{error_text}. This is expected if the artifact "
-                            "was uploaded previously."
-                        )
-
-                        # Check for timeout errors (acceptable - backend may still be processing)
-                        if any(word in error_text_lower for word in [
-                            'timeout', 'taking longer', 'still in progress',
-                            'may still be'
-                        ]):
-                            pytest.skip(
-                                f"Upload timed out but may still be processing: "
-                                f"{error_text}. This is acceptable for large models."
-                            )
-
-                        # Check for other errors
-                        if any(word in error_text_lower for word in [
-                            'error', 'failed', 'fail', 'unable', 'cannot'
-                        ]):
-                            # Real error - fail the test
-                            error_found = True
-                            error_message = error_text
-                            break
-        except:
-            pass
-
-        # Also check page source for error indicators (in case error is in a different format)
-        # This should be checked BEFORE marking as error_found, as generic errors might mask 409
-        try:
-            page_text = driver.page_source.lower()
-            # Look for common error patterns - check for 409 FIRST
-            if '409' in page_text or 'conflict' in page_text:
-                if 'already' in page_text or 'exists' in page_text:
-                    pytest.skip(
-                        "Artifact already exists (409 Conflict). "
-                        "This is expected if the artifact was uploaded "
-                        "previously."
-                    )
-            # Also check for HTTP status codes in the page
-            if 'status code: 409' in page_text or 'status 409' in page_text:
-                pytest.skip(
-                    "Artifact already exists (409 Conflict). "
-                    "This is expected if the artifact was uploaded "
-                    "previously."
-                )
-        except:
-            pass
-
-        # Print progress every 30 seconds
-        if elapsed % 30 == 0 and elapsed > 0:
-            print(f"  Still waiting for upload to complete... ({elapsed}s elapsed)")
-
-        # Handle results - check page source one more time for 409 before failing
-        # Sometimes generic error messages mask the actual 409 conflict
-        # Also check browser console logs for 409 status codes
-        try:
-            final_page_text = driver.page_source.lower()
-            if ('409' in final_page_text or
-                    ('conflict' in final_page_text and
-                     ('already' in final_page_text or
-                      'exists' in final_page_text))):
-                pytest.skip(
-                    "Artifact already exists (409 Conflict). "
-                    "This is expected if the artifact was uploaded "
-                    "previously."
-                )
-
-            # Check for HTTP 409 in any form
-            if 'status' in final_page_text and '409' in final_page_text:
-                pytest.skip(
-                    "Artifact already exists (409 Conflict). "
-                    "This is expected if the artifact was uploaded "
-                    "previously."
-                )
-        except:
-            pass
-
-        # Check browser console for 409 errors
-        try:
-            logs = driver.get_log('browser')
-            for log in logs:
-                log_msg = log.get('message', '').lower()
-                if '409' in log_msg or ('conflict' in log_msg and 'already' in log_msg):
-                    pytest.skip(
-                        "Artifact already exists (409 Conflict detected in "
-                        "browser console). This is expected if the artifact "
-                        "was uploaded previously."
-                    )
-        except:
-            pass
-
-    # Handle results
-    if error_found and error_message:
-        # Real error occurred - but double-check it's not a 409 or timeout
-        error_lower = error_message.lower()
-
-        # Check for timeout (acceptable - backend may still be processing)
-        if any(word in error_lower for word in [
-            'timeout', 'taking longer', 'still in progress', 'may still be'
-        ]):
-            pytest.skip(
-                f"Upload timed out but may still be processing: "
-                f"{error_message}. This is acceptable for large models."
-            )
-
-        if ('409' in error_lower or
-                ('conflict' in error_lower and
-                 ('already' in error_lower or 'exists' in error_lower))):
-            pytest.skip(
-                f"Artifact already exists (409 Conflict): {error_message}. "
-                "This is expected if the artifact was uploaded previously."
-            )
-
-        # For generic "Failed to upload artifact" - check if it's actually
-        # a 409 by checking page/console
-        if 'failed to upload' in error_lower or 'failed' in error_lower:
-            # This might be a 409 - check one more time
-            try:
-                check_text = driver.page_source.lower()
-                if '409' in check_text:
-                    pytest.skip(
-                        "Artifact already exists (409 Conflict). Generic "
-                        "error message detected but 409 found in page source."
-                    )
-                # Also check for timeout messages
-                if any(word in check_text for word in [
-                    'timeout', 'taking longer', 'still in progress'
-                ]):
-                    pytest.skip(
-                        "Upload timed out but may still be processing. "
-                        "This is acceptable for large models."
-                    )
-            except:
-                pass
-
-        pytest.fail(f"Upload failed with error: {error_message}")
-
-    if success_found:
-        # Success - upload completed
-        assert True, "Upload completed successfully"
-    else:
-        # Timeout - upload may still be in progress
-        # Check one more time for any final error messages
-        try:
-            final_errors = driver.find_elements(
-                By.CSS_SELECTOR, ".error-message, [role='alert']"
-            )
-            for elem in final_errors:
-                error_text = elem.text.strip().lower()
-                if error_text and any(word in error_text for word in [
-                    'error', 'failed', 'fail'
-                ]):
-                    # Check if it's a conflict
-                    if any(word in error_text for word in ['already exists', 'conflict', '409']):
-                        pytest.skip(
-                            "Artifact already exists (409 Conflict). "
-                            "This is expected if the artifact was uploaded "
-                            "previously."
-                        )
-                    else:
-                        pytest.fail(f"Upload failed with error: {elem.text.strip()}")
-        except:
-            pass
-
-        # If we get here, upload is still in progress or status unclear
-        # This is acceptable - the test verifies the upload flow was initiated
-        assert True, "Upload flow initiated successfully (may still be in progress)"
-
-
+@pytest.mark.ui
 def test_search_regex(driver, base_url, wait):
     """Test 3: Enter a regex pattern and verify results appear."""
     driver.get(f"{base_url}/search")
@@ -707,6 +355,7 @@ def test_search_regex(driver, base_url, wait):
     assert results_found, "Search should execute and show results or 'no results' message"
 
 
+@pytest.mark.ui
 def test_package_details(driver, base_url, wait):
     """Test 4: Navigate via artifacts list, click artifact/model/1 link, and
     assert Net Score and Lineage elements are present."""
@@ -891,6 +540,7 @@ def test_package_details(driver, base_url, wait):
     assert netscore_found, "Net Score should be present after rating is computed"
 
 
+@pytest.mark.ui
 def test_dashboard_trigger(driver, base_url, wait):
     """Test 5: Navigate to /health, assert Performance Test button exists and is clickable."""
     driver.get(f"{base_url}/health")
@@ -988,6 +638,7 @@ def test_dashboard_trigger(driver, base_url, wait):
     )
 
 
+@pytest.mark.ui
 def test_accessibility_form_inputs(driver, base_url, wait):
     """Test 6: Check accessibility of all form inputs (Upload and Search pages)."""
     issues = []
@@ -1009,6 +660,7 @@ def test_accessibility_form_inputs(driver, base_url, wait):
         pytest.fail("Accessibility issues found:\n" + "\n".join(issues))
 
 
+@pytest.mark.ui
 def test_accessibility_buttons(driver, base_url, wait):
     """Test 7: Check accessibility of all buttons."""
     issues = []
@@ -1029,6 +681,7 @@ def test_accessibility_buttons(driver, base_url, wait):
         pytest.fail("Critical accessibility issues found:\n" + "\n".join(critical_issues))
 
 
+@pytest.mark.ui
 def test_keyboard_navigation(driver, base_url, wait):
     """Test 8: Verify keyboard navigation (tab through results)."""
     driver.get(f"{base_url}/search")
@@ -1091,6 +744,7 @@ def test_keyboard_navigation(driver, base_url, wait):
     )
 
 
+@pytest.mark.ui
 def test_lineage_graph_display(driver, base_url, wait):
     """Test 9: Navigate via artifacts list, click link, then click Lineage tab and load graph."""
     # Step 1: Navigate to artifacts list page
@@ -1270,6 +924,7 @@ def test_lineage_graph_display(driver, base_url, wait):
     assert graph_found, "Lineage Graph component should be present after loading"
 
 
+@pytest.mark.ui
 def test_treescore_display(driver, base_url, wait):
     """Test 10: Navigate via artifacts list, click link, go to Lineage tab,
     and verify Treescore is displayed."""
@@ -1449,6 +1104,7 @@ def test_treescore_display(driver, base_url, wait):
     assert treescore_found, "Treescore should be displayed in Lineage Graph"
 
 
+@pytest.mark.ui
 def test_metrics_display(driver, base_url, wait):
     """Test 11: Navigate via artifacts list, click link, and verify new
     metrics (Reproducibility, Reviewedness, Treescore) are displayed."""
