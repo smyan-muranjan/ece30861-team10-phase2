@@ -1,5 +1,6 @@
 import os
 from unittest.mock import MagicMock, patch
+from itertools import chain, count
 from fastapi.testclient import TestClient
 from fastapi_app.main import app
 from fastapi_app.api import health
@@ -20,8 +21,11 @@ def test_legacy_health_check():
 
 def test_check_database_health_success():
     """Test database check returning OK"""
+    # 100.0 start, 100.1 end (0.1s elapsed), then infinite
+    time_gen = chain([100.0, 100.1], count(100.2, 0.1))
+
     with patch("fastapi_app.api.health.get_db") as mock_get_db, \
-         patch("time.time", side_effect=[100.0, 100.1]):  # 0.1s elapsed
+         patch("time.time", side_effect=time_gen):
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -42,8 +46,11 @@ def test_check_database_health_success():
 
 def test_check_database_health_slow():
     """Test database check returning DEGRADED due to latency"""
+    # 100.0 start, 101.5 end (1.5s elapsed), then infinite
+    time_gen = chain([100.0, 101.5], count(101.6, 0.1))
+
     with patch("fastapi_app.api.health.get_db") as mock_get_db, \
-         patch("time.time", side_effect=[100.0, 101.5]):  # 1.5s elapsed
+         patch("time.time", side_effect=time_gen):
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -149,8 +156,11 @@ def test_check_local_storage_success_with_size():
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "false", "AWS_BUCKET": "test-bucket"})
 def test_check_s3_health_success():
     """Test S3 check success"""
+    # 100.0 start, 100.2 end (0.2s elapsed)
+    time_gen = chain([100.0, 100.2], count(100.3, 0.1))
+
     with patch("boto3.client") as mock_boto, \
-         patch("time.time", side_effect=[100.0, 100.2]):
+         patch("time.time", side_effect=time_gen):
 
         status, issues, metrics = health.check_storage_health()
         assert status == "ok"
@@ -160,7 +170,10 @@ def test_check_s3_health_success():
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "false"})
 def test_check_s3_health_slow():
     """Test S3 check slow response"""
-    with patch("time.time", side_effect=[100.0, 103.0]):  # 3s latency
+    # 100.0 start, 103.0 end (3.0s elapsed > 2.0s threshold)
+    time_gen = chain([100.0, 103.0], count(103.1, 0.1))
+
+    with patch("time.time", side_effect=time_gen):
 
         status, issues, metrics = health.check_storage_health()
         assert status == "degraded"
