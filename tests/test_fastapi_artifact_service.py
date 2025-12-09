@@ -585,7 +585,8 @@ async def test_search_artifacts_by_regex_valid():
             mock_queue = MagicMock()
             mock_queue.empty.return_value = False
             # Return list of results as expected by the unpacking logic
-            mock_queue.get.return_value = [{"id": 1, "name": "model-123", "type": "model", "version": "1.0"}]
+            mock_queue.get.return_value = [{"id": 1, "name": "model-123",
+                                            "type": "model", "version": "1.0"}]
 
             with patch("multiprocessing.Queue", return_value=mock_queue):
                 mock_p = MagicMock()
@@ -725,7 +726,8 @@ async def test_calculate_artifact_cost_standalone():
     # Patch storage_adapter where it is defined, or via sys.modules if needed.
     # Since artifact_service imports it as 'from ..services import storage_adapter',
     # we patch fastapi_app.services.storage_adapter
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.calculate_size") as mock_calc_size:
 
         mock_get.return_value = {
@@ -746,11 +748,14 @@ async def test_calculate_artifact_cost_standalone():
 async def test_calculate_artifact_cost_with_dependencies():
     """Test cost calculation including dependencies"""
     # Fix: patch src.api.llm_analyzer.get_llm_analyzer instead of artifact_service attribute
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.calculate_size") as mock_calc_size, \
-         patch("fastapi_app.services.artifact_service.get_artifact_readme", new_callable=AsyncMock) as mock_readme, \
+         patch("fastapi_app.services.artifact_service.get_artifact_readme",
+               new_callable=AsyncMock) as mock_readme, \
          patch("src.api.llm_analyzer.get_llm_analyzer") as mock_llm, \
-         patch("fastapi_app.services.artifact_service.search_artifacts", new_callable=AsyncMock) as mock_search:
+         patch("fastapi_app.services.artifact_service.search_artifacts",
+               new_callable=AsyncMock) as mock_search:
 
         # Main artifact
         mock_get.side_effect = [
@@ -796,7 +801,8 @@ async def test_calculate_artifact_cost_with_dependencies():
 @pytest.mark.asyncio
 async def test_calculate_artifact_cost_dataset_no_deps():
     """Test that datasets don't analyze dependencies"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.calculate_size") as mock_calc_size:
 
         mock_get.return_value = {
@@ -818,9 +824,11 @@ async def test_calculate_artifact_cost_dataset_no_deps():
 @pytest.mark.asyncio
 async def test_calculate_artifact_cost_no_readme():
     """Test dependency analysis when README is empty"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.calculate_size") as mock_calc_size, \
-         patch("fastapi_app.services.artifact_service.get_artifact_readme", new_callable=AsyncMock) as mock_readme:
+         patch("fastapi_app.services.artifact_service.get_artifact_readme",
+               new_callable=AsyncMock) as mock_readme:
 
         mock_get.return_value = {
             "id": 1,
@@ -842,11 +850,14 @@ async def test_calculate_artifact_cost_no_readme():
 async def test_calculate_artifact_cost_dep_not_found():
     """Test when dependency artifact is not in database"""
     # Fix: patch src.api.llm_analyzer.get_llm_analyzer instead of artifact_service attribute
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.calculate_size") as mock_calc_size, \
-         patch("fastapi_app.services.artifact_service.get_artifact_readme", new_callable=AsyncMock) as mock_readme, \
+         patch("fastapi_app.services.artifact_service.get_artifact_readme",
+               new_callable=AsyncMock) as mock_readme, \
          patch("src.api.llm_analyzer.get_llm_analyzer") as mock_llm, \
-         patch("fastapi_app.services.artifact_service.search_artifacts", new_callable=AsyncMock) as mock_search:
+         patch("fastapi_app.services.artifact_service.search_artifacts",
+               new_callable=AsyncMock) as mock_search:
 
         mock_get.return_value = {
             "id": 1,

@@ -1,17 +1,19 @@
 """
 Comprehensive tests for create_artifact
 """
-from unittest.mock import MagicMock, patch, AsyncMock
+from unittest.mock import patch, AsyncMock
 from fastapi.testclient import TestClient
 from fastapi_app.main import app
 from fastapi_app.models import Artifact, ArtifactMetadata, ArtifactType
 
 client = TestClient(app)
 
+
 def test_create_artifact_success_patched():
     """Test artifact creation with mocked service layer"""
-    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
-        
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
+
         # Mock the return value of ingest_artifact
         mock_ingest.return_value = Artifact(
             metadata=ArtifactMetadata(
@@ -24,14 +26,14 @@ def test_create_artifact_success_patched():
         )
 
         response = client.post(
-            "/artifact/model", 
+            "/artifact/model",
             json={"url": "https://github.com/user/repo", "name": "test-model"}
         )
 
         assert response.status_code == 201
         assert response.json()["metadata"]["name"] == "test-model"
         assert response.json()["metadata"]["id"] == 123
-        
+
         # Verify service called correctly
         mock_ingest.assert_called_once()
         call_args = mock_ingest.call_args

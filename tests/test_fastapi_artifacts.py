@@ -3,7 +3,7 @@ Comprehensive tests for api/artifacts.py
 Targets 80%+ coverage for all endpoints including error paths
 """
 
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from fastapi_app.models import ArtifactMetadata, ArtifactType, Artifact
@@ -59,7 +59,7 @@ def test_create_artifact_type_mismatch_detected():
     # Creating now uses ingest_artifact which handles metadata extraction
     with patch("fastapi_app.services.ingestion_service.ingest_artifact",
                new_callable=AsyncMock) as mock_ingest:
-        
+
         mock_ingest.side_effect = HTTPException(status_code=400, detail="Type mismatch")
 
         response = client.post("/artifact/model", json={"url": "https://hf.co/datasets/data"})
@@ -73,7 +73,8 @@ def test_create_artifact_name_override():
                new_callable=AsyncMock) as mock_ingest:
 
         mock_ingest.return_value = Artifact(
-            metadata=ArtifactMetadata(name="custom-name", id=1, type=ArtifactType.model, version="1.0"),
+            metadata=ArtifactMetadata(name="custom-name", id=1,
+                                      type=ArtifactType.model, version="1.0"),
             data={"url": "https://url.com"}
         )
 
@@ -134,7 +135,8 @@ def test_create_artifact_kaggle_premade_zip():
                new_callable=AsyncMock) as mock_ingest:
 
         mock_ingest.return_value = Artifact(
-            metadata=ArtifactMetadata(name="kaggle-data", id=1, type=ArtifactType.dataset, version="1.0"),
+            metadata=ArtifactMetadata(name="kaggle-data", id=1,
+                                      type=ArtifactType.dataset, version="1.0"),
             data={"url": "https://kaggle.com/datasets/owner/data"}
         )
 
@@ -169,7 +171,8 @@ def test_get_artifact_invalid_id():
 
 def test_get_artifact_download_url_generation_failure():
     """Test when download URL generation fails"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.generate_download_url") as mock_url:
 
         mock_get.return_value = {
@@ -189,8 +192,9 @@ def test_get_artifact_download_url_generation_failure():
 
 def test_get_artifact_no_zip_key():
     """Test getting artifact when zip is still being processed"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
-        
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
+
         # zip_key is None
         mock_get.return_value = {
             "id": 1, "name": "model", "version": "1.0", "type": "model",
@@ -209,12 +213,14 @@ def test_get_artifact_no_zip_key():
 
 def test_update_artifact_url_category_mismatch():
     """Test update with URL category mismatch"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.rating_service.get_artifact_metadata",
                new_callable=AsyncMock) as mock_meta:
 
         mock_get.return_value = {
-            "id": 1, "name": "model-name", "type": "model", "s3_prefix": "prefix", "zip_key": "key.zip"
+            "id": 1, "name": "model-name", "type": "model",
+            "s3_prefix": "prefix", "zip_key": "key.zip"
         }
         mock_meta.return_value = ("dataset", "data", "1.0", None)  # Wrong category
 
@@ -230,7 +236,8 @@ def test_update_artifact_url_category_mismatch():
 
 def test_update_artifact_delete_old_zip_failure():
     """Test that old zip deletion failure doesn't crash update"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.delete_objects") as mock_del_obj, \
          patch("fastapi_app.services.storage_adapter.delete_from_storage") as mock_del_zip, \
          patch("fastapi_app.services.rating_service.get_artifact_metadata",
@@ -244,7 +251,8 @@ def test_update_artifact_delete_old_zip_failure():
                new_callable=AsyncMock) as mock_update:
 
         mock_get.return_value = {
-            "id": 1, "name": "model", "type": "model", "s3_prefix": "old-prefix", "zip_key": "old.zip"
+            "id": 1, "name": "model", "type": "model",
+            "s3_prefix": "old-prefix", "zip_key": "old.zip"
         }
         mock_del_obj.return_value = 5
         mock_del_zip.side_effect = Exception("Zip doesn't exist")  # Error on old zip delete
@@ -267,7 +275,8 @@ def test_update_artifact_delete_old_zip_failure():
 
 def test_update_artifact_existing_archive():
     """Test update when new archive already exists"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.delete_objects") as mock_del, \
          patch("fastapi_app.services.rating_service.get_artifact_metadata",
                new_callable=AsyncMock) as mock_meta, \
@@ -298,7 +307,8 @@ def test_update_artifact_existing_archive():
 
 def test_update_artifact_db_update_failure():
     """Test when database update fails"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.delete_objects"), \
          patch("fastapi_app.services.rating_service.get_artifact_metadata",
                new_callable=AsyncMock) as mock_meta, \
@@ -333,7 +343,8 @@ def test_update_artifact_db_update_failure():
 
 def test_delete_artifact_preserves_storage():
     """Test that delete preserves storage files"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.artifact_service.delete_artifact",
                new_callable=AsyncMock) as mock_delete:
 

@@ -10,6 +10,7 @@ from fastapi_app.services import license_service
 
 # ========== Normalize License Tests ==========
 
+
 def test_normalize_license_basic():
     """Test basic license normalization"""
     assert license_service.normalize_license("MIT") == "mit"
@@ -508,7 +509,8 @@ def test_detect_license_exception_handling():
 @pytest.mark.asyncio
 async def test_get_model_license_artifact_not_found():
     """Test when artifact doesn't exist in database"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         mock_get.return_value = None
         result = await license_service.get_model_license_from_db(999)
         assert result is None
@@ -517,7 +519,8 @@ async def test_get_model_license_artifact_not_found():
 @pytest.mark.asyncio
 async def test_get_model_license_not_a_model():
     """Test when artifact is not a model"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         mock_get.return_value = {"url": "https://url.com", "type": "dataset"}
         result = await license_service.get_model_license_from_db(1)
         assert result is None
@@ -526,7 +529,8 @@ async def test_get_model_license_not_a_model():
 @pytest.mark.asyncio
 async def test_get_model_license_from_context():
     """Test getting license from context _license_detected"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("src.core.build_context_for_url") as mock_build:
 
         mock_get.return_value = {"url": "https://hf.co/model", "type": "model"}
@@ -543,7 +547,8 @@ async def test_get_model_license_from_context():
 @pytest.mark.asyncio
 async def test_get_model_license_manual_classification_hf():
     """Test manual license extraction for HuggingFace"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_hf") as mock_collect, \
          patch("src.metrics.license_metric._classify") as mock_classify:
@@ -566,7 +571,8 @@ async def test_get_model_license_manual_classification_hf():
 @pytest.mark.asyncio
 async def test_get_model_license_manual_classification_github():
     """Test manual license extraction for GitHub"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_github") as mock_collect, \
          patch("src.metrics.license_metric._classify") as mock_classify:
@@ -589,7 +595,8 @@ async def test_get_model_license_manual_classification_github():
 @pytest.mark.asyncio
 async def test_get_model_license_unknown_classification():
     """Test when classification returns unknown"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_hf") as mock_collect, \
          patch("src.metrics.license_metric._classify") as mock_classify:
@@ -612,7 +619,8 @@ async def test_get_model_license_unknown_classification():
 @pytest.mark.asyncio
 async def test_get_model_license_no_candidates():
     """Test when no license candidates are found"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_github") as mock_collect:
 
@@ -633,7 +641,8 @@ async def test_get_model_license_no_candidates():
 @pytest.mark.asyncio
 async def test_get_model_license_exception():
     """Test exception handling in get_model_license_from_db"""
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         mock_get.side_effect = Exception("Database error")
 
         result = await license_service.get_model_license_from_db(1)

@@ -1,7 +1,5 @@
 import os
-import sys
-import pytest
-from unittest.mock import MagicMock, patch, mock_open
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from fastapi_app.main import app
 from fastapi_app.api import health
@@ -9,6 +7,7 @@ from fastapi_app.api import health
 client = TestClient(app)
 
 # === Legacy Endpoint Tests ===
+
 
 def test_legacy_health_check():
     """Test the legacy /health endpoint"""
@@ -18,11 +17,12 @@ def test_legacy_health_check():
 
 # === Database Health Tests ===
 
+
 def test_check_database_health_success():
     """Test database check returning OK"""
     with patch("fastapi_app.api.health.get_db") as mock_get_db, \
          patch("time.time", side_effect=[100.0, 100.1]):  # 0.1s elapsed
-        
+
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_get_db.return_value.__enter__.return_value = mock_conn
@@ -33,17 +33,18 @@ def test_check_database_health_success():
         ]
 
         status, issues, metrics = health.check_database_health()
-        
+
         assert status == "ok"
         assert len(issues) == 0
         assert metrics["artifact_count"] == 42
         assert metrics["response_time_ms"] == 100.0
 
+
 def test_check_database_health_slow():
     """Test database check returning DEGRADED due to latency"""
     with patch("fastapi_app.api.health.get_db") as mock_get_db, \
          patch("time.time", side_effect=[100.0, 101.5]):  # 1.5s elapsed
-        
+
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_get_db.return_value.__enter__.return_value = mock_conn
@@ -51,10 +52,11 @@ def test_check_database_health_slow():
         mock_cursor.fetchone.side_effect = [(1,), (10,)]
 
         status, issues, metrics = health.check_database_health()
-        
+
         assert status == "degraded"
         assert len(issues) == 1
         assert issues[0].code == "DB_SLOW"
+
 
 def test_check_database_health_exception():
     """Test database check returning CRITICAL on connection error"""
@@ -62,11 +64,12 @@ def test_check_database_health_exception():
         mock_get_db.return_value.__enter__.side_effect = Exception("Connection refused")
 
         status, issues, metrics = health.check_database_health()
-        
+
         assert status == "critical"
         assert issues[0].code == "DB_CONNECTION_FAILED"
 
 # === Storage Health Tests (Local) ===
+
 
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "true", "LOCAL_STORAGE_DIR": "/tmp/test"})
 def test_check_local_storage_missing_dir():
@@ -76,10 +79,11 @@ def test_check_local_storage_missing_dir():
         mock_path = MagicMock()
         mock_path.exists.return_value = False
         mock_path_cls.return_value = mock_path
-        
+
         status, issues, metrics = health.check_storage_health()
         assert status == "critical"
         assert issues[0].code == "STORAGE_DIR_MISSING"
+
 
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "true"})
 def test_check_local_storage_not_a_dir():
@@ -89,10 +93,11 @@ def test_check_local_storage_not_a_dir():
         mock_path.exists.return_value = True
         mock_path.is_dir.return_value = False
         mock_path_cls.return_value = mock_path
-        
+
         status, issues, metrics = health.check_storage_health()
         assert status == "critical"
         assert issues[0].code == "STORAGE_NOT_DIR"
+
 
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "true"})
 def test_check_local_storage_write_failure():
@@ -107,10 +112,11 @@ def test_check_local_storage_write_failure():
         # Ensure path division returns test_file mock
         mock_path.__truediv__.return_value = test_file
         mock_path_cls.return_value = mock_path
-        
+
         status, issues, metrics = health.check_storage_health()
         assert status == "critical"
         assert issues[0].code == "STORAGE_WRITE_FAILED"
+
 
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "true"})
 def test_check_local_storage_success_with_size():
@@ -119,55 +125,58 @@ def test_check_local_storage_success_with_size():
         mock_path = MagicMock()
         mock_path.exists.return_value = True
         mock_path.is_dir.return_value = True
-        
+
         # Mock successful write/unlink
         test_file = MagicMock()
         mock_path.__truediv__.return_value = test_file
-        
+
         # Mock rglob for size calculation
         mock_file_item = MagicMock()
         mock_file_item.is_file.return_value = True
         mock_file_item.stat.return_value.st_size = 1024
         mock_path.rglob.return_value = [mock_file_item, mock_file_item]
-        
+
         mock_path_cls.return_value = mock_path
 
         status, issues, metrics = health.check_storage_health()
-        
+
         assert status == "ok"
         assert metrics["total_size_bytes"] == 2048
 
 # === Storage Health Tests (S3) ===
+
 
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "false", "AWS_BUCKET": "test-bucket"})
 def test_check_s3_health_success():
     """Test S3 check success"""
     with patch("boto3.client") as mock_boto, \
          patch("time.time", side_effect=[100.0, 100.2]):
-        
+
         status, issues, metrics = health.check_storage_health()
         assert status == "ok"
         mock_boto.return_value.head_bucket.assert_called_with(Bucket="test-bucket")
 
+
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "false"})
 def test_check_s3_health_slow():
     """Test S3 check slow response"""
-    with patch("boto3.client") as mock_boto, \
-         patch("time.time", side_effect=[100.0, 103.0]): # 3s latency
-        
+    with patch("time.time", side_effect=[100.0, 103.0]):  # 3s latency
+
         status, issues, metrics = health.check_storage_health()
         assert status == "degraded"
         assert issues[0].code == "S3_SLOW"
+
 
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "false"})
 def test_check_s3_health_failure():
     """Test S3 connection failure"""
     with patch("boto3.client") as mock_boto:
         mock_boto.return_value.head_bucket.side_effect = Exception("AWS Down")
-        
+
         status, issues, metrics = health.check_storage_health()
         assert status == "critical"
         assert issues[0].code == "S3_CONNECTION_FAILED"
+
 
 def test_check_storage_general_exception():
     """Test unexpected exception during storage check setup"""
@@ -175,12 +184,13 @@ def test_check_storage_general_exception():
     # We patch the imported name in the module, not the pathlib source
     with patch.dict(os.environ, {"USE_LOCAL_STORAGE": "true"}), \
          patch("fastapi_app.api.health.Path", side_effect=Exception("Unexpected")):
-        
+
         status, issues, metrics = health.check_storage_health()
         assert status == "unknown"
         assert issues[0].code == "STORAGE_CHECK_ERROR"
 
 # === API Server Health Tests ===
+
 
 def test_check_api_server_health_success():
     """Test API server health OK"""
@@ -198,17 +208,19 @@ def test_check_api_server_health_success():
         assert status == "ok"
         assert metrics["memory_usage_mb"] == 500.0
 
+
 def test_check_api_server_health_high_memory():
     """Test API server health degraded due to high memory"""
     mock_psutil = MagicMock()
     mock_process = MagicMock()
-    mock_process.memory_info.return_value.rss = 3 * 1024 * 1024 * 1024 # 3GB
+    mock_process.memory_info.return_value.rss = 3 * 1024 * 1024 * 1024  # 3GB
     mock_psutil.Process.return_value = mock_process
 
     with patch.dict("sys.modules", {"psutil": mock_psutil}):
         status, issues, metrics = health.check_api_server_health()
         assert status == "degraded"
         assert issues[0].code == "HIGH_MEMORY"
+
 
 def test_check_api_server_health_no_psutil():
     """Test graceful degradation when psutil is missing"""
@@ -220,18 +232,19 @@ def test_check_api_server_health_no_psutil():
 
 # === Components Endpoint Integration Tests ===
 
+
 def test_health_components_endpoint():
     """Test the aggregated components endpoint"""
     with patch("fastapi_app.api.health.check_database_health") as mock_db, \
          patch("fastapi_app.api.health.check_storage_health") as mock_storage, \
          patch("fastapi_app.api.health.check_api_server_health") as mock_api:
-        
+
         mock_db.return_value = ("ok", [], {})
         mock_storage.return_value = ("ok", [], {})
         mock_api.return_value = ("ok", [], {})
 
         response = client.get("/health/components")
-        
+
         assert response.status_code == 200
         data = response.json()
         assert len(data["components"]) == 3
@@ -239,13 +252,14 @@ def test_health_components_endpoint():
         assert "database" in ids
         assert "api_server" in ids
 
+
 def test_health_components_with_timeline():
     """Test components endpoint with timeline included"""
     with patch("fastapi_app.api.health.check_database_health", return_value=("ok", [], {})), \
          patch("fastapi_app.api.health.check_storage_health", return_value=("ok", [], {})), \
          patch("fastapi_app.api.health.check_api_server_health", return_value=("ok", [], {})), \
          patch("fastapi_app.services.cloudwatch_service.get_request_metrics") as mock_metrics:
-        
+
         mock_metrics.return_value = {
             "data": [],
             "window_start": "2023-01-01",
@@ -254,19 +268,21 @@ def test_health_components_with_timeline():
         }
 
         response = client.get("/health/components?includeTimeline=true")
-        
+
         assert response.status_code == 200
         assert response.json()["request_metrics"] is not None
+
 
 def test_health_components_timeline_failure():
     """Test graceful failure when fetching CloudWatch metrics"""
     with patch("fastapi_app.api.health.check_database_health", return_value=("ok", [], {})), \
          patch("fastapi_app.api.health.check_storage_health", return_value=("ok", [], {})), \
          patch("fastapi_app.api.health.check_api_server_health", return_value=("ok", [], {})), \
-         patch("fastapi_app.services.cloudwatch_service.get_request_metrics", side_effect=Exception("CW Fail")):
-        
+         patch("fastapi_app.services.cloudwatch_service.get_request_metrics",
+               side_effect=Exception("CW Fail")):
+
         response = client.get("/health/components?includeTimeline=true")
-        
+
         # Should still succeed, just without request_metrics
         assert response.status_code == 200
         assert response.json()["request_metrics"] is None

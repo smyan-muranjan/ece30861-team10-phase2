@@ -1,11 +1,12 @@
 from unittest.mock import MagicMock, patch, AsyncMock
-import pytest
 from fastapi_app.models import ArtifactMetadata, ArtifactType, Artifact
 
 # === 1. Search by Regex (/artifact/byRegEx) ===
 
+
 def test_search_regex_success(client):
-    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex", new_callable=AsyncMock) as mock_search:
+    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex",
+               new_callable=AsyncMock) as mock_search:
         mock_search.return_value = [{"id": 1, "name": "found-model",
                                      "type": "model", "version": "1.0"}]
 
@@ -23,7 +24,8 @@ def test_search_regex_empty(client):
 
 
 def test_search_regex_not_found(client):
-    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex", new_callable=AsyncMock) as mock_search:
+    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex",
+               new_callable=AsyncMock) as mock_search:
         mock_search.return_value = []
 
         response = client.post("/artifact/byRegEx", json={"regex": "missing"})
@@ -33,7 +35,8 @@ def test_search_regex_not_found(client):
 
 
 def test_search_regex_invalid_pattern(client):
-    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex", new_callable=AsyncMock) as mock_search:
+    with patch("fastapi_app.services.artifact_service.search_artifacts_by_regex",
+               new_callable=AsyncMock) as mock_search:
         mock_search.side_effect = ValueError("Bad regex")
 
         response = client.post("/artifact/byRegEx", json={"regex": "["})
@@ -43,17 +46,21 @@ def test_search_regex_invalid_pattern(client):
 
 # === 2. Create Artifact (/artifact/{type}) ===
 
+
 def test_create_artifact_success(client):
     # The API now delegates to ingestion_service.ingest_artifact
-    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
-        
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
+
         # Mock successful return
         mock_ingest.return_value = Artifact(
-            metadata=ArtifactMetadata(name="my-model", id=1, type=ArtifactType.model, version="1.0"),
+            metadata=ArtifactMetadata(name="my-model", id=1,
+                                      type=ArtifactType.model, version="1.0"),
             data={"url": "http://github.com/a/b"}
         )
 
-        response = client.post("/artifact/model", json={"url": "http://github.com/a/b", "name": "my-model"})
+        response = client.post("/artifact/model",
+                               json={"url": "http://github.com/a/b", "name": "my-model"})
 
         assert response.status_code == 201
         assert response.json()["metadata"]["name"] == "my-model"
@@ -62,7 +69,8 @@ def test_create_artifact_success(client):
 def test_create_artifact_type_mismatch(client):
     # This logic is handled inside ingest_artifact, so we mock it raising HTTPException
     from fastapi import HTTPException
-    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
         mock_ingest.side_effect = HTTPException(status_code=400, detail="Type mismatch")
 
         response = client.post("/artifact/model", json={"url": "http://u"})
@@ -73,7 +81,8 @@ def test_create_artifact_type_mismatch(client):
 
 def test_create_artifact_already_exists(client):
     from fastapi import HTTPException
-    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
         mock_ingest.side_effect = HTTPException(status_code=409, detail="Artifact already exists")
 
         response = client.post("/artifact/model", json={"url": "http://u"})
@@ -84,8 +93,10 @@ def test_create_artifact_already_exists(client):
 
 def test_create_artifact_rating_fail_threshold(client):
     from fastapi import HTTPException
-    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
-        mock_ingest.side_effect = HTTPException(status_code=424, detail="Artifact rating below threshold")
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
+        mock_ingest.side_effect = HTTPException(status_code=424,
+                                                detail="Artifact rating below threshold")
 
         response = client.post("/artifact/model", json={"url": "http://u"})
 
@@ -95,7 +106,8 @@ def test_create_artifact_rating_fail_threshold(client):
 
 def test_create_artifact_rating_exception(client):
     from fastapi import HTTPException
-    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
         mock_ingest.side_effect = HTTPException(status_code=400, detail="Failed to rate artifact")
 
         response = client.post("/artifact/model", json={"url": "http://u"})
@@ -105,9 +117,11 @@ def test_create_artifact_rating_exception(client):
 
 
 def test_create_artifact_dataset_skip_rating(client):
-    with patch("fastapi_app.services.ingestion_service.ingest_artifact", new_callable=AsyncMock) as mock_ingest:
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
         mock_ingest.return_value = Artifact(
-            metadata=ArtifactMetadata(name="my-data", id=1, type=ArtifactType.dataset, version="1.0"),
+            metadata=ArtifactMetadata(name="my-data", id=1,
+                                      type=ArtifactType.dataset, version="1.0"),
             data={"url": "http://u"}
         )
 
@@ -117,13 +131,15 @@ def test_create_artifact_dataset_skip_rating(client):
 
 # === 3. Get Artifact (/artifacts/{type}/{id}) ===
 
+
 def test_get_artifact_success(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.generate_download_url") as mock_url:
 
         # Return dict as expected by the service
         mock_get.return_value = {
-            "id": 1, "name": "m", "version": "1.0", "type": "model", 
+            "id": 1, "name": "m", "version": "1.0", "type": "model",
             "url": "url", "s3_prefix": "pre", "zip_key": "key.zip"
         }
         mock_url.return_value = "http://dl"
@@ -134,7 +150,8 @@ def test_get_artifact_success(client):
 
 
 def test_get_artifact_not_found(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         mock_get.return_value = None
 
         response = client.get("/artifacts/model/99")
@@ -142,7 +159,8 @@ def test_get_artifact_not_found(client):
 
 
 def test_get_artifact_type_mismatch(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         # Return a 'code' artifact
         mock_get.return_value = {
             "id": 1, "name": "m", "version": "1.0", "type": "code",
@@ -155,20 +173,25 @@ def test_get_artifact_type_mismatch(client):
 
 # === 4. Update Artifact (/artifacts/{type}/{id}) ===
 
+
 def test_update_artifact_success(client):
     # Update uses several services
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.delete_objects") as mock_del_obj, \
-         patch("fastapi_app.services.storage_adapter.delete_from_storage") as mock_del_file, \
-         patch("fastapi_app.services.rating_service.get_artifact_metadata", new_callable=AsyncMock) as mock_meta, \
-         patch("fastapi_app.services.download_service.download_artifact_to_storage", new_callable=AsyncMock) as mock_dl, \
-         patch("fastapi_app.services.zip_service.create_zip_from_storage", new_callable=AsyncMock) as mock_zip, \
-         patch("fastapi_app.services.artifact_service.update_artifact", new_callable=AsyncMock) as mock_update, \
+         patch("fastapi_app.services.rating_service.get_artifact_metadata",
+               new_callable=AsyncMock) as mock_meta, \
+         patch("fastapi_app.services.download_service.download_artifact_to_storage",
+               new_callable=AsyncMock) as mock_dl, \
+         patch("fastapi_app.services.zip_service.create_zip_from_storage",
+               new_callable=AsyncMock) as mock_zip, \
+         patch("fastapi_app.services.artifact_service.update_artifact",
+               new_callable=AsyncMock) as mock_update, \
          patch("fastapi_app.services.storage_adapter.object_exists") as mock_exists:
 
         # Mock initial fetch
         mock_get.return_value = {
-            "id": 1, "name": "my-model", "type": "model", 
+            "id": 1, "name": "my-model", "type": "model",
             "s3_prefix": "old-prefix", "zip_key": "old.zip"
         }
 
@@ -189,6 +212,7 @@ def test_update_artifact_success(client):
         assert response.status_code == 200
         mock_del_obj.assert_called()   # Should delete old prefix
 
+
 def test_update_artifact_id_mismatch(client):
     payload = {"metadata": {"name": "n", "id": 2, "type": "model"}, "data": {"url": "u"}}
     response = client.put("/artifacts/model/1", json=payload)
@@ -197,9 +221,10 @@ def test_update_artifact_id_mismatch(client):
 
 
 def test_update_artifact_name_mismatch(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         mock_get.return_value = {
-            "id": 1, "name": "stored-name", "type": "model", 
+            "id": 1, "name": "stored-name", "type": "model",
             "s3_prefix": "p", "zip_key": "z"
         }
 
@@ -212,8 +237,10 @@ def test_update_artifact_name_mismatch(client):
 
 # === 5. List Artifacts (/artifacts) ===
 
+
 def test_list_artifacts_success(client):
-    with patch("fastapi_app.services.artifact_service.search_artifacts", new_callable=AsyncMock) as mock_search:
+    with patch("fastapi_app.services.artifact_service.search_artifacts",
+               new_callable=AsyncMock) as mock_search:
         mock_search.return_value = ([{"id": 1, "name": "a", "type": "model", "version": "1"}], 1)
 
         query = [{"name": "a"}]
@@ -224,7 +251,8 @@ def test_list_artifacts_success(client):
 
 
 def test_list_artifacts_too_many(client):
-    with patch("fastapi_app.services.artifact_service.search_artifacts", new_callable=AsyncMock) as mock_search:
+    with patch("fastapi_app.services.artifact_service.search_artifacts",
+               new_callable=AsyncMock) as mock_search:
         # Return 1001 items
         items = [{"id": i, "name": str(i), "type": "model"} for i in range(1001)]
         mock_search.return_value = (items, 1001)
@@ -236,9 +264,12 @@ def test_list_artifacts_too_many(client):
 
 # === 6. Rate Model (/artifact/model/{id}/rate) ===
 
+
 def test_rate_model_success(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
-         patch("fastapi_app.services.artifact_service.get_rating", new_callable=AsyncMock) as mock_rate:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
+         patch("fastapi_app.services.artifact_service.get_rating",
+               new_callable=AsyncMock) as mock_rate:
 
         mock_get.return_value = {"id": 1, "type": "model"}
         mock_rate.return_value = {
@@ -263,23 +294,28 @@ def test_rate_model_success(client):
 
 
 def test_rate_model_not_found(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         mock_get.return_value = None
         response = client.get("/artifact/model/1/rate")
         assert response.status_code == 404
 
 
 def test_rate_model_bad_type(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get:
         mock_get.return_value = {"id": 1, "type": "dataset"}
         response = client.get("/artifact/model/1/rate")
         assert response.status_code == 400
 
 # === 7. Lineage (/artifact/model/{id}/lineage) ===
 
+
 def test_lineage_success(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get_lineage:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db",
+               new_callable=AsyncMock) as mock_get_lineage:
 
         mock_get.return_value = {"id": 1, "type": "model"}
         mock_get_lineage.return_value = MagicMock(nodes=[], edges=[])
@@ -289,9 +325,12 @@ def test_lineage_success(client):
 
 # === 8. License Check (/artifact/model/{id}/license-check) ===
 
+
 def test_license_check_success(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
-         patch("fastapi_app.services.license_service.get_model_license_from_db", new_callable=AsyncMock) as mock_get_lic, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
+         patch("fastapi_app.services.license_service.get_model_license_from_db",
+               new_callable=AsyncMock) as mock_get_lic, \
          patch("fastapi_app.services.license_service.detect_license_from_github") as mock_detect, \
          patch("fastapi_app.services.license_service.check_compatibility") as mock_check:
 
@@ -308,8 +347,10 @@ def test_license_check_success(client):
 
 
 def test_license_check_unknown_model_license(client):
-    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
-         patch("fastapi_app.services.license_service.get_model_license_from_db", new_callable=AsyncMock) as mock_get_lic:
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id",
+               new_callable=AsyncMock) as mock_get, \
+         patch("fastapi_app.services.license_service.get_model_license_from_db",
+               new_callable=AsyncMock) as mock_get_lic:
 
         mock_get.return_value = {"id": 1, "type": "model"}
         mock_get_lic.return_value = "unknown"
@@ -319,6 +360,7 @@ def test_license_check_unknown_model_license(client):
         assert response.json() is False
 
 # === 9. Not Implemented / Audit / Cost / Reset ===
+
 
 def test_not_implemented_endpoints(client):
     # Depending on implementation state, these might be 200, 404 or 501

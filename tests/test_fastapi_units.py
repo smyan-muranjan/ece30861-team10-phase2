@@ -116,7 +116,7 @@ def test_parse_lineage():
     with patch("fastapi_app.services.lineage_service.find_artifact_by_name") as mock_find:
         mock_find.side_effect = lambda n: {"id": hash(n), "name": n, "type": "model"}
         nodes, edges = lineage_service.parse_lineage_from_metadata(metadata, 10, "me")
-        
+
         # 3 nodes: me (10), bert (hash), squad (hash)
         assert len(nodes) == 3
         # 2 edges: bert->me, squad->me
