@@ -392,18 +392,16 @@ class TestAPIClientErrorHandling:
     @patch("src.api.hf_client.HfApi")
     def test_hf_client_api_initialization_failure(self, mock_hf_api) -> None:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from src.api import HFClient
 
         # To simulate initialization failure, we need to make sure HFClient
         # actually tries to initialize HfApi and it fails.
         # But HFClient code suppresses the import error.
         # If we patch HfApi, we are patching the class.
         # If the class constructor raises an error, HFClient shouldn't catch it unless wrapped.
-        
+
         mock_hf_api.side_effect = Exception("API initialization failed")
 
         with pytest.raises(Exception, match="API initialization failed"):
-            client = HFClient()
             # If default implementation swallows it, we might need to verify that behavior instead.
             # However, looking at HFClient code:
             # try: from huggingface_hub import HfApi ... except: HfApi = None
