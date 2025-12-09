@@ -3,7 +3,7 @@ Comprehensive tests for lineage_service.py
 Targets 80%+ coverage including README parsing, lineage extraction, and database operations
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
@@ -387,8 +387,7 @@ async def test_save_lineage_database_error():
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db:
         mock_db.side_effect = Exception("Database error")
 
-        edges = [ArtifactLineageEdge(from_node_artifact_id=2, to_node_artifact_id=1,
-                                     relationship="base")]
+        edges = [ArtifactLineageEdge(from_node_artifact_id=2, to_node_artifact_id=1, relationship="base")]
 
         with pytest.raises(Exception):
             await lineage_service.save_lineage_to_db(1, edges)
@@ -511,11 +510,10 @@ async def test_get_lineage_database_error():
 async def test_build_lineage_graph_success():
     """Test successful lineage graph building"""
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
-         patch("fastapi_app.services.lineage_service."
-               "extract_metadata_from_readme") as mock_extract, \
+         patch("fastapi_app.services.lineage_service.extract_metadata_from_readme", new_callable=AsyncMock) as mock_extract, \
          patch("fastapi_app.services.lineage_service.find_artifact_by_name") as mock_find, \
-         patch("fastapi_app.services.lineage_service.save_lineage_to_db") as mock_save, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+         patch("fastapi_app.services.lineage_service.save_lineage_to_db", new_callable=AsyncMock) as mock_save, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get:
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -527,6 +525,8 @@ async def test_build_lineage_graph_success():
         mock_find.return_value = {"id": 2, "name": "parent", "type": "model"}
         mock_get.return_value = MagicMock(nodes=[], edges=[])
 
+        await lineage_service.build_lineage_graph(1)
+
         mock_save.assert_called_once()
 
 
@@ -534,7 +534,7 @@ async def test_build_lineage_graph_success():
 async def test_build_lineage_artifact_not_found():
     """Test when artifact doesn't exist"""
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get:
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -554,7 +554,7 @@ async def test_build_lineage_artifact_not_found():
 async def test_build_lineage_not_a_model():
     """Test when artifact is not a model"""
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get:
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -574,10 +574,9 @@ async def test_build_lineage_not_a_model():
 async def test_build_lineage_no_metadata():
     """Test when no metadata is found"""
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
-         patch("fastapi_app.services.lineage_service."
-               "extract_metadata_from_readme") as mock_extract, \
-         patch("fastapi_app.services.lineage_service.save_lineage_to_db") as mock_save, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+         patch("fastapi_app.services.lineage_service.extract_metadata_from_readme", new_callable=AsyncMock) as mock_extract, \
+         patch("fastapi_app.services.lineage_service.save_lineage_to_db", new_callable=AsyncMock) as mock_save, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get:
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -588,6 +587,8 @@ async def test_build_lineage_no_metadata():
         mock_extract.return_value = None
         mock_get.return_value = MagicMock(nodes=[], edges=[])
 
+        await lineage_service.build_lineage_graph(1)
+
         # Should clear edges when no metadata
         mock_save.assert_called_with(1, [])
 
@@ -596,10 +597,9 @@ async def test_build_lineage_no_metadata():
 async def test_build_lineage_no_edges_parsed():
     """Test when metadata exists but no lineage edges"""
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
-         patch("fastapi_app.services.lineage_service."
-               "extract_metadata_from_readme") as mock_extract, \
-         patch("fastapi_app.services.lineage_service.save_lineage_to_db") as mock_save, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+         patch("fastapi_app.services.lineage_service.extract_metadata_from_readme", new_callable=AsyncMock) as mock_extract, \
+         patch("fastapi_app.services.lineage_service.save_lineage_to_db", new_callable=AsyncMock) as mock_save, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get:
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -610,6 +610,8 @@ async def test_build_lineage_no_edges_parsed():
         mock_extract.return_value = {"license": "mit"}  # No base_model
         mock_get.return_value = MagicMock(nodes=[], edges=[])
 
+        await lineage_service.build_lineage_graph(1)
+
         # Should save empty edges
         mock_save.assert_called_with(1, [])
 
@@ -618,9 +620,9 @@ async def test_build_lineage_no_edges_parsed():
 async def test_build_lineage_with_readme_content():
     """Test building with pre-provided README content"""
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
-         patch("fastapi_app.services.lineage_service."
-               "extract_metadata_from_readme") as mock_extract, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+         patch("fastapi_app.services.lineage_service.extract_metadata_from_readme", new_callable=AsyncMock) as mock_extract, \
+         patch("fastapi_app.services.lineage_service.save_lineage_to_db", new_callable=AsyncMock) as mock_save, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get:
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -632,11 +634,11 @@ async def test_build_lineage_with_readme_content():
         mock_get.return_value = MagicMock(nodes=[], edges=[])
 
         readme = "---\nbase_model: parent\n---\n"
+        await lineage_service.build_lineage_graph(1, readme_content=readme)
 
         # Should pass README to extract function
         mock_extract.assert_called_with(
-            {"id": 1, "name": "model", "type": "model", "s3_prefix": "p",
-             "zip_key": "k", "url": "url"},
+            {"id": 1, "name": "model", "type": "model", "s3_prefix": "p", "zip_key": "k", "url": "url"},
             readme
         )
 
@@ -645,9 +647,8 @@ async def test_build_lineage_with_readme_content():
 async def test_build_lineage_error_fallback():
     """Test fallback to DB lineage on error"""
     with patch("fastapi_app.services.lineage_service.get_db") as mock_db, \
-         patch("fastapi_app.services.lineage_service."
-               "extract_metadata_from_readme") as mock_extract, \
-         patch("fastapi_app.services.lineage_service.get_lineage_from_db") as mock_get:
+         patch("fastapi_app.services.lineage_service.extract_metadata_from_readme", new_callable=AsyncMock) as mock_extract, \
+         patch("fastapi_app.services.lineage_service.get_lineage_from_db", new_callable=AsyncMock) as mock_get:
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
@@ -657,6 +658,8 @@ async def test_build_lineage_error_fallback():
         mock_cursor.fetchone.return_value = (1, "model", "model", "p", "k", "url")
         mock_extract.side_effect = Exception("Extraction failed")
         mock_get.return_value = MagicMock(nodes=[], edges=[])
+
+        await lineage_service.build_lineage_graph(1)
 
         # Should fall back to get_lineage_from_db
         assert mock_get.called

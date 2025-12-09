@@ -1,3 +1,4 @@
+import os
 from unittest.mock import patch
 
 import pytest
@@ -76,14 +77,28 @@ def test_parse_lineage_nested():
 async def test_create_zip_local():
     with patch("os.walk") as mock_walk, \
          patch("os.path.getsize") as mock_getsize, \
-         patch("os.path.exists") as mock_exists:
+         patch("os.path.exists") as mock_exists, \
+         patch("zipfile.ZipFile") as MockZipFile:
 
         mock_exists.return_value = False
         mock_walk.return_value = [("/root", [], ["file1.txt"])]
         mock_getsize.return_value = 100
 
-        # FIX: Added await
+        # Setup mock zipfile context manager
+        mock_zip_instance = MockZipFile.return_value.__enter__.return_value
+        # Ensure write doesn't do anything (it's a mock, so safe)
+
         result = await zip_service.create_zip_from_storage("prefix", "test.zip")
 
         assert "zip_key" in result
         assert result["file_count"] == 1
+
+        # Verify zipfile was created
+        # Use os.path.join to construct the expected path regardless of OS
+        expected_path = os.path.join("./local_storage", "test.zip")
+        
+        MockZipFile.assert_called_with(
+            expected_path,
+            "w",
+            zip_service.COMPRESSION_METHOD
+        )

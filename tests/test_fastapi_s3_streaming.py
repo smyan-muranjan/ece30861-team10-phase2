@@ -62,7 +62,8 @@ def test_stream_file_to_s3_error():
 
 def test_stream_url_to_s3_success():
     """Test successful URL streaming to S3"""
-    with patch("fastapi_app.services.s3_streaming.session") as mock_session:
+    with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
+         patch("fastapi_app.services.s3_streaming.s3_client") as mock_s3:
 
         mock_response = MagicMock()
         mock_response.raw = io.BytesIO(b"content from url")
@@ -75,6 +76,8 @@ def test_stream_url_to_s3_success():
 
         assert result["s3_key"] == "key.txt"
         assert result["size"] == 16
+        # Ensure upload_fileobj was called
+        mock_s3.upload_fileobj.assert_called_once()
 
 
 def test_stream_url_to_s3_no_content_length():
@@ -326,7 +329,8 @@ def test_download_huggingface_success():
     mock_hf.hf_hub_url.side_effect = lambda **kw: f"https://hf.co/{kw['filename']}"
 
     with patch.dict("sys.modules", {"huggingface_hub": mock_hf}):
-        with patch("fastapi_app.services.s3_streaming.session") as mock_session:
+        with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
+             patch("fastapi_app.services.s3_streaming.s3_client") as mock_s3:
 
             mock_response = MagicMock()
             mock_response.raw = io.BytesIO(b"file content")
@@ -341,6 +345,7 @@ def test_download_huggingface_success():
             assert result["file_count"] == 2
             assert result["total_size_bytes"] > 0
             assert "download_time_seconds" in result
+            assert mock_s3.upload_fileobj.call_count == 2
 
 
 def test_download_huggingface_file_failure():
@@ -350,7 +355,8 @@ def test_download_huggingface_file_failure():
     mock_hf.hf_hub_url.return_value = "https://hf.co/file"
 
     with patch.dict("sys.modules", {"huggingface_hub": mock_hf}):
-        with patch("fastapi_app.services.s3_streaming.session") as mock_session:
+        with patch("fastapi_app.services.s3_streaming.session") as mock_session, \
+             patch("fastapi_app.services.s3_streaming.s3_client"):
 
             # First file succeeds, second fails
             mock_response_good = MagicMock()
@@ -441,9 +447,18 @@ def test_download_github_with_git_suffix():
 
         MockZipReader.return_value.iter_files.return_value = []
 
-        # Verify .git was stripped
+        # Run the function
+        s3_streaming.download_github_to_s3_streaming(
+            "https://github.com/owner/repo.git", "bucket", "prefix"
+        )
+
+        # Verify session.get was called
+        assert mock_session.get.called
+
+        # Verify .git was stripped from URL constructed
         call_args = mock_session.get.call_args[0][0]
         assert "/repo.git/" not in call_args
+        assert "/repo/zipball" in call_args
 
 
 def test_download_github_with_token():
