@@ -25,15 +25,15 @@ from src.api.hf_client import (  # noqa: E402
 
 def test_hfclient_parse_tree_html_and_resolve_url():
     """Test HFClient _parse_tree_html and _resolve_url methods."""
-    from src.api import hf_client as hfc
 
     client = HFClient()
     # Patch _text_get to return HTML with two files
     html = '/id/blob/main/foo.py" /id/blob/main/bar.txt"'
-    hfc._text_get = lambda session, url: html
-    out = client._parse_tree_html("id", revision="main")
-    paths = [f.path for f in out]
-    assert "foo.py" in paths and "bar.txt" in paths
+
+    with patch("src.api.hf_client._text_get", return_value=html):
+        out = client._parse_tree_html("id", revision="main")
+        paths = [f.path for f in out]
+        assert "foo.py" in paths and "bar.txt" in paths
 
     # _resolve_url
     url = client._resolve_url("id", "foo.py", revision="main", repo_type="model")
@@ -42,16 +42,15 @@ def test_hfclient_parse_tree_html_and_resolve_url():
 
 def test_hfclient_get_readme_and_model_index_json_fallbacks():
     """Test HFClient get_readme and get_model_index_json fallback behavior."""
-    from src.api import hf_client as hfc
 
     client = HFClient()
     # Patch _text_get to return None for all
-    hfc._text_get = lambda session, url: None
-    assert client.get_readme("id") is None
+    with patch("src.api.hf_client._text_get", return_value=None):
+        assert client.get_readme("id") is None
 
     # Patch _json_get to return None for all
-    hfc._json_get = lambda session, url: None
-    assert client.get_model_index_json("id") is None
+    with patch("src.api.hf_client._json_get", return_value=None):
+        assert client.get_model_index_json("id") is None
 
 
 def test_hfclient_list_model_files_html_fallback():

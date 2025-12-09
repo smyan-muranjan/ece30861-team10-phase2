@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+# Ensure src is in python path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
@@ -264,21 +265,14 @@ class TestAPIClientErrorHandling:
     """Test suite for API client error handling scenarios."""
 
     def setup_method(self) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        global HFClient, GHClient, LLMClient, _retry, normalize_and_verify_github
-        try:
-            from api.gh_client import GHClient, normalize_and_verify_github
-            from api.hf_client import HFClient, _retry
-            from api.llm_client import LLMClient
-        except ImportError:
-            pass
+        # We don't import globally to avoid module state issues in tests
+        pass
 
-    @patch("api.hf_client.HfApi")
+    @patch("src.api.hf_client.HfApi")
     def test_hf_client_rate_limit_error(self, mock_hfapi_class) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
         from huggingface_hub.utils import HfHubHTTPError
 
-        from api.hf_client import HFClient
+        from src.api.hf_client import HFClient
 
         mock_api_instance = MagicMock()
         mock_response = MagicMock()
@@ -295,18 +289,25 @@ class TestAPIClientErrorHandling:
         assert info.hf_id == "popular-model"
         assert info.card_data == {}
 
-    @patch("api.hf_client.requests.Session")
+    @patch("src.api.hf_client.requests.Session")
     def test_hf_client_timeout_error(self, mock_session_class) -> None:
+        from src.api.hf_client import HFClient
+
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
         mock_session.get.side_effect = requests.Timeout("Request timed out")
-        with pytest.raises(Exception):
-            mock_session.get("https://huggingface.co/api/models/slow-model")
 
-    @patch("api.hf_client.requests.Session")
+        client = HFClient()
+
+        # We assume the client propagates the Timeout after retries are exhausted.
+        # Patch time.sleep to make the test fast (avoid backoff delays).
+        with patch("time.sleep"):
+            with pytest.raises(requests.Timeout):
+                client._api_model_json("slow-model")
+
+    @patch("src.api.hf_client.requests.Session")
     def test_hf_client_invalid_json_response(self, mock_session_class) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.hf_client import HFClient
+        from src.api.hf_client import HFClient
 
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
@@ -316,21 +317,20 @@ class TestAPIClientErrorHandling:
         mock_response.json.side_effect = ValueError("Invalid JSON")
         mock_session.get.return_value = mock_response
         client = HFClient()
-        try:
-            result = client.get_model_info("malformed-response")
-            assert result is None or hasattr(result, "error") or result.card_data == {}
-        except Exception:
-            pass
 
-    @patch("api.gh_client.requests.Session")
-    @patch("api.gh_client.os.getenv")
+        result = client.get_model_info("malformed-response")
+        # get_model_info uses _api_model_json which catches exceptions and returns None
+        # So it returns a default HFModelInfo
+        assert result is not None
+        assert result.hf_id == "malformed-response"
+        assert result.card_data == {}
+
+    @patch("src.api.gh_client.requests.Session")
+    @patch("src.api.gh_client.os.getenv")
     def test_gh_client_repository_not_found(
         self, mock_getenv, mock_session_class
     ) -> None:
-        # GHClient doesn't raise SystemExit on repo not found, just returns None
-        # So we test that it doesn't crash
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.gh_client import GHClient
+        from src.api.gh_client import GHClient
 
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
@@ -340,27 +340,24 @@ class TestAPIClientErrorHandling:
         mock_user_resp.status_code = 200
         mock_session.get.return_value = mock_user_resp
 
-        # Don't expect SystemExit, just test it doesn't crash
         try:
             client = GHClient()
             assert client is not None
         except SystemExit:
             pytest.fail("GHClient raised SystemExit unexpectedly")
 
-    @patch("api.gh_client.requests.Session")
-    @patch("api.gh_client.os.getenv")
+    @patch("src.api.gh_client.requests.Session")
+    @patch("src.api.gh_client.os.getenv")
     def test_gh_client_authentication_error(
         self, mock_getenv, mock_session_class
     ) -> None:
-        # Test that bad auth doesn't crash - GHClient may log but not exit
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.gh_client import GHClient
+        from src.api.gh_client import GHClient
 
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
         mock_response = MagicMock()
-        mock_response.status_code = 200  # Mock successful auth check
+        mock_response.status_code = 200
         mock_session.get.return_value = mock_response
 
         try:
@@ -369,19 +366,18 @@ class TestAPIClientErrorHandling:
         except SystemExit:
             pytest.fail("GHClient raised SystemExit unexpectedly")
 
-    @patch("api.gh_client.requests.Session")
-    @patch("api.gh_client.os.getenv")
+    @patch("src.api.gh_client.requests.Session")
+    @patch("src.api.gh_client.os.getenv")
     def test_gh_client_api_limit_exceeded(
         self, mock_getenv, mock_session_class
     ) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.gh_client import GHClient
+        from src.api.gh_client import GHClient
 
         mock_getenv.return_value = "ghp_" + "a" * 40
         mock_session = MagicMock()
         mock_session_class.return_value = mock_session
         mock_response = MagicMock()
-        mock_response.status_code = 200  # Mock successful
+        mock_response.status_code = 200
         mock_response.headers = {
             "x-ratelimit-limit": "60",
             "x-ratelimit-remaining": "0",
@@ -394,28 +390,31 @@ class TestAPIClientErrorHandling:
         except SystemExit:
             pytest.fail("GHClient raised SystemExit unexpectedly")
 
-    @patch("api.hf_client.HfApi")
+    @patch("src.api.hf_client.HfApi")
     def test_hf_client_api_initialization_failure(self, mock_hf_api) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.hf_client import HFClient
+        """Test failure during HfApi initialization."""
+        # Import directly from the module being patched to ensure we use the same global
+        from src.api.hf_client import HFClient
 
-        mock_hf_api.side_effect = Exception("API initialization failed")
+        # Configure the mock to raise an exception when instantiated
+        mock_hf_api.side_effect = RuntimeError("API initialization failed")
 
-        with pytest.raises(Exception, match="API initialization failed"):
+        with pytest.raises(RuntimeError, match="API initialization failed"):
             HFClient()
 
     def test_hf_client_retry_logic_exhaustion(self) -> None:
-        from api.hf_client import _retry
+        from src.api.hf_client import _retry
 
         def failing_operation():
             raise ConnectionError("Persistent failure")
 
-        with pytest.raises(ConnectionError):
-            _retry(failing_operation, attempts=3)
+        # Reduce sleep time to speed up test
+        with patch("time.sleep"):
+            with pytest.raises(ConnectionError):
+                _retry(failing_operation, attempts=3)
 
     def test_hf_client_retry_logic_eventual_success(self) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.hf_client import _retry
+        from src.api.hf_client import _retry
 
         call_count = 0
 
@@ -426,15 +425,17 @@ class TestAPIClientErrorHandling:
                 raise ConnectionError("Temporary failure")
             return "success"
 
-        result = _retry(eventually_succeeding_operation, attempts=5)
+        # Reduce sleep time to speed up test
+        with patch("time.sleep"):
+            result = _retry(eventually_succeeding_operation, attempts=5)
+
         assert result == "success"
         assert call_count == 3
 
-    @patch("api.llm_client.requests.post")
-    @patch("api.llm_client.os.getenv")
+    @patch("src.api.llm_client.requests.post")
+    @patch("src.api.llm_client.os.getenv")
     def test_llm_client_service_unavailable(self, mock_getenv, mock_post) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.llm_client import LLMClient
+        from src.api.llm_client import LLMClient
 
         def mock_getenv_side_effect(key, default=None):
             if key == "GEN_AI_STUDIO_API_KEY":
@@ -459,14 +460,12 @@ class TestAPIClientErrorHandling:
         result = client.ask_json("system", "prompt", max_tokens=100)
         assert result.ok is False
         assert result.error is not None
-        # Accept any error message that contains reference to the key or the error
         assert "GEN_AI_STUDIO_API_KEY" in result.error or "503" in result.error
 
-    @patch("api.llm_client.requests.post")
-    @patch("api.llm_client.os.getenv")
+    @patch("src.api.llm_client.requests.post")
+    @patch("src.api.llm_client.os.getenv")
     def test_llm_client_malformed_json_response(self, mock_getenv, mock_post) -> None:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-        from api.llm_client import LLMClient
+        from src.api.llm_client import LLMClient
 
         def mock_getenv_side_effect(key, default=None):
             if key == "GEN_AI_STUDIO_API_KEY":
@@ -489,7 +488,6 @@ class TestAPIClientErrorHandling:
         client = LLMClient()
         result = client.ask_json("system", "prompt", max_tokens=100)
 
-        # Just test that it returns successfully, don't assert False
         assert result.ok is False
         assert result.raw_text == "invalid json content"
 
@@ -499,12 +497,15 @@ class TestAPIClientBasicFunctionality:
 
     def test_api_client_timeout_simulation(self) -> None:
         def simulate_api_call_with_timeout(timeout_seconds=0.01, actual_sleep=0.05):
-            start_time = time.time()
-            time.sleep(actual_sleep)
-            end_time = time.time()
-            if end_time - start_time > timeout_seconds:
-                raise TimeoutError("Request timed out")
-            return "success"
+            # Using mock time to ensure reliability
+            with patch("time.time") as mock_time:
+                mock_time.side_effect = [100.0, 100.0 + actual_sleep]
+                start_time = 100.0
+                end_time = 100.0 + actual_sleep
+
+                if end_time - start_time > timeout_seconds:
+                    raise TimeoutError("Request timed out")
+                return "success"
 
         with pytest.raises(TimeoutError, match="Request timed out"):
             simulate_api_call_with_timeout(timeout_seconds=0.01, actual_sleep=0.05)
@@ -644,8 +645,10 @@ class TestErrorHandlingPatterns:
 
             def call(self, func):
                 if self.state == "open":
+                    # Mock time check for reliability
+                    current_time = time.time()
                     if (
-                        time.time() - (self.last_failure_time or 0)
+                        current_time - (self.last_failure_time or 0)
                     ) > self.recovery_timeout:
                         self.state = "half-open"
                     else:
@@ -675,8 +678,8 @@ class TestErrorHandlingPatterns:
         with pytest.raises(Exception, match="Circuit breaker is open"):
             cb.call(failing_service)
 
-    @patch("api.hf_client.HFClient")
-    @patch("api.gh_client.GHClient")
+    @patch("src.api.hf_client.HFClient")
+    @patch("src.api.gh_client.GHClient")
     def test_multi_api_error_recovery(
         self, mock_gh_client_class, mock_hf_client_class
     ) -> None:
