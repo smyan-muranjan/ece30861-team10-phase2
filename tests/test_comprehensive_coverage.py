@@ -1,8 +1,10 @@
 """
 Comprehensive tests for create_artifact
 """
-from unittest.mock import patch, AsyncMock
+from unittest.mock import AsyncMock, patch
+
 from fastapi.testclient import TestClient
+
 from fastapi_app.main import app
 from fastapi_app.models import Artifact, ArtifactMetadata, ArtifactType
 

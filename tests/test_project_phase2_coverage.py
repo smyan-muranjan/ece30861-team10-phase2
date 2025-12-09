@@ -1,9 +1,11 @@
 """
 Tests for Phase 2 Coverage
 """
-from unittest.mock import patch, AsyncMock
-from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, patch
+
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
 from fastapi_app.main import app
 from fastapi_app.models import Artifact, ArtifactMetadata, ArtifactType
 

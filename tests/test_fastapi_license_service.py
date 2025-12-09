@@ -4,8 +4,10 @@ Targets 80%+ coverage including license detection and compatibility checks
 """
 
 import base64
-from unittest.mock import MagicMock, patch, AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
+
 from fastapi_app.services import license_service
 
 # ========== Normalize License Tests ==========

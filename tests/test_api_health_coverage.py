@@ -1,10 +1,12 @@
 import os
 import sys
-from unittest.mock import MagicMock, patch
 from itertools import chain, count
+from unittest.mock import MagicMock, patch
+
 from fastapi.testclient import TestClient
-from fastapi_app.main import app
+
 from fastapi_app.api import health
+from fastapi_app.main import app
 
 client = TestClient(app)
 

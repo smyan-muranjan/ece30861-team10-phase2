@@ -6,8 +6,9 @@ Targets 80%+ coverage for all endpoints including error paths
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-from fastapi_app.models import ArtifactMetadata, ArtifactType, Artifact
+
 from fastapi_app.main import app
+from fastapi_app.models import Artifact, ArtifactMetadata, ArtifactType
 
 client = TestClient(app)
 
@@ -56,6 +57,7 @@ def test_search_regex_server_error():
 def test_create_artifact_type_mismatch_detected():
     """Test when URL category doesn't match path artifact_type"""
     from fastapi import HTTPException
+
     # Creating now uses ingest_artifact which handles metadata extraction
     with patch("fastapi_app.services.ingestion_service.ingest_artifact",
                new_callable=AsyncMock) as mock_ingest:

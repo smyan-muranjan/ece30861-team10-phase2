@@ -2,8 +2,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
-from fastapi_app.models import ArtifactMetadata, ArtifactType, Artifact
+
 from fastapi_app.main import app
+from fastapi_app.models import Artifact, ArtifactMetadata, ArtifactType
 
 
 @pytest.fixture

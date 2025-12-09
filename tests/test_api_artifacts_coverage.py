@@ -1,5 +1,6 @@
-from unittest.mock import MagicMock, patch, AsyncMock
-from fastapi_app.models import ArtifactMetadata, ArtifactType, Artifact
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi_app.models import Artifact, ArtifactMetadata, ArtifactType
 
 # === 1. Search by Regex (/artifact/byRegEx) ===
 

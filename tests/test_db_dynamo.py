@@ -4,10 +4,12 @@ Uses moto to mock DynamoDB.
 """
 
 import os
+from unittest.mock import MagicMock, patch
+
 import pytest
-from moto import mock_aws
 from botocore.exceptions import ClientError
-from unittest.mock import patch, MagicMock
+from moto import mock_aws
+
 from fastapi_app import db_dynamo
 
 # Setup dummy AWS credentials for moto

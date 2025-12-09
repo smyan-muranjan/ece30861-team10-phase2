@@ -1,7 +1,8 @@
-import pytest
-from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta
-from botocore.exceptions import ClientError, BotoCoreError
+from unittest.mock import MagicMock, patch
+
+import pytest
+from botocore.exceptions import BotoCoreError, ClientError
 
 # Import the module
 from fastapi_app.services import cloudwatch_service

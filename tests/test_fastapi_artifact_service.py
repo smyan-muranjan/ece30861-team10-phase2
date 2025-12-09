@@ -4,7 +4,7 @@ Targets 80%+ coverage including database operations, regex search, and cost calc
 """
 
 import json
-from unittest.mock import MagicMock, mock_open, patch, AsyncMock
+from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 
 import pytest
 

@@ -1,7 +1,9 @@
 import sys
-import pytest
-from unittest.mock import MagicMock, patch, mock_open
 from itertools import count
+from unittest.mock import MagicMock, mock_open, patch
+
+import pytest
+
 from fastapi_app import performance_test_client
 
 
