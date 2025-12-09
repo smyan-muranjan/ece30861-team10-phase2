@@ -8,6 +8,7 @@ exclude =
     __pycache__,
     .git,
     .mypy_cache,
-    .pytest_cache
-    local_storage/
+    .pytest_cache,
+    node_modules,
+    local_storage/,
     fastapi_app/local_storage/
