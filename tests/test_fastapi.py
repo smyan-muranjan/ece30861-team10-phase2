@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+
 from fastapi_app.database import get_db
 from fastapi_app.main import app
 
