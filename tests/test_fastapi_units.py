@@ -112,11 +112,15 @@ async def test_local_download_github(tmp_path):
 
 def test_parse_lineage():
     metadata = {"base_model": "bert", "dataset": "squad"}
+    # Use distinct IDs to avoid deduplication merging them
     with patch("fastapi_app.services.lineage_service.find_artifact_by_name") as mock_find:
-        mock_find.side_effect = lambda n: {"id": 1, "name": n, "type": "model"}
+        mock_find.side_effect = lambda n: {"id": hash(n), "name": n, "type": "model"}
         nodes, edges = lineage_service.parse_lineage_from_metadata(metadata, 10, "me")
-        assert len(nodes) == 2
-        assert len(edges) == 1
+        
+        # 3 nodes: me (10), bert (hash), squad (hash)
+        assert len(nodes) == 3
+        # 2 edges: bert->me, squad->me
+        assert len(edges) == 2
 
 # === License Service ===
 

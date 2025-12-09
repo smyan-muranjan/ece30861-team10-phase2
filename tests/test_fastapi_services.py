@@ -53,8 +53,10 @@ def test_parse_lineage_simple():
         nodes, edges = lineage_service.parse_lineage_from_metadata(config, artifact_id=1,
                                                                    artifact_name="my-model")
 
-        assert len(nodes) == 2
-        assert len(edges) == 1
+        # Expect 3 nodes: current artifact + base_model + training_dataset
+        assert len(nodes) == 3
+        # Expect 2 edges: base_model -> current, training_dataset -> current
+        assert len(edges) == 2
 
 
 def test_parse_lineage_nested():

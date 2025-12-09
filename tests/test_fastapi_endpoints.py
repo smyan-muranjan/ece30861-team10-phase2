@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
-
+from fastapi_app.models import ArtifactMetadata, ArtifactType, Artifact
 from fastapi_app.main import app
 
 
@@ -14,37 +14,15 @@ def client():
 
 
 def test_create_artifact_success(client):
-    # Use AsyncMock for async functions to avoid 500 errors
-    with patch("fastapi_app.api.artifacts.get_artifact_metadata",
-               new_callable=AsyncMock) as mock_meta, \
-         patch("fastapi_app.api.artifacts.check_artifact_exists",
-               new_callable=AsyncMock) as mock_exists, \
-         patch("fastapi_app.api.artifacts.create_artifact_db",
-               new_callable=AsyncMock) as mock_create_db, \
-         patch("fastapi_app.api.artifacts.rate_artifact", new_callable=AsyncMock) as mock_rate, \
-         patch("fastapi_app.api.artifacts.save_rating", new_callable=AsyncMock), \
-         patch("fastapi_app.api.artifacts.download_artifact_to_s3",
-               new_callable=AsyncMock) as mock_dl, \
-         patch("fastapi_app.services.zip_service.create_zip_from_storage",
-               new_callable=AsyncMock) as mock_zip, \
-         patch("fastapi_app.database.get_db") as mock_db, \
-         patch("fastapi_app.services.storage_adapter.generate_download_url",
-               return_value="http://dl"), \
-         patch("fastapi_app.services.storage_adapter.list_objects",
-               new_callable=AsyncMock, return_value=[]), \
-         patch("fastapi_app.services.storage_adapter.object_exists", return_value=False):
+    # Use ingestion_service.ingest_artifact mocking
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
 
         # Setup returns
-        mock_meta.return_value = ("model", "my-model", "1.0", MagicMock())
-        mock_exists.return_value = None
-        mock_create_db.return_value = 1
-        mock_rate.return_value = ({}, 0.8, True, {})
-        mock_dl.return_value = {"file_count": 5}
-        mock_zip.return_value = {"file_count": 1, "zip_size_bytes": 100}
-
-        # Mock DB context
-        mock_conn = MagicMock()
-        mock_db.return_value.__enter__.return_value = mock_conn
+        mock_ingest.return_value = Artifact(
+            metadata=ArtifactMetadata(name="my-model", id=1, type=ArtifactType.model, version="1.0"),
+            data={"url": "http://github.com/user/repo"}
+        )
 
         response = client.post("/artifact/model", json={"url": "http://github.com/user/repo"})
 
@@ -53,79 +31,47 @@ def test_create_artifact_success(client):
 
 
 def test_create_artifact_dataset_no_rating(client):
-    with patch("fastapi_app.api.artifacts.get_artifact_metadata",
-               new_callable=AsyncMock) as mock_meta, \
-         patch("fastapi_app.api.artifacts.check_artifact_exists",
-               new_callable=AsyncMock) as mock_exists, \
-         patch("fastapi_app.api.artifacts.create_artifact_db",
-               new_callable=AsyncMock) as mock_create_db, \
-         patch("fastapi_app.api.artifacts.rate_artifact",
-               new_callable=AsyncMock) as mock_rate, \
-         patch("fastapi_app.api.artifacts.download_artifact_to_s3",
-               new_callable=AsyncMock) as mock_dl, \
-         patch("fastapi_app.services.zip_service.create_zip_from_storage",
-               new_callable=AsyncMock) as mock_zip, \
-         patch("fastapi_app.database.get_db") as mock_db, \
-         patch("fastapi_app.services.storage_adapter.generate_download_url",
-               return_value="http://dl"), \
-         patch("fastapi_app.services.storage_adapter.list_objects",
-               new_callable=AsyncMock, return_value=[]), \
-         patch("fastapi_app.services.storage_adapter.object_exists",
-               return_value=False):
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
 
-        mock_meta.return_value = ("dataset", "my-data", "1.0", None)
-        mock_exists.return_value = None
-        mock_create_db.return_value = 1
-        mock_dl.return_value = {"file_count": 1}
-        # Fixed: Added zip_size_bytes to return value
-        mock_zip.return_value = {"file_count": 1, "zip_size_bytes": 1024}
-
-        mock_conn = MagicMock()
-        mock_db.return_value.__enter__.return_value = mock_conn
+        mock_ingest.return_value = Artifact(
+            metadata=ArtifactMetadata(name="my-data", id=1, type=ArtifactType.dataset, version="1.0"),
+            data={"url": "http://url"}
+        )
 
         response = client.post("/artifact/dataset", json={"url": "http://url"})
 
         assert response.status_code == 201
-        # Rating should NOT be called for dataset
-        mock_rate.assert_not_called()
 
 
 def test_create_artifact_exists(client):
-    with patch("fastapi_app.api.artifacts.get_artifact_metadata",
-               new_callable=AsyncMock) as mock_meta, \
-         patch("fastapi_app.api.artifacts.check_artifact_exists",
-               new_callable=AsyncMock) as mock_exists:
+    from fastapi import HTTPException
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
 
-        mock_meta.return_value = ("model", "exist", "1.0", None)
-        mock_exists.return_value = 123
+        mock_ingest.side_effect = HTTPException(status_code=409, detail="Exists")
 
         response = client.post("/artifact/model", json={"url": "http://url"})
         assert response.status_code == 409
 
 
 def test_create_artifact_low_rating(client):
-    with patch("fastapi_app.api.artifacts.get_artifact_metadata",
-               new_callable=AsyncMock) as mock_meta, \
-         patch("fastapi_app.api.artifacts.check_artifact_exists",
-               new_callable=AsyncMock) as mock_exists, \
-         patch("fastapi_app.api.artifacts.create_artifact_db",
-               new_callable=AsyncMock) as mock_create_db, \
-         patch("fastapi_app.api.artifacts.rate_artifact",
-               new_callable=AsyncMock) as mock_rate:
+    from fastapi import HTTPException
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
 
-        mock_meta.return_value = ("model", "bad", "1.0", None)
-        mock_exists.return_value = None
-        mock_create_db.return_value = 1
-        mock_rate.return_value = ({}, 0.2, False, {})
+        mock_ingest.side_effect = HTTPException(status_code=424, detail="Low rating")
 
         response = client.post("/artifact/model", json={"url": "http://url"})
         assert response.status_code == 424
 
 
 def test_create_artifact_type_mismatch(client):
-    with patch("fastapi_app.api.artifacts.get_artifact_metadata",
-               new_callable=AsyncMock) as mock_meta:
-        mock_meta.return_value = ("dataset", "name", "1.0", None)
+    from fastapi import HTTPException
+    with patch("fastapi_app.services.ingestion_service.ingest_artifact",
+               new_callable=AsyncMock) as mock_ingest:
+        
+        mock_ingest.side_effect = HTTPException(status_code=400, detail="Type mismatch")
         response = client.post("/artifact/model", json={"url": "http://url"})
         assert response.status_code == 400
 
@@ -133,13 +79,14 @@ def test_create_artifact_type_mismatch(client):
 
 
 def test_get_artifact_success(client):
-    with patch("fastapi_app.database.get_db") as mock_db, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.storage_adapter.generate_download_url",
                return_value="http://dl"):
 
-        mock_cursor = MagicMock()
-        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
-        mock_cursor.fetchone.return_value = (1, "name", "1.0", "model", "url", "prefix", "key")
+        mock_get.return_value = {
+            "id": 1, "name": "name", "version": "1.0", "type": "model", 
+            "url": "url", "s3_prefix": "prefix", "zip_key": "key"
+        }
 
         response = client.get("/artifacts/model/1")
         assert response.status_code == 200
@@ -147,27 +94,30 @@ def test_get_artifact_success(client):
 
 
 def test_get_artifact_no_zip(client):
-    with patch("fastapi_app.database.get_db") as mock_db:
-        mock_cursor = MagicMock()
-        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+        
         # zip_key is None
-        mock_cursor.fetchone.return_value = (1, "name", "1.0", "model", "url", "prefix", None)
+        mock_get.return_value = {
+            "id": 1, "name": "name", "version": "1.0", "type": "model", 
+            "url": "url", "s3_prefix": "prefix", "zip_key": None
+        }
 
         response = client.get("/artifacts/model/1")
         assert response.status_code == 200
 
-        # When zip_key is None, download_url is None.
-        # Since response_model_exclude_none=True, 'download_url' is missing from 'data'.
+        # When zip_key is None, download_url is None
         data = response.json()["data"]
         assert "download_url" not in data
 
 
 def test_get_artifact_type_mismatch(client):
-    with patch("fastapi_app.database.get_db") as mock_db:
-        mock_cursor = MagicMock()
-        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get:
+        
         # Stored as dataset, requested as model
-        mock_cursor.fetchone.return_value = (1, "name", "1.0", "dataset", "url", "prefix", "key")
+        mock_get.return_value = {
+            "id": 1, "name": "name", "version": "1.0", "type": "dataset", 
+            "url": "url"
+        }
 
         response = client.get("/artifacts/model/1")
         assert response.status_code == 404
@@ -176,7 +126,7 @@ def test_get_artifact_type_mismatch(client):
 
 
 def test_update_artifact_success(client):
-    with patch("fastapi_app.database.get_db") as mock_db, \
+    with patch("fastapi_app.services.artifact_service.get_artifact_by_id", new_callable=AsyncMock) as mock_get, \
          patch("fastapi_app.services.rating_service.get_artifact_metadata",
                new_callable=AsyncMock) as mock_meta, \
          patch("fastapi_app.services.download_service.download_artifact_to_storage",
@@ -185,15 +135,16 @@ def test_update_artifact_success(client):
                new_callable=AsyncMock) as mock_zip, \
          patch("fastapi_app.services.artifact_service.update_artifact",
                new_callable=AsyncMock) as mock_update, \
-         patch("fastapi_app.services.storage_adapter.object_exists", return_value=False):
+         patch("fastapi_app.services.storage_adapter.object_exists", return_value=False), \
+         patch("fastapi_app.services.storage_adapter.delete_objects"), \
+         patch("fastapi_app.services.storage_adapter.delete_from_storage"):
 
-        mock_cursor = MagicMock()
-        mock_db.return_value.__enter__.return_value.cursor.return_value = mock_cursor
-        mock_cursor.fetchone.return_value = (1, "name", "model", "old_p", "old_z")
+        mock_get.return_value = {
+            "id": 1, "name": "name", "type": "model", "s3_prefix": "old_p", "zip_key": "old_z"
+        }
 
         mock_meta.return_value = ("model", "name", "2.0", None)
         mock_dl.return_value = {"file_count": 1}
-        # Fixed: added zip_size_bytes just in case
         mock_zip.return_value = {"file_count": 1, "zip_size_bytes": 1024}
         mock_update.return_value = True
 
