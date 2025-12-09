@@ -33,3 +33,5 @@ pytest>=7.4.0
 pytest-cov>=4.1.0
 pytest-mock>=3.11.0
 moto[all]>=4.0.0 # Added for mocking AWS services in tests
+selenium>=4.0.0 # For UI/E2E tests
+webdriver-manager>=4.0.0 # For automatic browser driver management

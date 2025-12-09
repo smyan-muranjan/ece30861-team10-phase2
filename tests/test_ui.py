@@ -26,17 +26,33 @@ import time
 from typing import List, Optional
 
 import pytest
-from selenium import webdriver
-from selenium.common.exceptions import (
-    NoSuchElementException,
-    TimeoutException,
-)
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
+
+# Make selenium imports optional - allows file to be imported even if selenium isn't installed
+try:
+    from selenium import webdriver
+    from selenium.common.exceptions import (
+        NoSuchElementException,
+        TimeoutException,
+    )
+    from selenium.webdriver.chrome.options import Options
+    from selenium.webdriver.chrome.service import Service
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.common.keys import Keys
+    from selenium.webdriver.support import expected_conditions as EC
+    from selenium.webdriver.support.ui import WebDriverWait
+    SELENIUM_AVAILABLE = True
+except ImportError:
+    SELENIUM_AVAILABLE = False
+    # Create dummy classes to prevent NameError if file is imported
+    webdriver = None
+    NoSuchElementException = Exception
+    TimeoutException = Exception
+    Options = None
+    Service = None
+    By = None
+    Keys = None
+    EC = None
+    WebDriverWait = None
 
 try:
     from webdriver_manager.chrome import ChromeDriverManager
@@ -49,6 +65,8 @@ except ImportError:
 @pytest.fixture(scope="module")
 def driver():
     """Set up Chrome WebDriver for all tests."""
+    if not SELENIUM_AVAILABLE:
+        pytest.skip("Selenium is not installed")
     chrome_options = Options()
     # chrome_options.add_argument('--headless')
     chrome_options.add_argument('--no-sandbox')
@@ -179,6 +197,7 @@ def find_element_by_text(
 
 # Test Cases
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_homepage_load(driver, base_url, wait):
     """Test 1: Verify homepage loads and search bar is present."""
     driver.get(base_url)
@@ -216,6 +235,7 @@ def test_homepage_load(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_search_regex(driver, base_url, wait):
     """Test 3: Enter a regex pattern and verify results appear."""
     driver.get(f"{base_url}/search")
@@ -356,6 +376,7 @@ def test_search_regex(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_package_details(driver, base_url, wait):
     """Test 4: Navigate via artifacts list, click artifact/model/1 link, and
     assert Net Score and Lineage elements are present."""
@@ -541,6 +562,7 @@ def test_package_details(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_dashboard_trigger(driver, base_url, wait):
     """Test 5: Navigate to /health, assert Performance Test button exists and is clickable."""
     driver.get(f"{base_url}/health")
@@ -639,6 +661,7 @@ def test_dashboard_trigger(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_accessibility_form_inputs(driver, base_url, wait):
     """Test 6: Check accessibility of all form inputs (Upload and Search pages)."""
     issues = []
@@ -661,6 +684,7 @@ def test_accessibility_form_inputs(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_accessibility_buttons(driver, base_url, wait):
     """Test 7: Check accessibility of all buttons."""
     issues = []
@@ -682,6 +706,7 @@ def test_accessibility_buttons(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_keyboard_navigation(driver, base_url, wait):
     """Test 8: Verify keyboard navigation (tab through results)."""
     driver.get(f"{base_url}/search")
@@ -745,6 +770,7 @@ def test_keyboard_navigation(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_lineage_graph_display(driver, base_url, wait):
     """Test 9: Navigate via artifacts list, click link, then click Lineage tab and load graph."""
     # Step 1: Navigate to artifacts list page
@@ -925,6 +951,7 @@ def test_lineage_graph_display(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_treescore_display(driver, base_url, wait):
     """Test 10: Navigate via artifacts list, click link, go to Lineage tab,
     and verify Treescore is displayed."""
@@ -1105,6 +1132,7 @@ def test_treescore_display(driver, base_url, wait):
 
 
 @pytest.mark.ui
+@pytest.mark.skipif(not SELENIUM_AVAILABLE, reason="Selenium is not installed")
 def test_metrics_display(driver, base_url, wait):
     """Test 11: Navigate via artifacts list, click link, and verify new
     metrics (Reproducibility, Reviewedness, Treescore) are displayed."""
