@@ -4,13 +4,12 @@ Targets 80%+ coverage including license detection and compatibility checks
 """
 
 import base64
-from unittest.mock import MagicMock, Mock, patch
-
-import pytest
+from unittest.mock import MagicMock, patch
 
 from fastapi_app.services import license_service
 
 # ========== Normalize License Tests ==========
+
 
 def test_normalize_license_basic():
     """Test basic license normalization"""
@@ -317,16 +316,16 @@ def test_detect_license_git_suffix():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         # Mock API response
         mock_client._get_json.return_value = {
             "license": {"spdx_id": "MIT", "key": "mit"}
         }
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo.git"
         )
-        
+
         assert result == "MIT"
         # Verify .git was removed
         mock_client._get_json.assert_called_with("/repos/owner/repo/license")
@@ -337,15 +336,15 @@ def test_detect_license_api_success():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         mock_client._get_json.return_value = {
             "license": {"spdx_id": "Apache-2.0", "key": "apache-2.0"}
         }
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/apache/kafka"
         )
-        
+
         assert result == "Apache-2.0"
 
 
@@ -354,15 +353,15 @@ def test_detect_license_api_key_fallback():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         mock_client._get_json.return_value = {
             "license": {"key": "mit"}  # No spdx_id
         }
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result == "mit"
 
 
@@ -371,18 +370,18 @@ def test_detect_license_api_noassertion():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         # First call returns NOASSERTION, should try other methods
         mock_client._get_json.side_effect = [
             {"license": {"spdx_id": "NOASSERTION"}, "content": None},
             {"license": {"spdx_id": "MIT"}}
         ]
         mock_client.get_repo.return_value = True
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result == "MIT"
 
 
@@ -391,21 +390,21 @@ def test_detect_license_content_parsing():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         # License content with Apache text
         license_text = "Apache License Version 2.0"
         encoded = base64.b64encode(license_text.encode()).decode()
-        
+
         mock_client._get_json.return_value = {
             "license": {"spdx_id": "NOASSERTION"},
             "content": encoded,
             "encoding": "base64"
         }
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result == "apache-2.0"
 
 
@@ -414,7 +413,7 @@ def test_detect_license_content_decode_error():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         # Invalid base64
         mock_client._get_json.side_effect = [
             {
@@ -426,11 +425,11 @@ def test_detect_license_content_decode_error():
         ]
         mock_client.get_repo.return_value = None
         mock_client.get_readme_markdown.return_value = None
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result is None
 
 
@@ -439,18 +438,18 @@ def test_detect_license_repo_data_fallback():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         # License endpoint fails
         mock_client._get_json.side_effect = [
             Exception("License API failed"),
             {"license": {"spdx_id": "BSD-3-Clause"}}  # Repo data succeeds
         ]
         mock_client.get_repo.return_value = True
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result == "BSD-3-Clause"
 
 
@@ -459,19 +458,19 @@ def test_detect_license_readme_fallback():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         # API methods return nothing
         mock_client._get_json.return_value = None
         mock_client.get_repo.return_value = None
-        
+
         # README contains license info
         readme_text = "This project is licensed under the MIT License"
         mock_client.get_readme_markdown.return_value = readme_text
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result == "mit"
 
 
@@ -480,15 +479,15 @@ def test_detect_license_readme_gpl():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         mock_client._get_json.return_value = None
         mock_client.get_repo.return_value = None
         mock_client.get_readme_markdown.return_value = "Licensed under GPL v3"
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result == "gpl-3.0"
 
 
@@ -497,15 +496,15 @@ def test_detect_license_no_readme():
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
-        
+
         mock_client._get_json.return_value = None
         mock_client.get_repo.return_value = None
         mock_client.get_readme_markdown.return_value = None
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result is None
 
 
@@ -513,11 +512,11 @@ def test_detect_license_exception_handling():
     """Test exception handling during detection"""
     with patch("fastapi_app.services.license_service.GHClient") as mock_client_class:
         mock_client_class.side_effect = Exception("GitHub API down")
-        
+
         result = license_service.detect_license_from_github(
             "https://github.com/owner/repo"
         )
-        
+
         assert result is None
 
 
@@ -532,9 +531,9 @@ def test_get_model_license_artifact_not_found():
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = None
-        
+
         result = license_service.get_model_license_from_db(999)
-        
+
         assert result is None
 
 
@@ -546,9 +545,9 @@ def test_get_model_license_not_a_model():
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://url.com", "dataset")
-        
+
         result = license_service.get_model_license_from_db(1)
-        
+
         assert result is None
 
 
@@ -556,48 +555,48 @@ def test_get_model_license_from_context():
     """Test getting license from context _license_detected"""
     with patch("fastapi_app.database.get_db") as mock_db, \
          patch("src.core.build_context_for_url") as mock_build:
-        
+
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://hf.co/model", "model")
-        
+
         # Mock context with license
         mock_ctx = MagicMock()
         mock_ctx._license_detected = "apache-2.0"
         mock_build.return_value = ("model", mock_ctx)
-        
+
         result = license_service.get_model_license_from_db(1)
-        
+
         assert result == "apache-2.0"
 
 
 def test_get_model_license_manual_classification_hf():
     """Test manual license extraction for HuggingFace"""
-    # The functions are imported locally inside get_model_license_from_db, 
+    # The functions are imported locally inside get_model_license_from_db,
     # so we must patch them where they are defined, not in license_service.
     with patch("fastapi_app.database.get_db") as mock_db, \
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_hf") as mock_collect, \
          patch("src.metrics.license_metric._classify") as mock_classify:
-        
+
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://hf.co/model", "model")
-        
+
         mock_ctx = MagicMock()
         mock_ctx._license_detected = None
         mock_ctx.hf_id = "owner/model"
         mock_build.return_value = ("model", mock_ctx)
-        
+
         mock_collect.return_value = ["mit", "apache-2.0"]
         mock_classify.return_value = (True, 1.0, "mit")
-        
+
         result = license_service.get_model_license_from_db(1)
-        
+
         assert result == "mit"
 
 
@@ -607,23 +606,23 @@ def test_get_model_license_manual_classification_github():
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_github") as mock_collect, \
          patch("src.metrics.license_metric._classify") as mock_classify:
-        
+
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://github.com/owner/repo", "model")
-        
+
         mock_ctx = MagicMock()
         mock_ctx._license_detected = None
         mock_ctx.hf_id = None
         mock_build.return_value = ("model", mock_ctx)
-        
+
         mock_collect.return_value = ["gpl-3.0"]
         mock_classify.return_value = (False, 0.0, "gpl-3.0")
-        
+
         result = license_service.get_model_license_from_db(1)
-        
+
         assert result == "gpl-3.0"
 
 
@@ -633,23 +632,23 @@ def test_get_model_license_unknown_classification():
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_hf") as mock_collect, \
          patch("src.metrics.license_metric._classify") as mock_classify:
-        
+
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://hf.co/model", "model")
-        
+
         mock_ctx = MagicMock()
         mock_ctx._license_detected = None
         mock_ctx.hf_id = "owner/model"
         mock_build.return_value = ("model", mock_ctx)
-        
+
         mock_collect.return_value = []
         mock_classify.return_value = (False, 0.0, "unknown")
-        
+
         result = license_service.get_model_license_from_db(1)
-        
+
         assert result is None
 
 
@@ -658,22 +657,22 @@ def test_get_model_license_no_candidates():
     with patch("fastapi_app.database.get_db") as mock_db, \
          patch("src.core.build_context_for_url") as mock_build, \
          patch("src.metrics.license_metric._collect_candidates_github") as mock_collect:
-        
+
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_db.return_value.__enter__.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
         mock_cursor.fetchone.return_value = ("https://github.com/owner/repo", "model")
-        
+
         mock_ctx = MagicMock()
         mock_ctx._license_detected = None
         mock_ctx.hf_id = None
         mock_build.return_value = ("model", mock_ctx)
-        
+
         mock_collect.return_value = []  # No candidates
-        
+
         result = license_service.get_model_license_from_db(1)
-        
+
         assert result is None
 
 
@@ -681,7 +680,7 @@ def test_get_model_license_exception():
     """Test exception handling in get_model_license_from_db"""
     with patch("fastapi_app.database.get_db") as mock_db:
         mock_db.side_effect = Exception("Database error")
-        
+
         result = license_service.get_model_license_from_db(1)
-        
+
         assert result is None
