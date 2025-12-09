@@ -122,17 +122,22 @@ async def test_create_zip_local_storage_empty_directory(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_create_zip_local_storage_missing_source():
+async def test_create_zip_local_storage_missing_source(tmp_path):
     """Test error handling when source directory doesn't exist"""
-    # The current implementation of os.walk doesn't raise error on missing dir, just empty
-    # So we expect 0 files
+    # FIX: Use a real temporary directory so we have write permissions
+    # for the ZIP file creation, even if the source is missing.
+    storage_dir = tmp_path / "storage"
+    storage_dir.mkdir()
+
     with patch.dict(os.environ, {
         "USE_LOCAL_STORAGE": "true",
-        "LOCAL_STORAGE_DIR": "/nonexistent"
+        "LOCAL_STORAGE_DIR": str(storage_dir)
     }):
         import importlib
         importlib.reload(zip_service)
 
+        # "missing" directory does not exist inside storage_dir
+        # But "zips" directory needs to be created inside storage_dir, which is writable
         result = await zip_service.create_zip_from_storage("missing", "zips/fail.zip")
         assert result["file_count"] == 0
 
