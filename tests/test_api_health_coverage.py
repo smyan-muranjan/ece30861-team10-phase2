@@ -1,4 +1,5 @@
 import os
+import sys
 from unittest.mock import MagicMock, patch
 from itertools import chain, count
 from fastapi.testclient import TestClient
@@ -159,12 +160,15 @@ def test_check_s3_health_success():
     # 100.0 start, 100.2 end (0.2s elapsed)
     time_gen = chain([100.0, 100.2], count(100.3, 0.1))
 
-    with patch("boto3.client") as mock_boto, \
+    # Mock boto3 in sys.modules to ensure import succeeds inside function
+    mock_boto3 = MagicMock()
+    with patch.dict(sys.modules, {"boto3": mock_boto3}), \
          patch("time.time", side_effect=time_gen):
 
         status, issues, metrics = health.check_storage_health()
         assert status == "ok"
-        mock_boto.return_value.head_bucket.assert_called_with(Bucket="test-bucket")
+        mock_boto3.client.assert_called_with("s3")
+        mock_boto3.client.return_value.head_bucket.assert_called_with(Bucket="test-bucket")
 
 
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "false"})
@@ -173,7 +177,9 @@ def test_check_s3_health_slow():
     # 100.0 start, 103.0 end (3.0s elapsed > 2.0s threshold)
     time_gen = chain([100.0, 103.0], count(103.1, 0.1))
 
-    with patch("time.time", side_effect=time_gen):
+    mock_boto3 = MagicMock()
+    with patch.dict(sys.modules, {"boto3": mock_boto3}), \
+         patch("time.time", side_effect=time_gen):
 
         status, issues, metrics = health.check_storage_health()
         assert status == "degraded"
@@ -183,9 +189,10 @@ def test_check_s3_health_slow():
 @patch.dict(os.environ, {"USE_LOCAL_STORAGE": "false"})
 def test_check_s3_health_failure():
     """Test S3 connection failure"""
-    with patch("boto3.client") as mock_boto:
-        mock_boto.return_value.head_bucket.side_effect = Exception("AWS Down")
+    mock_boto3 = MagicMock()
+    mock_boto3.client.return_value.head_bucket.side_effect = Exception("AWS Down")
 
+    with patch.dict(sys.modules, {"boto3": mock_boto3}):
         status, issues, metrics = health.check_storage_health()
         assert status == "critical"
         assert issues[0].code == "S3_CONNECTION_FAILED"
