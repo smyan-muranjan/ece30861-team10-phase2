@@ -1,8 +1,11 @@
 
-# ECE-461 Team Repository
+# ECE-461 Phase 2 Team Repository
 
 ## Team Members
-- Trevor Antle
-- Jackson Dees
-- Jain Iftesam
-- William Ilkanic
+- Smyan Muranjan
+- Carl Xu
+- Jadden Picardal
+
+## Documentation
+- Deployment Documentation: deployment/DEPLOYMENT_GUIDE
+- API Documentation: fastapi_app/README.md, fastapi_app,QUICKSTART.md
