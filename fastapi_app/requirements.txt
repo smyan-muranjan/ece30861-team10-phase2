@@ -19,7 +19,7 @@ python-dotenv==1.0.0
 
 # Existing project dependencies
 # (Can reuse rating logic from src/)
-requests==2.31.0
+requests==2.33.0
 PyGithub==2.1.1
 huggingface-hub==0.19.4  # For HuggingFace model downloads
 
